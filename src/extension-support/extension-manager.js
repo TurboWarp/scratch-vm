@@ -216,8 +216,6 @@ class ExtensionManager {
             throw new Error(`Invalid extension URL: ${extensionURL}`);
         }
 
-        this.runtime.setExternalCommunicationMethod('customExtensions', true);
-
         this.loadingAsyncExtensions++;
 
         const sandboxMode = await this.securityManager.getSandboxMode(extensionURL);
@@ -231,6 +229,7 @@ class ExtensionManager {
 
             for (const extensionObject of extensionObjects) {
                 const extensionInfo = extensionObject.getInfo();
+                this._checkExternalCommunication(extensionInfo);
                 const serviceName = `unsandboxed.${fakeWorkerId}.${extensionInfo.id}`;
                 dispatch.setServiceSync(serviceName, extensionObject);
                 dispatch.callSync('extensions', 'registerExtensionServiceSync', serviceName);
@@ -257,6 +256,17 @@ class ExtensionManager {
             this.pendingExtensions.push({extensionURL: rewritten, resolve, reject});
             dispatch.addWorker(new ExtensionWorker());
         }).catch(error => this._failedLoadingExtensionScript(error));
+    }
+
+    /**
+     * @param {ExtensionInfo} extensionInfo - the custom extension's metadata from getInfo()
+     * @private
+     */
+    _checkExternalCommunication (extensionInfo) {
+        // Unless the extension declares that it doesn't allow external communication, we assume it does.
+        if (!extensionInfo || extensionInfo.externalCommunication !== false) {
+            this.runtime.setExternalCommunicationMethod('customExtensions', true);
+        }
     }
 
     /**
@@ -322,6 +332,10 @@ class ExtensionManager {
      */
     registerExtensionService (serviceName) {
         dispatch.call(serviceName, 'getInfo').then(info => {
+            // Sandboxed extensions are not a meaningful security boundary in practice so it is fine to just accept
+            // their self-declared external communication capability.
+            this._checkExternalCommunication(info);
+
             this._loadedExtensions.set(info.id, serviceName);
             this._registerExtensionInfo(serviceName, info);
             this._finishedLoadingExtensionScript();

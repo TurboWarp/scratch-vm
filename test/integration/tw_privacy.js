@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 const Runtime = require('../../src/engine/runtime');
 const VM = require('../../src/virtual-machine');
+const dispatch = require('../../src/dispatch/central-dispatch');
 
 const mockRenderer = () => ({
     setLayerGroupOrdering: () => {
@@ -81,17 +82,19 @@ test('cloud variables', () => {
     assert.strictEqual(rt.renderer.privateSkinAccess, true);
 });
 
-test('custom extensions', async () => {
-    const vm = new VM();
-    vm.attachRenderer(mockRenderer());
+global.window = {
+    addEventListener: () => {},
+    removeEventListener: () => {}
+};
 
-    vm.extensionManager.securityManager.getSandboxMode = () => 'unsandboxed';
+const loadExtensionWithInfo = async (vm, sandboxMode, info) => {
+    vm.extensionManager.securityManager.getSandboxMode = () => sandboxMode;
     global.document = {
         createElement: () => {
             const element = {};
             setTimeout(() => {
                 global.Scratch.extensions.register({
-                    getInfo: () => ({})
+                    getInfo: () => info
                 });
             });
             return element;
@@ -100,13 +103,53 @@ test('custom extensions', async () => {
             appendChild: () => {}
         }
     };
-    global.window = {
-        addEventListener: () => {},
-        removeEventListener: () => {}
-    };
+    await vm.extensionManager.loadExtensionURL(`data:application/javascript;,${Math.random()}`);
+};
+
+test('custom extensions', async () => {
+    const vm = new VM();
+    vm.attachRenderer(mockRenderer());
 
     assert.strictEqual(vm.renderer.privateSkinAccess, true);
-    await vm.extensionManager.loadExtensionURL('data:application/javascript;,');
+    await loadExtensionWithInfo(vm, 'unsandboxed', {id: 'a'});
+    assert.strictEqual(vm.renderer.privateSkinAccess, false);
+});
+
+test('unsandboxed extension declaring externalCommunication: false', async () => {
+    const vm = new VM();
+    vm.attachRenderer(mockRenderer());
+
+    await loadExtensionWithInfo(vm, 'unsandboxed', {id: 'a', externalCommunication: false});
+    assert.strictEqual(vm.runtime.externalCommunicationMethods.customExtensions, false);
+    assert.strictEqual(vm.renderer.privateSkinAccess, true);
+
+    // Must be exactly false
+    await loadExtensionWithInfo(vm, 'unsandboxed', {id: 'b', externalCommunication: 0});
+    assert.strictEqual(vm.renderer.privateSkinAccess, false);
+
+    // Does not turn restrictions back off
+    await loadExtensionWithInfo(vm, 'unsandboxed', {id: 'c', externalCommunication: false});
+    assert.strictEqual(vm.renderer.privateSkinAccess, false);
+});
+
+test('sandboxed extensions', async () => {
+    const vm = new VM();
+    vm.attachRenderer(mockRenderer());
+
+    const registerSandboxed = async info => {
+        const serviceName = `test.${info.id}`;
+        dispatch.setServiceSync(serviceName, {
+            getInfo: () => info
+        });
+        vm.extensionManager.loadingAsyncExtensions++;
+        vm.extensionManager.registerExtensionService(serviceName);
+        await vm.extensionManager.allAsyncExtensionsLoaded();
+    };
+
+    await registerSandboxed({id: 'a', externalCommunication: false});
+    assert.strictEqual(vm.renderer.privateSkinAccess, true);
+
+    await registerSandboxed({id: 'b'});
     assert.strictEqual(vm.renderer.privateSkinAccess, false);
 });
 
