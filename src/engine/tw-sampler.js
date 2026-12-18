@@ -1,5 +1,3 @@
-/* global SharedArrayBuffer */
-
 /**
  * @fileoverview
  *

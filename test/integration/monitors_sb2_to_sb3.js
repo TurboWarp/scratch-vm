@@ -25,7 +25,7 @@ beforeEach(() => {
 
 test('saving and loading sb2 project with monitors preserves sliderMin and sliderMax', (t, done) => {
 
-    vm.on('playgroundData', e /* eslint-disable-line no-unused-vars */ => {
+    vm.on('playgroundData', e => {
         // TODO related to above TODO, comment these back in when we figure out
         // why running threads doesn't work with this test
 

@@ -7,7 +7,6 @@ const ArgumentType = require('../../src/extension-support/argument-type');
 test('NUMBER argument defaultValue', (t, done) => {
     const runtime = new Runtime();
     runtime.on(Runtime.EXTENSION_ADDED, categoryInfo => {
-        /* eslint-disable max-len */
         assert.strictEqual(
             categoryInfo.blocks[0].xml,
             '<block type="testextension_testNone"><value name="a"><shadow type="math_number"></shadow></value></block>'
@@ -24,7 +23,6 @@ test('NUMBER argument defaultValue', (t, done) => {
             categoryInfo.blocks[3].xml,
             '<block type="testextension_testZeroNumber"><value name="a"><shadow type="math_number"><field name="NUM">0</field></shadow></value></block>'
         );
-        /* eslint-enable max-len */
         done();
     });
     runtime._registerExtensionPrimitives({

@@ -37,7 +37,6 @@ class TestExtension {
 const fixture = fs.readFileSync(path.join(__dirname, '../fixtures/tw-block-returning-promise-like.sb3'));
 
 for (const compilerEnabled of [false, true]) {
-    // eslint-disable-next-line max-len
     test(`handles blocks that return a promise-like object - ${compilerEnabled ? 'compiled' : 'interpreted'}`, async () => {
         const vm = new VirtualMachine();
         vm.extensionManager.addBuiltinExtension('testextension', TestExtension);

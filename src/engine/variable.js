@@ -54,7 +54,6 @@ class Variable {
         if (type === Variable.LIST_TYPE) {
             // For lists, there is no benefit to using specialized-per-variable hidden class.
             // Reusing one is the same speed but avoids wasting some memory on those extra classes.
-            // eslint-disable-next-line no-use-before-define
             return new ListSpecializedVariable(id, name, type, isCloud);
         }
 

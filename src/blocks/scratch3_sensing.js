@@ -202,8 +202,8 @@ class Scratch3SensingBlocks {
     distanceTo (args, util) {
         if (util.target.isStage) return 10000;
 
-        let targetX = 0;
-        let targetY = 0;
+        let targetX;
+        let targetY;
         if (args.DISTANCETOMENU === '_mouse_') {
             targetX = util.ioQuery('mouse', 'getScratchX');
             targetY = util.ioQuery('mouse', 'getScratchY');

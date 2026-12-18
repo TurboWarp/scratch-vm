@@ -10,7 +10,6 @@ const DiffMatchPatch = require('diff-match-patch');
  * Url of icon to be displayed at the left edge of each extension block.
  * @type {string}
  */
-// eslint-disable-next-line max-len
 const iconURI = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBkPSJNMTIgMTRjMS42NiAwIDIuOTktMS4zNCAyLjk5LTNMMTUgNWMwLTEuNjYtMS4zNC0zLTMtM1M5IDMuMzQgOSA1djZjMCAxLjY2IDEuMzQgMyAzIDNtNS4zLTNjMCAzLTIuNTQgNS4xLTUuMyA1LjFTNi43IDE0IDYuNyAxMUg1YzAgMy40MSAyLjcyIDYuMjMgNiA2LjcyVjIxaDJ2LTMuMjhjMy4yOC0uNDggNi0zLjMgNi02LjcyeiIvPjxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0wIDBoMjR2MjRIMHoiLz48L3N2Zz4=';
 
 
@@ -18,7 +17,6 @@ const iconURI = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vc
  * Url of icon to be displayed in the toolbox menu for the extension category.
  * @type {string}
  */
-// eslint-disable-next-line max-len
 const menuIconURI = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzc1NzU3NSIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBkPSJNMTIgMTRjMS42NiAwIDIuOTktMS4zNCAyLjk5LTNMMTUgNWMwLTEuNjYtMS4zNC0zLTMtM1M5IDMuMzQgOSA1djZjMCAxLjY2IDEuMzQgMyAzIDNtNS4zLTNjMCAzLTIuNTQgNS4xLTUuMyA1LjFTNi43IDE0IDYuNyAxMUg1YzAgMy40MSAyLjcyIDYuMjMgNiA2LjcyVjIxaDJ2LTMuMjhjMy4yOC0uNDggNi0zLjMgNi02LjcyeiIvPjxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0wIDBoMjR2MjRIMHoiLz48L3N2Zz4=';
 
 
@@ -358,7 +356,7 @@ class Scratch3Speech2TextBlocks {
         if (!pattern || !text) {
             return -1;
         }
-        let match = -1;
+        let match;
         try {
             // Look for the text in the pattern starting at position 0.
             match = this._dmp.match_main(text, pattern, 0);
@@ -414,7 +412,7 @@ class Scratch3Speech2TextBlocks {
      * @private
      */
     _onTranscriptionFromServer (e) {
-        let result = null;
+        let result;
         try {
             result = JSON.parse(e.data);
         } catch (ex) {
@@ -624,7 +622,6 @@ class Scratch3Speech2TextBlocks {
                     text: formatMessage({
                         id: 'speech.listenAndWait',
                         default: 'listen and wait',
-                        // eslint-disable-next-line max-len
                         description: 'Start listening to the microphone and wait for a result from the speech recognition system.'
                     }),
                     blockType: BlockType.COMMAND
@@ -634,7 +631,6 @@ class Scratch3Speech2TextBlocks {
                     text: formatMessage({
                         id: 'speech.whenIHear',
                         default: 'when I hear [PHRASE]',
-                        // eslint-disable-next-line max-len
                         description: 'Event that triggers when the text entered on the block is recognized by the speech recognition system.'
                     }),
                     blockType: BlockType.HAT,

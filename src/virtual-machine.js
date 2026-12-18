@@ -744,7 +744,6 @@ class VirtualMachine extends EventEmitter {
                 return sb3.deserialize(projectJSON, runtime, zip);
             }
             // TODO: reject with an Error (possible breaking API change!)
-            // eslint-disable-next-line prefer-promise-reject-errors
             return Promise.reject('Unable to verify Scratch Project version.');
         };
         return deserializePromise()
@@ -907,7 +906,6 @@ class VirtualMachine extends EventEmitter {
                     return this._addSprite3(validatedInput[0], validatedInput[1]);
                 }
                 // TODO: reject with an Error (possible breaking API change!)
-                // eslint-disable-next-line prefer-promise-reject-errors
                 return Promise.reject(`${errorPrefix} Unable to verify sprite version.`);
             })
             .then(() => this.runtime.emitProjectChanged())
@@ -917,7 +915,6 @@ class VirtualMachine extends EventEmitter {
                     return Promise.reject(JSON.stringify(error));
                 }
                 // TODO: reject with an Error (possible breaking API change!)
-                // eslint-disable-next-line prefer-promise-reject-errors
                 return Promise.reject(`${errorPrefix} ${error}`);
             });
     }
@@ -977,7 +974,6 @@ class VirtualMachine extends EventEmitter {
         }
         // If the target cannot be found by id, return a rejected promise
         // TODO: reject with an Error (possible breaking API change!)
-        // eslint-disable-next-line prefer-promise-reject-errors
         return Promise.reject();
     }
 
@@ -993,7 +989,6 @@ class VirtualMachine extends EventEmitter {
      */
     addCostumeFromLibrary (md5ext, costumeObject) {
         // TODO: reject with an Error (possible breaking API change!)
-        // eslint-disable-next-line prefer-promise-reject-errors
         if (!this.editingTarget) return Promise.reject();
         return this.addCostume(md5ext, costumeObject, this.editingTarget.id, 2 /* optVersion */);
     }

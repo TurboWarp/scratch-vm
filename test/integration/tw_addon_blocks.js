@@ -288,12 +288,10 @@ test('block info', () => {
     assert.deepEqual(blockInfo.blocks, [
         {
             info: {},
-            // eslint-disable-next-line max-len
             xml: '<block type="procedures_call" gap="16"><mutation generateshadows="true" warp="false" proccode="statement %s" argumentnames="[&quot;number or text&quot;]" argumentids="[&quot;arg0&quot;]" argumentdefaults="[&quot;&quot;]"></mutation></block>'
         },
         {
             info: {},
-            // eslint-disable-next-line max-len
             xml: '<block type="procedures_call" gap="16"><mutation generateshadows="true" warp="false" proccode="input %s" argumentnames="[&quot;an argument&quot;]" argumentids="[&quot;arg0&quot;]" argumentdefaults="[&quot;&quot;]" return="1"></mutation></block>'
         }
     ]);
@@ -313,7 +311,6 @@ test('argument defaults', () => {
     assert.deepEqual(blockInfo.blocks, [
         {
             info: {},
-            // eslint-disable-next-line max-len
             xml: '<block type="procedures_call" gap="16"><mutation generateshadows="true" warp="false" proccode="defaults %s %n %b %s" argumentnames="[&quot;text&quot;,&quot;number&quot;,&quot;boolean&quot;,&quot;no default&quot;]" argumentids="[&quot;arg0&quot;,&quot;arg1&quot;,&quot;arg2&quot;,&quot;arg3&quot;]" argumentdefaults="[&quot;a &lt; b&quot;,&quot;5&quot;,&quot;true&quot;,&quot;&quot;]"></mutation><value name="arg0"><shadow type="text"><field name="TEXT">a &lt; b</field></shadow></value><value name="arg1"><shadow type="math_number"><field name="NUM">5</field></shadow></value></block>'
         }
     ]);

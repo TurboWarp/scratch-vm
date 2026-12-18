@@ -1499,7 +1499,6 @@ class Runtime extends EventEmitter {
                 alt: '*', // TODO remove this since we don't use collapsed blocks in scratch
                 flip_rtl: true
             }];
-            ++outLineNum;
         }
 
         const mutation = blockInfo.isDynamic ? `<mutation blockInfo="${xmlEscape(JSON.stringify(blockInfo))}"/>` : '';
@@ -1977,7 +1976,6 @@ class Runtime extends EventEmitter {
             // We do still want to preserve every asset having a unique ID.
             const originalCreateAsset = storage.createAsset;
             let assetIdCounter = 0;
-            // eslint-disable-next-line no-unused-vars
             storage.createAsset = function packagedCreateAsset (assetType, dataFormat, data, assetId, generateId) {
                 if (!assetId) {
                     assetId = (++assetIdCounter).toString();
@@ -2757,7 +2755,6 @@ class Runtime extends EventEmitter {
         }
     }
 
-    // eslint-disable-next-line no-unused-vars
     setInEditor (inEditor) {
         // no-op
     }
@@ -2815,7 +2812,6 @@ class Runtime extends EventEmitter {
             const ID = 'a-b';
             let blockInfo = this._blockInfo.find(i => i.id === ID);
             if (!blockInfo) {
-                // eslint-disable-next-line max-len
                 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><path d="M14.92 1.053A13.835 13.835 0 0 0 1.052 14.919v18.162a13.835 13.835 0 0 0 13.866 13.866h18.162a13.835 13.835 0 0 0 13.866-13.866V14.919A13.835 13.835 0 0 0 33.081 1.053zm16.6 12.746L41.72 24 31.52 34.201l-3.276-3.275L35.17 24l-6.926-6.926Zm-15.116.073 3.278 3.278L12.83 24l6.926 6.926L16.48 34.2 6.28 24Z" style="fill:#29beb8;fill-opacity:1;stroke:none;stroke-width:1.51371;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1"/></svg>';
                 blockInfo = {
                     id: ID,

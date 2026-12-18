@@ -257,7 +257,6 @@ test('custom fonts', () => {
     ]);
     assert.deepEqual(setCustomFontsCalls, [
         {
-            // eslint-disable-next-line max-len
             '"Arial", sans-serif': '@font-face { font-family: "Arial"; src: url("data:font/ttf;base64,AQID"); }'
         }
     ]);
@@ -310,9 +309,7 @@ test('custom fonts', () => {
     ]);
     assert.deepEqual(setCustomFontsCalls, [
         {
-            // eslint-disable-next-line max-len
             '"Arial", sans-serif': '@font-face { font-family: "Arial"; src: url("data:font/ttf;base64,AQID"); }',
-            // eslint-disable-next-line max-len
             '"Comic Sans MS", serif': '@font-face { font-family: "Comic Sans MS"; src: url("data:font/ttf;base64,BAUG"); }'
         }
     ]);

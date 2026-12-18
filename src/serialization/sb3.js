@@ -553,7 +553,7 @@ const serializeComments = function (comments) {
  */
 const serializeTarget = function (target, extensions) {
     const obj = Object.create(null);
-    let targetExtensions = [];
+    let targetExtensions;
     obj.isStage = target.isStage;
     obj.name = obj.isStage ? 'Stage' : target.name;
     const vars = serializeVariables(target.variables);
@@ -945,7 +945,7 @@ const deserializeInputs = function (inputs, parentId, blocks) {
         const inputDescArr = inputs[inputName];
         // If this block has already been deserialized (it's not an array) skip it
         if (!Array.isArray(inputDescArr)) continue;
-        let block = null;
+        let block;
         let shadow = null;
         const blockShadowInfo = inputDescArr[0];
         if (blockShadowInfo === INPUT_SAME_BLOCK_SHADOW) {
@@ -1532,10 +1532,8 @@ const deserialize = async function (json, runtime, zip, isSingleSprite) {
 
     // Store the origin field (e.g. project originated at CSFirst) so that we can save it again.
     if (json.meta && json.meta.origin) {
-        // eslint-disable-next-line require-atomic-updates
         runtime.origin = json.meta.origin;
     } else {
-        // eslint-disable-next-line require-atomic-updates
         runtime.origin = null;
     }
 

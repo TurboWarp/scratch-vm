@@ -159,7 +159,6 @@ test('importing sb3 project with monitors', (t, done) => {
         // x position monitor is in large mode, specific to shirt sprite
         monitorId = `${shirtSprite.id}_xposition`;
         monitorRecord = vm.runtime._monitorState.get(monitorId);
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'motion_xposition');
         assert.strictEqual(monitorRecord.mode, 'large');
         assert.strictEqual(monitorRecord.visible, true);
@@ -169,7 +168,6 @@ test('importing sb3 project with monitors', (t, done) => {
         // y position monitor is in large mode, specific to shirt sprite
         monitorId = `${shirtSprite.id}_yposition`;
         monitorRecord = vm.runtime._monitorState.get(monitorId);
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'motion_yposition');
         assert.strictEqual(monitorRecord.mode, 'large');
         assert.strictEqual(monitorRecord.visible, true);
@@ -179,7 +177,6 @@ test('importing sb3 project with monitors', (t, done) => {
         // direction monitor is in large mode, specific to shirt sprite
         monitorId = `${shirtSprite.id}_direction`;
         monitorRecord = vm.runtime._monitorState.get(monitorId);
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'motion_direction');
         assert.strictEqual(monitorRecord.mode, 'large');
         assert.strictEqual(monitorRecord.visible, true);
@@ -188,7 +185,6 @@ test('importing sb3 project with monitors', (t, done) => {
 
         monitorId = `${shirtSprite.id}_size`;
         monitorRecord = vm.runtime._monitorState.get(monitorId);
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'looks_size');
         assert.strictEqual(monitorRecord.mode, 'large');
         assert.strictEqual(monitorRecord.visible, true);
@@ -233,7 +229,6 @@ test('importing sb3 project with monitors', (t, done) => {
         monitorId = 'music_getTempo';
         monitorRecord = vm.runtime._monitorState.get(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'music_getTempo');
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.mode, 'default');
         assert.strictEqual(monitorRecord.visible, true);
         assert.strictEqual(monitorRecord.spriteName, null);
@@ -243,7 +238,6 @@ test('importing sb3 project with monitors', (t, done) => {
         monitorId = 'ev3_getDistance';
         monitorRecord = vm.runtime._monitorState.get(monitorId);
         assert.strictEqual(monitorRecord.opcode, 'ev3_getDistance');
-        monitorBlock = vm.runtime.monitorBlocks.getBlock(monitorId);
         assert.strictEqual(monitorRecord.mode, 'default');
         assert.strictEqual(monitorRecord.visible, true);
         assert.strictEqual(monitorRecord.spriteName, null);

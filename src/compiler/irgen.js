@@ -20,8 +20,6 @@ const oldCompilerCompatiblity = require('./old-compiler-compatibility.js');
  * @fileoverview Generate intermediate representations from Scratch blocks.
  */
 
-/* eslint-disable max-len */
-
 const SCALAR_TYPE = '';
 const LIST_TYPE = 'list';
 

@@ -241,7 +241,6 @@ class ExtensionManager {
             return;
         }
 
-        /* eslint-disable max-len */
         let ExtensionWorker;
         if (sandboxMode === 'worker') {
             ExtensionWorker = require('worker-loader?name=js/extension-worker/extension-worker.[hash].js!./extension-worker');
@@ -250,7 +249,6 @@ class ExtensionManager {
         } else {
             throw new Error(`Invalid sandbox mode: ${sandboxMode}`);
         }
-        /* eslint-enable max-len */
 
         return new Promise((resolve, reject) => {
             this.pendingExtensions.push({extensionURL: rewritten, resolve, reject});

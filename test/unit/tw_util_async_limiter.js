@@ -3,7 +3,6 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 
 test('Runs callback', async () => {
-    /* eslint-disable-next-line require-await */
     const callback = async (a, b) => a + b;
 
     const limiter = new AsyncLimiter(callback, 2);

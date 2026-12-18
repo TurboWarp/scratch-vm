@@ -1,7 +1,6 @@
 # Development files
-.eslintrc.js
 /.editorconfig
-/.eslintignore
+/eslint.config.mjs
 /.gitattributes
 /.github
 /.travis.yml

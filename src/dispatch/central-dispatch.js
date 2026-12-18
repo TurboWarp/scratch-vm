@@ -51,7 +51,6 @@ class CentralDispatch extends SharedDispatch {
             }
 
             // TODO: verify correct `this` after switching from apply to spread
-            // eslint-disable-next-line prefer-spread
             return provider[method].apply(provider, args);
         }
         throw new Error(`Provider not found for service: ${service}`);

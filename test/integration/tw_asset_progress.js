@@ -72,7 +72,6 @@ test('wrapAssetRequest', (t, done) => {
     ]).then(results => {
         assert.deepEqual(results, [1, 2]);
 
-        // eslint-disable-next-line prefer-promise-reject-errors
         runtime.wrapAssetRequest(() => Promise.reject(3)).catch(error => {
             assert.strictEqual(error, 3);
             assert.deepEqual(log, [

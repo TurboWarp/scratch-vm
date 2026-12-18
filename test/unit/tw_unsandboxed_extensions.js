@@ -204,7 +204,6 @@ test('error thrown by script before registering results in rejection', async () 
 test('non-Error thrown by script results in rejection', async () => {
     const vm = new VirtualMachine();
     setScript('https://turbowarp.org/throws.js', () => {
-        // eslint-disable-next-line no-throw-literal
         throw 'oops';
     });
     await assert.rejects(
@@ -505,7 +504,6 @@ test('canDownload', async () => {
     assert.ok(!(await global.Scratch.canDownload('https://example.com/unsafe.txt', 'unsafe.txt')));
 
     // Should be rejected without even calling user-provided canDownload.
-    // eslint-disable-next-line no-script-url
     assert.ok(!(await global.Scratch.canDownload('javascript:alert(1)', 'index.html')));
 
     assert.deepEqual(canDownloadChecks, [
@@ -559,7 +557,6 @@ test('download', async () => {
     await assert.rejects(global.Scratch.download('https://example.com/unsafe.txt', 'safe.txt'), /Permission to download/);
     await assert.rejects(global.Scratch.download('https://example.com/safe.txt', 'unsafe.txt'), /Permission to download/);
     await assert.rejects(global.Scratch.download('https://example.com/unsafe.txt', 'unsafe.txt'), /Permission to download/);
-    // eslint-disable-next-line no-script-url
     await assert.rejects(global.Scratch.download('javascript:alert(1)', 'safe.txt'), /Permission to download/);
 
     assert.deepEqual(actualDownloadAttempts, [

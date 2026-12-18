@@ -24,9 +24,6 @@ const {
  * @fileoverview Convert intermediate representations to JavaScript functions.
  */
 
-/* eslint-disable max-len */
-/* eslint-disable prefer-template */
-
 const sanitize = string => {
     if (typeof string !== 'string') {
         log.warn(`sanitize got unexpected type: ${typeof string}`);

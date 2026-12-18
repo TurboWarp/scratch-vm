@@ -1,5 +1,3 @@
-/* eslint-disable no-unused-vars */
-
 /**
  * Responsible for determining various policies related to custom extension security.
  * The default implementation prevents automatic extension loading, but grants any

@@ -233,7 +233,6 @@ class BlockUtility {
             this.sequencer.runtime.ioDevices[device][func]) {
             const devObject = this.sequencer.runtime.ioDevices[device];
             // TODO: verify correct `this` after switching from apply to spread
-            // eslint-disable-next-line prefer-spread
             return devObject[func].apply(devObject, args);
         }
     }

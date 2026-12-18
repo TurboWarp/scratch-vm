@@ -6,7 +6,6 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 
 test('parseVectorMetadata', () => {
-    /* eslint-disable max-len */
     assert.deepEqual(
         parseVectorMetadata('<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg><!--rotationCenter:0:0-->'),
         [0, 0]
@@ -35,7 +34,6 @@ test('parseVectorMetadata', () => {
         parseVectorMetadata('<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg>'),
         null
     );
-    /* eslint-enable max-len */
 });
 
 test('exportCostume', () => {

@@ -3,7 +3,6 @@ const assert = require('node:assert');
 const Snapshots = require('../snapshot/lib');
 
 for (const testCase of Snapshots.tests) {
-    // eslint-disable-next-line no-loop-func
     test(testCase.id, async () => {
         const expected = Snapshots.getExpectedSnapshot(testCase);
         const actual = await Snapshots.generateActualSnapshot(testCase);

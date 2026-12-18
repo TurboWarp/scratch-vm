@@ -79,7 +79,6 @@ compilerAndInterpreter('edge activated hat thread runs once every frame', (done,
  * When a hat is added it should run in the next frame. Any block related
  * caching should be reset.
  */
-// eslint-disable-next-line max-len
 compilerAndInterpreter('edge activated hat thread runs after being added to previously executed target', (done, co) => {
     const vm = new VirtualMachine();
     vm.setCompilerOptions(co);

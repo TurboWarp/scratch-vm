@@ -135,8 +135,6 @@ class TestExtensionUsingStartBranch {
     }
 }
 
-/* eslint-disable no-loop-func */
-
 for (const Extension of [TestExtensionUsingReturn, TestExtensionUsingStartBranch]) {
     for (const compilerEnabled of [false, true]) {
         test(`CONDITIONAL - ${Extension.name} - ${compilerEnabled ? 'compiled' : 'interpreted'}`, (t, done) => {

@@ -11,9 +11,6 @@ const testProject = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'tw-p
 const FETCH_EXTENSION = 'https://extensions.turbowarp.org/fetch.js';
 const BITWISE_EXTENSION = 'https://extensions.turbowarp.org/bitwise.js';
 
-/* eslint-disable no-script-url */
-/* eslint-disable require-await */
-
 test('Deny both extensions', async () => {
     const vm = new VirtualMachine();
     vm.extensionManager.loadExtensionURL = () => {

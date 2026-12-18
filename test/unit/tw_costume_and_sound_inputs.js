@@ -42,7 +42,6 @@ const extension = {
 test('COSTUME and SOUND inputs generate correct scratch-blocks XML', (t, done) => {
     const rt = new Runtime();
     rt.on('EXTENSION_ADDED', info => {
-        /* eslint-disable max-len */
         assert.strictEqual(
             info.blocks[0].xml,
             '<block type="costumesoundtest_costume"><value name="a"><shadow type="looks_costume"></shadow></value><value name="b"><shadow type="looks_costume"><field name="COSTUME">default costume</field></shadow></value></block>'
@@ -51,7 +50,6 @@ test('COSTUME and SOUND inputs generate correct scratch-blocks XML', (t, done) =
             info.blocks[1].xml,
             '<block type="costumesoundtest_sound"><value name="a"><shadow type="sound_sounds_menu"></shadow></value><value name="b"><shadow type="sound_sounds_menu"><field name="SOUND_MENU">default sound</field></shadow></value></block>'
         );
-        /* eslint-enable max-len */
         done();
     });
     rt._registerExtensionPrimitives(extension);

@@ -212,7 +212,6 @@ test('deleteSprite deletes a sprite when given id is associated with a known spr
     assert.strictEqual(currTarget.sprite.clones.length, 0);
 });
 
-// eslint-disable-next-line max-len
 test('deleteSprite sets editing target as null when given sprite is current editing target, and the only target in the runtime', () => {
     const vm = new VirtualMachine();
     const spr = new Sprite(null, vm.runtime);
@@ -227,7 +226,6 @@ test('deleteSprite sets editing target as null when given sprite is current edit
     assert.strictEqual(vm.editingTarget, null);
 });
 
-// eslint-disable-next-line max-len
 test('deleteSprite updates editingTarget when sprite being deleted is current editing target, and there is another target in the runtime', () => {
     const vm = new VirtualMachine();
     const spr1 = new Sprite(null, vm.runtime);
@@ -758,7 +756,6 @@ test('shareBlocksToTarget shares global variables without any name changes', asy
     assert.strictEqual(vm.getVariableValue(stage.id, 'mock var id'), 10);
 });
 
-// eslint-disable-next-line max-len
 test('shareBlocksToTarget shares a local variable to the stage, creating a global variable with a new name', async () => {
     const vm = new VirtualMachine();
     const runtime = vm.runtime;
@@ -824,7 +821,6 @@ test('shareBlocksToTarget shares a local variable to the stage, creating a globa
     assert.strictEqual(vm.getVariableValue(stage.id, newId), 0);
 });
 
-// eslint-disable-next-line max-len
 test('shareBlocksToTarget chooses a fresh name for a new global variable checking for conflicts on all sprites', async () => {
     const vm = new VirtualMachine();
     const runtime = vm.runtime;

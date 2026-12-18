@@ -11,8 +11,6 @@ Blockly.Xml.domToWorkspace(
 );
 */
 
-/* eslint-disable no-console */
-
 const VALUES = [
     '0',
     '0.0',

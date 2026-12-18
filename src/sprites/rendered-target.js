@@ -187,10 +187,8 @@ class RenderedTarget extends Target {
     }
 
     get audioPlayer () {
-        /* eslint-disable no-console */
         console.warn('get audioPlayer deprecated, please update to use .sprite.soundBank methods');
         console.warn(new Error('stack for debug').stack);
-        /* eslint-enable no-console */
         const bank = this.sprite.soundBank;
         const audioPlayerProxy = {
             playSound: soundId => bank.play(this, soundId)
