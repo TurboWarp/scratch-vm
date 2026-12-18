@@ -29,6 +29,13 @@ const base = {
             options: {
                 outputPath: 'media/music/'
             }
+        },
+        {
+            test: /\.woff2$/,
+            loader: 'url-loader',
+            options: {
+                esModule: false
+            }
         }]
     },
     plugins: []
@@ -128,8 +135,6 @@ module.exports = [
                 from: 'node_modules/scratch-storage/dist/web'
             }, {
                 from: 'node_modules/scratch-render/dist/web'
-            }, {
-                from: 'node_modules/@turbowarp/scratch-svg-renderer/dist/web'
             }, {
                 from: 'src/playground'
             }])

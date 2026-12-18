@@ -43,7 +43,7 @@
     "worker-loader": "^1.1.1"
   },
   "peerDependencies": {
-    "@turbowarp/scratch-svg-renderer": "^1.1.0"
+    "@turbowarp/scratch-svg-renderer": "^2.0.0"
   },
   "devDependencies": {
     "@babel/core": "7.13.10",
@@ -65,12 +65,12 @@
     "scratch-audio": "0.1.0-prerelease.20231221012053",
     "scratch-blocks": "0.1.0-prerelease.20230527085947",
     "scratch-render": "0.1.0-prerelease.20231220210403",
-    "scratch-render-fonts": "github:TurboWarp/scratch-render-fonts#master",
     "scratch-storage": "2.3.1",
     "script-loader": "0.7.2",
     "stats.js": "0.17.0",
     "tiny-worker": "2.3.0",
     "uglifyjs-webpack-plugin": "1.2.7",
+    "url-loader": "4.1.1",
     "webpack": "4.47.0",
     "webpack-cli": "3.1.0",
     "webpack-dev-server": "3.11.2"
