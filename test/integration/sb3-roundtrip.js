@@ -40,7 +40,7 @@ test('sb3-roundtrip', async () => {
 
         assert.strictEqual(stage.costumes.length, 1);
         const [building] = stage.costumes;
-        assert.strictEqual(building.assetId, 'fe5e3566965f9de793beeffce377d054');
+        assert.strictEqual(building.assetId, '0ba0be170d4d11ff4e56af3ac0c96fe4');
         assert.strictEqual(building.dataFormat, 'jpg');
 
         assert.strictEqual(stage.sounds.length, 0);
@@ -57,7 +57,7 @@ test('sb3-roundtrip', async () => {
         const [cat, squirrel] = sprite.costumes;
         assert.strictEqual(cat.assetId, 'f88bf1935daea28f8ca098462a31dbb0');
         assert.strictEqual(cat.dataFormat, 'svg');
-        assert.strictEqual(squirrel.assetId, '7e24c99c1b853e52f8e7f9004416fa34');
+        assert.strictEqual(squirrel.assetId, '73a8a481a8a9194dabcf49df456b21d0');
         assert.strictEqual(squirrel.dataFormat, 'png');
 
         assert.strictEqual(sprite.sounds.length, 1);
@@ -66,9 +66,9 @@ test('sb3-roundtrip', async () => {
     };
 
     const [building, cat, squirrel, meow] = await Promise.all([
-        loadCostume('fe5e3566965f9de793beeffce377d054.jpg', Clone.simple(defaultCostumeInfo), runtime1),
+        loadCostume('0ba0be170d4d11ff4e56af3ac0c96fe4.jpg', Clone.simple(defaultCostumeInfo), runtime1),
         loadCostume('f88bf1935daea28f8ca098462a31dbb0.svg', Clone.simple(defaultCostumeInfo), runtime1),
-        loadCostume('7e24c99c1b853e52f8e7f9004416fa34.png', Clone.simple(defaultCostumeInfo), runtime1),
+        loadCostume('73a8a481a8a9194dabcf49df456b21d0.png', Clone.simple(defaultCostumeInfo), runtime1),
         loadSound(Object.assign({md5: '83c36d806dc92327b9e7049a565c6bff.wav'}, defaultSoundInfo), runtime1)
     ]);
 

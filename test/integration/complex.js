@@ -78,11 +78,11 @@ test('complex', (t, done) => {
 
             // Add backdrop
             vm.addBackdrop(
-                '6b3d87ba2a7f89be703163b6c1d4c964.png',
+                'c332957c0cf1566ad7f6e6ec96232db6.png',
                 {
                     name: 'baseball-field',
                     baseLayerID: 26,
-                    baseLayerMD5: '6b3d87ba2a7f89be703163b6c1d4c964.png',
+                    baseLayerMD5: 'c332957c0cf1566ad7f6e6ec96232db6.png',
                     bitmapResolution: 2,
                     rotationCenterX: 480,
                     rotationCenterY: 360
