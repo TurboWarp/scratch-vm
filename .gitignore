@@ -17,6 +17,3 @@ npm-*
 /dist
 /playground
 /benchmark
-
-# Localization
-/translations
