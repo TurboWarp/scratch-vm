@@ -29,11 +29,10 @@ class SecurityManager {
     /**
      * Determine the typeof sandbox to use for a certain custom extension.
      * @param {string} extensionURL The URL of the custom extension.
-     * @returns {'worker'|'iframe'|'unsandboxed'|Promise<'worker'|'iframe'|'unsandboxed'>}
+     * @returns {'iframe'|'unsandboxed'|Promise<'iframe'|'unsandboxed'>}
      */
     getSandboxMode (extensionURL) {
-        // Default to worker for Scratch compatibility
-        return Promise.resolve('worker');
+        return Promise.resolve('iframe');
     }
 
     /**
