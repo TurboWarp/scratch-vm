@@ -9,11 +9,8 @@ return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = [];
 b0.value.push((1 + 2));
-b0._monitorUpToDate = false;
 b0.value.push((3 + 4));
-b0._monitorUpToDate = false;
 b0.value.push("final");
-b0._monitorUpToDate = false;
 thread.procedures["Wtest"]();
 if ((b1.value === 4)) {
 runtime.ext_scratch3_looks._say("pass", target);

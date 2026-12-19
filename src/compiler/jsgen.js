@@ -688,19 +688,16 @@ class JSGenerator {
         case StackOpcode.LIST_ADD: {
             const list = this.referenceVariable(node.list);
             this.source += `${list}.value.push(${this.descendInput(node.item)});\n`;
-            this.source += `${list}._monitorUpToDate = false;\n`;
             break;
         }
         case StackOpcode.LIST_DELETE: {
             const list = this.referenceVariable(node.list);
             if (node.index.isConstant('last')) {
                 this.source += `${list}.value.pop();\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             if (node.index.isConstant(1)) {
                 this.source += `${list}.value.shift();\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             // do not need a special case for all as that is handled in IR generation (list.deleteAll)
@@ -718,7 +715,6 @@ class JSGenerator {
             const item = this.descendInput(node.item);
             if (node.index.isConstant(1)) {
                 this.source += `${list}.value.unshift(${item});\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             this.source += `listInsert(${list}, ${this.descendInput(node.index)}, ${item});\n`;

@@ -7,7 +7,6 @@ const b0 = stage.variables["$h5KnZ-ePA3NOi=];]FX"];
 return function funXYZ () {
 b0.value = [];
 b0.value.unshift("a");
-b0._monitorUpToDate = false;
 listInsert(b0, 2, "b");
 listInsert(b0, 3, "c");
 thread.procedures["ZassertTrue %b %s"]((b0.value.length === 3),"length is 3");
