@@ -7,7 +7,6 @@ if (typeof TextEncoder === 'undefined') {
 const EventEmitter = require('events');
 const JSZip = require('@turbowarp/jszip');
 
-const Buffer = require('buffer').Buffer;
 const centralDispatch = require('./dispatch/central-dispatch');
 const ExtensionManager = require('./extension-support/extension-manager');
 const log = require('./util/log');
@@ -1271,7 +1270,7 @@ class VirtualMachine extends EventEmitter {
                 costume.asset = storage.createAsset(
                     storage.AssetType.ImageBitmap,
                     costume.dataFormat,
-                    Buffer.from(reader.result),
+                    new Uint8Array(reader.result),
                     null, // id
                     true // generate md5
                 );
