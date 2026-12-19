@@ -85,7 +85,7 @@ To view the Playground, make sure the dev server's running and go to [http://loc
 
 ## Standalone Build
 ```bash
-npm run build
+npm run webpack
 ```
 
 ```html

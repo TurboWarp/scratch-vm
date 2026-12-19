@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Build playground
-        run: npm run build
+        run: npm run webpack
       - name: Build docs
         run: npm run docs
         # We expect to see syntax errors from the old jsdoc cli not understanding some of our syntax
