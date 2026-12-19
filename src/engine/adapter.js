@@ -170,7 +170,7 @@ const adapter = function (e) {
     if (typeof e !== 'object') return;
     if (typeof e.xml !== 'object') return;
 
-    return domToBlocks(html.parseDOM(e.xml.outerHTML, {decodeEntities: true}));
+    return domToBlocks(html.parseDocument(e.xml.outerHTML, {decodeEntities: true}).children);
 };
 
 module.exports = adapter;

@@ -22,7 +22,7 @@ test('XML blocks', () => {
     const xmlList = vm.runtime.getBlocksXML();
     assert.strictEqual(xmlList.length, 1);
 
-    const parsedXML = htmlparser.parseDOM(xmlList[0].xml);
+    const parsedXML = htmlparser.parseDocument(xmlList[0].xml, {decodeEntities: false}).children;
     assert.strictEqual(parsedXML.length, 1);
 
     const category = parsedXML[0];

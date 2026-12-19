@@ -87,7 +87,7 @@ test('XML escaped in Runtime.getBlocksXML()', () => {
     const xmlEntry = xmlList[0];
     assert.strictEqual(xmlEntry.id, `xmltest`, 'id worked');
 
-    const parsedXml = htmlparser.parseDOM(xmlEntry.xml);
+    const parsedXml = htmlparser.parseDocument(xmlEntry.xml, {decodeEntities: false}).children;
     assert.strictEqual(parsedXml.length, 1, 'xml has 1 root node');
 
     /*
@@ -232,7 +232,7 @@ test('ID escaped in Runtime.getBlocksXML()', () => {
     const xmlEntry = xmlList[0];
     assert.strictEqual(xmlEntry.id, `id <>&"'`, 'extension id outside of xml unchanged');
 
-    const parsedXML = htmlparser.parseDOM(xmlEntry.xml);
+    const parsedXML = htmlparser.parseDocument(xmlEntry.xml, {decodeEntities: false}).children;
     assert.strictEqual(parsedXML.length, 1, 'XML has 1 root node');
 
     const category = parsedXML[0];
@@ -252,7 +252,7 @@ test('XML escaped in Blocks.toXML()', async () => {
 
     const checkVM = () => {
         const generatedXML = vm.runtime.targets[0].blocks.toXML();
-        const parsedXML = htmlparser.parseDOM(generatedXML);
+        const parsedXML = htmlparser.parseDocument(generatedXML, {decodeEntities: false}).children;
 
         /*
         Example expected XML:
