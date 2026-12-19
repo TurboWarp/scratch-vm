@@ -17,11 +17,11 @@ retire(); return;
 // Sprite1 Wtest %s
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b1 = stage.variables["t)]?yi[*8XU73qhMqOa8"];
+const b1 = stage.variables["t)]?yi[*8XU73qhMqOa8"]._value;
 return function* genXYZ_test_ (p0) {
 let t;
 b0.value = p0;
-while (!(("" + listGet(b1.value, b0.value)).toLowerCase() === "something".toLowerCase())) {
+while (!(("" + listGet(b1, b0.value)).toLowerCase() === "something".toLowerCase())) {
 b0.value = (((t = +b0.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }

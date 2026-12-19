@@ -11,15 +11,15 @@ retire(); return;
 
 // Sprite1 Wcopy input
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"]._value;
 const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
+const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"]._value;
 return function funXYZ_copy_input () {
-b0.value = [];
+b0.length = 0;
 b1.value = 0;
-for (var a0 = b2.value.length; a0 > 0; a0--) {
+for (var a0 = b2.length; a0 > 0; a0--) {
 b1.value = (b1.value + 1);
-b0.value.push((b2.value[b1.value - 1] ?? ""));
+b0.push((b2[b1.value - 1] ?? ""));
 }
 return "";
 }; })
@@ -31,14 +31,14 @@ const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
 const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
 const b3 = runtime.getSpriteTargetByName("directions");
 const b4 = b3 && b3.lookupVariableByNameAndType("RIGHT", "", true);
-const b5 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
-const b6 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
+const b5 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"]._value;
+const b6 = stage.variables["4s|,s}H*n$XE+1ez}%eC"]._value;
 return function* genXYZ_befunge () {
 b0.value = 1;
 b1.value = 1;
 b2.value = (b4 ? b4.value : 0);
-b5.value = [];
-b6.value = [];
+b5.length = 0;
+b6.length = 0;
 thread.procedures["Wget max length"]();
 while (true) {
 yield* thread.procedures["Zstep"]();
@@ -51,14 +51,14 @@ return "";
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
 const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
+const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"]._value;
 return function funXYZ_get_max_length () {
 b0.value = 0;
 b1.value = 0;
-for (var a0 = b2.value.length; a0 > 0; a0--) {
+for (var a0 = b2.length; a0 > 0; a0--) {
 b1.value = (b1.value + 1);
-if ((("" + (b2.value[b1.value - 1] ?? "")).length > b0.value)) {
-b0.value = ("" + (b2.value[b1.value - 1] ?? "")).length;
+if ((("" + (b2[b1.value - 1] ?? "")).length > b0.value)) {
+b0.value = ("" + (b2[b1.value - 1] ?? "")).length;
 }
 }
 return "";
@@ -67,7 +67,7 @@ return "";
 // Sprite1 Zstep
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-char-"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"]._value;
 const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
 const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
 const b4 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
@@ -76,16 +76,16 @@ const b6 = b5 && b5.lookupVariableByNameAndType("RIGHT", "", true);
 const b7 = b5 && b5.lookupVariableByNameAndType("LEFT", "", true);
 const b8 = b5 && b5.lookupVariableByNameAndType("UP", "", true);
 const b9 = b5 && b5.lookupVariableByNameAndType("DOWN", "", true);
-const b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
+const b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"]._value;
 const b11 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
-const b12 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
-const b13 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
-const b14 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
-const b15 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
-const b16 = stage.variables["o4+OyKx[M=quu6p{=kRl-numbers-list"];
+const b12 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"]._value;
+const b13 = stage.variables["4s|,s}H*n$XE+1ez}%eC"]._value;
+const b14 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"]._value;
+const b15 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"]._value;
+const b16 = stage.variables["o4+OyKx[M=quu6p{=kRl-numbers-list"]._value;
 return function* genXYZ_step () {
 let t;
-b0.value = ((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "");
+b0.value = ((("" + listGet(b1, b2.value)))[((+b3.value) | 0) - 1] || "");
 if ((b0.value.toLowerCase() === ">".toLowerCase())) {
 b4.value = (b6 ? b6.value : 0);
 }
@@ -106,35 +106,35 @@ yield* thread.procedures["Zexit & verify"]();
 }
 if ((("" + b0.value).toLowerCase() === "+".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"]((((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0) + ((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0)));
+thread.procedures["Zpush %n"]((((t = +(b10[1 - 1] ?? "")) === t ? t : 0) + ((t = +(b10[2 - 1] ?? "")) === t ? t : 0)));
 }
 if ((("" + b0.value).toLowerCase() === "-".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"]((((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) - ((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0)));
+thread.procedures["Zpush %n"]((((t = +(b10[2 - 1] ?? "")) === t ? t : 0) - ((t = +(b10[1 - 1] ?? "")) === t ? t : 0)));
 }
 if ((("" + b0.value).toLowerCase() === "*".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"]((((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) * ((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0)));
+thread.procedures["Zpush %n"]((((t = +(b10[2 - 1] ?? "")) === t ? t : 0) * ((t = +(b10[1 - 1] ?? "")) === t ? t : 0)));
 }
 if ((("" + b0.value).toLowerCase() === "/".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"](Math.floor(((t = (((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) / ((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0))) === t ? t : 0)));
+thread.procedures["Zpush %n"](Math.floor(((t = (((t = +(b10[2 - 1] ?? "")) === t ? t : 0) / ((t = +(b10[1 - 1] ?? "")) === t ? t : 0))) === t ? t : 0)));
 }
 if ((("" + b0.value).toLowerCase() === "%".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"](mod(((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0), ((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0)));
+thread.procedures["Zpush %n"](mod(((t = +(b10[2 - 1] ?? "")) === t ? t : 0), ((t = +(b10[1 - 1] ?? "")) === t ? t : 0)));
 }
 if ((("" + b0.value).toLowerCase() === "!".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
-thread.procedures["Zpush bool %b"](compareEqual((b10.value[1 - 1] ?? ""), 0));
+thread.procedures["Zpush bool %b"](compareEqual((b10[1 - 1] ?? ""), 0));
 }
 if ((("" + b0.value).toLowerCase() === "`".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush bool %b"](compareGreaterThan((b10.value[2 - 1] ?? ""), (b10.value[1 - 1] ?? "")));
+thread.procedures["Zpush bool %b"](compareGreaterThan((b10[2 - 1] ?? ""), (b10[1 - 1] ?? "")));
 }
 if ((("" + b0.value).toLowerCase() === "_".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
-if ((compareEqual((b10.value[1 - 1] ?? ""), 0) || (("" + (b10.value[1 - 1] ?? "")).toLowerCase() === "".toLowerCase()))) {
+if ((compareEqual((b10[1 - 1] ?? ""), 0) || (("" + (b10[1 - 1] ?? "")).toLowerCase() === "".toLowerCase()))) {
 b4.value = (b6 ? b6.value : 0);
 } else {
 b4.value = (b7 ? b7.value : 0);
@@ -142,7 +142,7 @@ b4.value = (b7 ? b7.value : 0);
 }
 if ((("" + b0.value).toLowerCase() === "|".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
-if ((compareEqual((b10.value[1 - 1] ?? ""), 0) || (("" + (b10.value[1 - 1] ?? "")).toLowerCase() === "".toLowerCase()))) {
+if ((compareEqual((b10[1 - 1] ?? ""), 0) || (("" + (b10[1 - 1] ?? "")).toLowerCase() === "".toLowerCase()))) {
 b4.value = (b9 ? b9.value : 0);
 } else {
 b4.value = (b8 ? b8.value : 0);
@@ -150,58 +150,58 @@ b4.value = (b8 ? b8.value : 0);
 }
 if ((("" + b0.value).toLowerCase() === "\"".toLowerCase())) {
 yield* thread.procedures["Znext char"]();
-while (!(((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "").toLowerCase() === "\"".toLowerCase())) {
-thread.procedures["Wascii to number %s"](((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || ""));
+while (!(((("" + listGet(b1, b2.value)))[((+b3.value) | 0) - 1] || "").toLowerCase() === "\"".toLowerCase())) {
+thread.procedures["Wascii to number %s"](((("" + listGet(b1, b2.value)))[((+b3.value) | 0) - 1] || ""));
 thread.procedures["Zpush %n"](b11.value);
 yield* thread.procedures["Znext char"]();
 yield;
 }
 }
 if ((("" + b0.value).toLowerCase() === ":".toLowerCase())) {
-thread.procedures["Zpush %n"]((b12.value[b12.value.length - 1] ?? ""));
+thread.procedures["Zpush %n"]((b12[b12.length - 1] ?? ""));
 }
 if ((("" + b0.value).toLowerCase() === "\\".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-thread.procedures["Zpush %n"]((b10.value[1 - 1] ?? ""));
-thread.procedures["Zpush %n"]((b10.value[2 - 1] ?? ""));
+thread.procedures["Zpush %n"]((b10[1 - 1] ?? ""));
+thread.procedures["Zpush %n"]((b10[2 - 1] ?? ""));
 }
 if ((("" + b0.value).toLowerCase() === "$".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
 }
 if ((("" + b0.value).toLowerCase() === ".".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
-b13.value.push((b10.value[1 - 1] ?? ""));
+b13.push((b10[1 - 1] ?? ""));
 }
 if ((("" + b0.value).toLowerCase() === ",".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
-thread.procedures["ZFAIL %s"](("did not expect ascii output: " + ("" + (b14.value[((((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""))));
+thread.procedures["ZFAIL %s"](("did not expect ascii output: " + ("" + (b14[((((t = +(b10[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""))));
 }
 if ((("" + b0.value).toLowerCase() === "#".toLowerCase())) {
 yield* thread.procedures["Znext char"]();
 }
 if ((("" + b0.value).toLowerCase() === "g".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](2);
-yield* thread.procedures["Zascii to number but it lies %s"](((("" + (b1.value[((((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? "")))[((((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] || ""));
+yield* thread.procedures["Zascii to number but it lies %s"](((("" + (b1[((((t = +(b10[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? "")))[((((t = +(b10[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] || ""));
 thread.procedures["Zpush %n"](b11.value);
 }
 if ((("" + b0.value).toLowerCase() === "p".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](3);
-listReplace(b10, 1, (((t = +(b10.value[1 - 1] ?? "")) === t ? t : 0) + 1));
-listReplace(b10, 2, (((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) + 1));
-if (compareLessThan(b1.value.length, (b10.value[1 - 1] ?? ""))) {
-while (!compareEqual(b1.value.length, (b10.value[1 - 1] ?? ""))) {
-b1.value.push("");
+listReplace(b10, 1, (((t = +(b10[1 - 1] ?? "")) === t ? t : 0) + 1));
+listReplace(b10, 2, (((t = +(b10[2 - 1] ?? "")) === t ? t : 0) + 1));
+if (compareLessThan(b1.length, (b10[1 - 1] ?? ""))) {
+while (!compareEqual(b1.length, (b10[1 - 1] ?? ""))) {
+b1.push("");
 yield;
 }
 }
-if (compareLessThan(("" + listGet(b1.value, (b10.value[1 - 1] ?? ""))).length, (b10.value[2 - 1] ?? ""))) {
-while (!compareEqual(("" + listGet(b1.value, (b10.value[1 - 1] ?? ""))).length, (b10.value[2 - 1] ?? ""))) {
-listReplace(b1, (b10.value[1 - 1] ?? ""), (("" + listGet(b1.value, (b10.value[1 - 1] ?? ""))) + " "));
+if (compareLessThan(("" + listGet(b1, (b10[1 - 1] ?? ""))).length, (b10[2 - 1] ?? ""))) {
+while (!compareEqual(("" + listGet(b1, (b10[1 - 1] ?? ""))).length, (b10[2 - 1] ?? ""))) {
+listReplace(b1, (b10[1 - 1] ?? ""), (("" + listGet(b1, (b10[1 - 1] ?? ""))) + " "));
 yield;
 }
 }
-thread.procedures["Winsert %s %n %s"](listGet(b1.value, (b10.value[1 - 1] ?? "")),(b10.value[2 - 1] ?? ""),(b15.value[((((t = +(b10.value[3 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""));
-listReplace(b1, (b10.value[1 - 1] ?? ""), b11.value);
+thread.procedures["Winsert %s %n %s"](listGet(b1, (b10[1 - 1] ?? "")),(b10[2 - 1] ?? ""),(b15[((((t = +(b10[3 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""));
+listReplace(b1, (b10[1 - 1] ?? ""), b11.value);
 }
 if ((("" + b0.value).toLowerCase() === "&".toLowerCase())) {
 thread.procedures["ZFAIL %s"]("unexpected ask for integer input");
@@ -218,16 +218,16 @@ return "";
 
 // Sprite1 Zexit & verify
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
+const b0 = stage.variables["4s|,s}H*n$XE+1ez}%eC"]._value;
 const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["f]9Ph]^v5P2CT7ju($Qb"];
+const b2 = stage.variables["f]9Ph]^v5P2CT7ju($Qb"]._value;
 return function* genXYZ_exit___verify () {
 let t;
-thread.procedures["ZassertTrue %b %s"]((b0.value.length === 22),"should output 22 items");
+thread.procedures["ZassertTrue %b %s"]((b0.length === 22),"should output 22 items");
 b1.value = 0;
-for (var a0 = b0.value.length; a0 > 0; a0--) {
+for (var a0 = b0.length; a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-thread.procedures["ZassertTrue %b %s"](compareEqual(listGet(b0.value, b1.value), listGet(b2.value, b1.value)),("item " + (("" + b1.value) + " should match expected output")));
+thread.procedures["ZassertTrue %b %s"](compareEqual(listGet(b0, b1.value), listGet(b2, b1.value)),("item " + (("" + b1.value) + " should match expected output")));
 yield;
 }
 thread.procedures["ZOKAY %s"]((("" + runtime.ioDevices.clock.projectTimer()) + " seconds"));
@@ -238,17 +238,17 @@ return "";
 
 // Sprite1 Zpop %n
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"]._value;
+const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"]._value;
 return function* genXYZ_pop_ (p0) {
 let t;
-b0.value = [];
+b0.length = 0;
 for (var a0 = ((t = +p0) === t ? t : 0); a0 >= 0.5; a0--) {
-if ((b1.value.length > 0)) {
-b0.value.push((b1.value[b1.value.length - 1] ?? ""));
-b1.value.pop();
+if ((b1.length > 0)) {
+b0.push((b1[b1.length - 1] ?? ""));
+b1.pop();
 } else {
-b0.value.push(0);
+b0.push(0);
 }
 yield;
 }
@@ -257,9 +257,9 @@ return "";
 
 // Sprite1 Zpush %n
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"]._value;
 return function funXYZ_push_ (p0) {
-b0.value.push(p0);
+b0.push(p0);
 return "";
 }; })
 
@@ -285,7 +285,7 @@ const b5 = b1 && b1.lookupVariableByNameAndType("UP", "", true);
 const b6 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
 const b7 = b1 && b1.lookupVariableByNameAndType("DOWN", "", true);
 const b8 = runtime.getOpcodeFunction("sensing_askandwait");
-const b9 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+const b9 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"]._value;
 const b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
 return function* genXYZ_next_char () {
 let t;
@@ -308,11 +308,11 @@ retire(); throw 1;
 }
 }
 }
-if (compareGreaterThan(b6.value, b9.value.length)) {
+if (compareGreaterThan(b6.value, b9.length)) {
 b6.value = 1;
 }
 if (compareLessThan(b6.value, 0)) {
-b6.value = b9.value.length;
+b6.value = b9.length;
 }
 if (compareGreaterThan(b3.value, b10.value)) {
 b3.value = 1;
@@ -325,10 +325,10 @@ return "";
 
 // Sprite1 Wascii to number %s
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
+const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"]._value;
 const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
 const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
+const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"]._value;
 return function funXYZ_ascii_to_number_ (p0) {
 if (listContains(b0, p0)) {
 runtime.ext_scratch3_looks._setCostume(target, p0);
@@ -339,9 +339,9 @@ b1.value = ((target.currentCostume + 1) + 96);
 }
 } else {
 b2.value = 0;
-for (var a0 = b3.value.length; a0 > 0; a0--) {
+for (var a0 = b3.length; a0 > 0; a0--) {
 b2.value = (b2.value + 1);
-if (compareEqual((b3.value[b2.value - 1] ?? ""), p0)) {
+if (compareEqual((b3[b2.value - 1] ?? ""), p0)) {
 b1.value = (b2.value - 1);
 return "";
 }
@@ -364,10 +364,10 @@ return "";
 
 // Sprite1 Zascii to number but it lies %s
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
+const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"]._value;
 const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
 const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
+const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"]._value;
 return function* genXYZ_ascii_to_number_but_ (p0) {
 let t;
 if (listContains(b0, p0)) {
@@ -379,9 +379,9 @@ b1.value = ((target.currentCostume + 1) + 96);
 }
 } else {
 b2.value = 0;
-for (var a0 = b3.value.length; a0 > 0; a0--) {
+for (var a0 = b3.length; a0 > 0; a0--) {
 b2.value = (((t = +b2.value) === t ? t : 0) + 1);
-if (compareEqual((b3.value[(b2.value | 0) - 1] ?? ""), p0)) {
+if (compareEqual((b3[(b2.value | 0) - 1] ?? ""), p0)) {
 b1.value = (b2.value - 1);
 return "";
 }

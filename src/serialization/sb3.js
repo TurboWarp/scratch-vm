@@ -1257,7 +1257,8 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets) {
                 Variable.LIST_TYPE,
                 false
             );
-            newList.value = list[1];
+            // The list was just created, so its array can be replaced outright.
+            newList._value = list[1];
             target.variables[newList.id] = newList;
         }
     }

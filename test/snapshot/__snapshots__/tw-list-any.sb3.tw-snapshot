@@ -3,14 +3,14 @@
 
 // Sprite2 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["eFlmP1{XC+I1:h0Yln.K"];
+const b0 = stage.variables["eFlmP1{XC+I1:h0Yln.K"]._value;
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 7", target);
-b0.value = [];
+b0.length = 0;
 listInsert(b0, "any", "a");
 listInsert(b0, "any", "b");
 listInsert(b0, "any", "c");
-if ((b0.value.length === 3)) {
+if ((b0.length === 3)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 if (listContains(b0, "a")) {
@@ -22,14 +22,14 @@ runtime.ext_scratch3_looks._say("pass", target);
 if (listContains(b0, "c")) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (listContains(b0, listGet(b0.value, "any"))) {
+if (listContains(b0, listGet(b0, "any"))) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 listDelete(b0, "any");
-if ((b0.value.length === 2)) {
+if ((b0.length === 2)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if ((("" + listGet(b0.value, "*")).toLowerCase() === "".toLowerCase())) {
+if ((("" + listGet(b0, "*")).toLowerCase() === "".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
