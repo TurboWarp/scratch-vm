@@ -28,12 +28,19 @@ test('basic operation', () => {
         value: -0
     }));
     assert.strictEqual(state.get('id').value, -0);
+    assert.strictEqual(state.dirty, false);
+
+    state.set('id', new MonitorRecord({
+        id: 'id',
+        mode: 'large'
+    }));
+    assert.strictEqual(state.get('id').mode, 'large');
     assert.strictEqual(state.dirty, true);
 
     state.dirty = false;
     state.set('id', new MonitorRecord({
         id: 'id',
-        value: -0
+        mode: 'large'
     }));
     assert.strictEqual(state.dirty, false);
 

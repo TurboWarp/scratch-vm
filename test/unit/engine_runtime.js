@@ -50,19 +50,19 @@ test('monitorStateDoesNotEqual', () => {
         value: '25'
     });
 
-    // Value change
+    // Value change updates value without dirtying MonitorState
+    r.requestAddMonitor(prevMonitorState);
+    r._monitorState.dirty = false;
     let newMonitorDelta = {
         id,
         value: String(24)
     };
-    r.requestAddMonitor(prevMonitorState);
     r.requestUpdateMonitor(newMonitorDelta);
 
-    assert.strictEqual(true, r._monitorState.dirty);
+    assert.strictEqual(false, r._monitorState.dirty);
     assert.strictEqual(String(24), r._monitorState.get(id).get('value'));
 
     // Prop change
-    r._monitorState.dirty = false;
     newMonitorDelta = {
         id: 'xklj4#!',
         params: params
