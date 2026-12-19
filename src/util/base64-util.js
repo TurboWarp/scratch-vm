@@ -6,6 +6,9 @@ class Base64Util {
      * @return {Uint8Array} - a decoded Uint8Array.
      */
     static base64ToUint8Array (base64) {
+        if (typeof Uint8Array.fromBase64 === 'function') {
+            return Uint8Array.fromBase64(base64);
+        }
         const binaryString = atob(base64);
         const len = binaryString.length;
         const array = new Uint8Array(len);
@@ -21,12 +24,18 @@ class Base64Util {
      * @return {string} - the base64 encoded string.
      */
     static uint8ArrayToBase64 (array) {
-        let binary = '';
-        const len = array.length;
-        for (let i = 0; i < len; i++) {
-            binary += String.fromCharCode(array[i] & 0xFF);
+        const bytes = array instanceof Uint8Array ? array : new Uint8Array(array);
+        if (typeof bytes.toBase64 === 'function') {
+            return bytes.toBase64();
         }
-        return btoa(binary);
+
+        const chunkSize = 3 * 8192;
+        let base64 = '';
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            const chunk = bytes.subarray(i, i + chunkSize);
+            base64 += btoa(String.fromCharCode.apply(null, chunk));
+        }
+        return base64;
     }
 
     /**

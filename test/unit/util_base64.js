@@ -7,6 +7,17 @@ test('uint8ArrayToBase64', () => {
     assert.strictEqual(Base64Util.uint8ArrayToBase64([0, 50, 80, 200]), 'ADJQyA==');
 });
 
+test('uint8ArrayToBase64 encodes only the bytes in the view', () => {
+    const bytes = new Uint8Array([1, 0, 50, 80, 200, 2]);
+    assert.strictEqual(Base64Util.uint8ArrayToBase64(bytes.subarray(1, 5)), 'ADJQyA==');
+});
+
+test('uint8ArrayToBase64 falls back to btoa across chunk boundaries', () => {
+    const bytes = Uint8Array.from({length: 100000}, (_, i) => i);
+    bytes.toBase64 = undefined;
+    assert.strictEqual(Base64Util.uint8ArrayToBase64(bytes), Buffer.from(bytes).toString('base64'));
+});
+
 test('uint8ArrayToBase64 wraps signed bytes in plain arrays', () => {
     assert.strictEqual(Base64Util.uint8ArrayToBase64([-1, -128, 127, -5]), '/4B/+w==');
     assert.strictEqual(Base64Util.uint8ArrayToBase64([-1, -128, 127, -5]),
