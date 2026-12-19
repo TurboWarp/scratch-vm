@@ -7,6 +7,12 @@ test('uint8ArrayToBase64', () => {
     assert.strictEqual(Base64Util.uint8ArrayToBase64([0, 50, 80, 200]), 'ADJQyA==');
 });
 
+test('uint8ArrayToBase64 wraps signed bytes in plain arrays', () => {
+    assert.strictEqual(Base64Util.uint8ArrayToBase64([-1, -128, 127, -5]), '/4B/+w==');
+    assert.strictEqual(Base64Util.uint8ArrayToBase64([-1, -128, 127, -5]),
+        Base64Util.uint8ArrayToBase64(new Uint8Array([-1, -128, 127, -5])));
+});
+
 test('arrayBufferToBase64', () => {
     assert.strictEqual(Base64Util.arrayBufferToBase64(new Uint8Array([0, 50, 80, 200]).buffer), 'ADJQyA==');
 });
