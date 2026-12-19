@@ -19,7 +19,6 @@ return function funXYZ_run () {
 b0.value = [];
 for (var a0 = 100; a0 > 0; a0--) {
 b0.value.push((b1.value[(b0.value.length + 1) - 1] ?? ""));
-b0._monitorUpToDate = false;
 }
 thread.procedures["Wqsort %s %s"](1,b0.value.length);
 return "";

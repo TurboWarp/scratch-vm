@@ -491,12 +491,10 @@ runtimeFunctions.listReplace = `const listReplaceSlow = (list, idx, value) => {
         return;
     }
     list.value[index] = value;
-    list._monitorUpToDate = false;
 };
 const listReplace = (list, idx, value) => {
     if (typeof idx === 'number' && idx >= 1 && idx <= list.value.length) {
         list.value[(idx | 0) - 1] = value;
-        list._monitorUpToDate = false;
     } else {
         listReplaceSlow(list, idx, value);
     }
@@ -514,7 +512,6 @@ runtimeFunctions.listInsert = `const listInsert = (list, idx, value) => {
         return;
     }
     list.value.splice(index, 0, value);
-    list._monitorUpToDate = false;
 }`;
 
 /**
@@ -538,7 +535,6 @@ runtimeFunctions.listDelete = `const listDelete = (list, idx) => {
     } else {
         list.value.splice(index, 1);
     }
-    list._monitorUpToDate = false;
 }`;
 
 /**

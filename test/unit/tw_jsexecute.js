@@ -122,7 +122,7 @@ test('listReplace is equivalent to listIndexSlow', () => {
     const listIndexSlow = evaluateRuntimeFunction('listIndexSlow');
     const INDEXES = [...VALUES, 1, 2, 3.7, 5, 6, -1, -0.5, 2 ** 31, (2 ** 32) + 1, -(2 ** 32) + 2, 'last', '3', ' 2 '];
     for (const index of INDEXES) {
-        const list = {value: ['a', 'b', 'c', 4, 5], _monitorUpToDate: true};
+        const list = {value: ['a', 'b', 'c', 4, 5]};
         const expected = ['a', 'b', 'c', 4, 5];
         const expectedIndex = listIndexSlow(index, expected.length);
         if (expectedIndex !== -1) {
@@ -133,9 +133,6 @@ test('listReplace is equivalent to listIndexSlow', () => {
             assert.fail(
                 `replacing ${stringify(index)} should give ${stringify(expected)}, got ${stringify(list.value)}`
             );
-        }
-        if (list._monitorUpToDate !== (expectedIndex === -1)) {
-            assert.fail(`replacing ${stringify(index)} should ${expectedIndex === -1 ? 'not ' : ''}update monitor`);
         }
     }
 });

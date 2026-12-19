@@ -21,7 +21,6 @@ b1.value = 0;
 for (var a0 = b2.value.length; a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 b0.value.push((b2.value[(b1.value | 0) - 1] ?? ""));
-b0._monitorUpToDate = false;
 if (isStuck()) yield;
 }
 return "";
@@ -176,7 +175,6 @@ yield* thread.procedures["Zpop %n"](1);
 if ((("" + b0.value).toLowerCase() === ".".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
 b13.value.push((b10.value[1 - 1] ?? ""));
-b13._monitorUpToDate = false;
 }
 if ((("" + b0.value).toLowerCase() === ",".toLowerCase())) {
 yield* thread.procedures["Zpop %n"](1);
@@ -197,7 +195,6 @@ listReplace(b10, 2, (((t = +(b10.value[2 - 1] ?? "")) === t ? t : 0) + 1));
 if (compareLessThan(b1.value.length, (b10.value[1 - 1] ?? ""))) {
 while (!compareEqual(b1.value.length, (b10.value[1 - 1] ?? ""))) {
 b1.value.push("");
-b1._monitorUpToDate = false;
 yield;
 }
 }
@@ -253,12 +250,9 @@ b0.value = [];
 for (var a0 = ((t = +p0) === t ? t : 0); a0 >= 0.5; a0--) {
 if ((b1.value.length > 0)) {
 b0.value.push((b1.value[b1.value.length - 1] ?? ""));
-b0._monitorUpToDate = false;
 b1.value.pop();
-b1._monitorUpToDate = false;
 } else {
 b0.value.push(0);
-b0._monitorUpToDate = false;
 }
 yield;
 }
@@ -270,7 +264,6 @@ return "";
 const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
 return function funXYZ_push_ (p0) {
 b0.value.push(p0);
-b0._monitorUpToDate = false;
 return "";
 }; })
 
