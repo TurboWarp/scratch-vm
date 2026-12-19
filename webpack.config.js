@@ -22,6 +22,10 @@ module.exports = {
     module: {
         rules: [
             {
+                resourceQuery: /raw/,
+                type: 'asset/source'
+            },
+            {
                 test: /\.mp3$/,
                 type: 'asset/resource',
                 generator: {
