@@ -6,7 +6,6 @@ export default defineConfig(
     globalIgnores([
         'coverage/',
         'benchmark/',
-        'dist/',
         'playground/'
     ]),
 

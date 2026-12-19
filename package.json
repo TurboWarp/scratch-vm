@@ -10,7 +10,9 @@
     "url": "https://github.com/scratchfoundation/scratch-vm.git"
   },
   "main": "./src/index.js",
-  "browser": "./src/index.js",
+  "files": [
+    "src/"
+  ],
   "scripts": {
     "webpack": "webpack --progress --colors --bail",
     "docs": "jsdoc -c .jsdoc.json",
@@ -67,7 +69,6 @@
     "script-loader": "0.7.2",
     "stats.js": "0.17.0",
     "tiny-worker": "2.3.0",
-    "uglifyjs-webpack-plugin": "1.2.7",
     "url-loader": "4.1.1",
     "webpack": "4.47.0",
     "webpack-cli": "3.1.0",
