@@ -9,7 +9,7 @@ const fs = require('fs');
 const {test} = require('node:test');
 const assert = require('node:assert');
 const AdmZip = require('adm-zip');
-const ScratchStorage = require('scratch-storage');
+const ScratchStorage = require('@turbowarp/scratch-storage');
 const VirtualMachine = require('../../src/index');
 
 const projectUri = path.resolve(__dirname, '../fixtures/offline-custom-assets.sb2');

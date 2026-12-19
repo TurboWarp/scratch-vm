@@ -1,104 +1,50 @@
 const CopyWebpackPlugin = require('copy-webpack-plugin');
-const defaultsDeep = require('lodash.defaultsdeep');
 const path = require('path');
 
-const base = {
+module.exports = {
     mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+    devtool: 'cheap-module-source-map',
+    target: 'web',
     devServer: {
-        contentBase: false,
+        static: false,
         host: '0.0.0.0',
         port: process.env.PORT || 8073
     },
-    devtool: 'cheap-module-source-map',
+    entry: {
+        'benchmark': './src/playground/benchmark.js',
+        'suite': './src/playground/suite.js',
+        'video-sensing': './src/playground/video-sensing.js'
+    },
     output: {
-        library: 'VirtualMachine',
+        path: path.resolve(__dirname, 'playground'),
         filename: '[name].js'
     },
     module: {
-        rules: [{
-            test: /\.js$/,
-            loader: 'babel-loader',
-            include: path.resolve(__dirname, 'src'),
-            query: {
-                presets: [['@babel/preset-env']]
-            }
-        },
-        {
-            test: /\.mp3$/,
-            loader: 'file-loader',
-            options: {
-                outputPath: 'media/music/'
-            }
-        },
-        {
-            test: /\.woff2$/,
-            loader: 'url-loader',
-            options: {
-                esModule: false
-            }
-        }]
-    },
-    plugins: []
-};
-
-module.exports = [
-    // Playground
-    defaultsDeep({}, base, {
-        target: 'web',
-        entry: {
-            'benchmark': './src/playground/benchmark',
-            'video-sensing-extension-debug': './src/extensions/scratch3_video_sensing/debug'
-        },
-        output: {
-            path: path.resolve(__dirname, 'playground'),
-            filename: '[name].js'
-        },
-        module: {
-            rules: base.module.rules.concat([
-                {
-                    test: require.resolve('./src/index.js'),
-                    loader: 'expose-loader?VirtualMachine'
-                },
-                {
-                    test: require.resolve('./src/extensions/scratch3_video_sensing/debug.js'),
-                    loader: 'expose-loader?Scratch3VideoSensingDebug'
-                },
-                {
-                    test: require.resolve('stats.js/build/stats.min.js'),
-                    loader: 'script-loader'
-                },
-                {
-                    test: require.resolve('scratch-blocks/dist/vertical.js'),
-                    loader: 'expose-loader?Blockly'
-                },
-                {
-                    test: require.resolve('scratch-audio/src/index.js'),
-                    loader: 'expose-loader?AudioEngine'
-                },
-                {
-                    test: require.resolve('scratch-storage/src/index.js'),
-                    loader: 'expose-loader?ScratchStorage'
-                },
-                {
-                    test: require.resolve('scratch-render/src/index.js'),
-                    loader: 'expose-loader?ScratchRender'
+        rules: [
+            {
+                test: /\.mp3$/,
+                type: 'asset/resource',
+                generator: {
+                    filename: 'media/music/[hash][ext]'
                 }
-            ])
-        },
-        performance: {
-            hints: false
-        },
-        plugins: base.plugins.concat([
-            new CopyWebpackPlugin([{
-                from: 'node_modules/scratch-blocks/media',
-                to: 'media'
-            }, {
-                from: 'node_modules/scratch-storage/dist/web'
-            }, {
-                from: 'node_modules/scratch-render/dist/web'
-            }, {
-                from: 'src/playground'
-            }])
-        ])
-    })
-];
+            },
+            {
+                test: /\.woff2$/,
+                type: 'asset/inline'
+            }
+        ]
+    },
+    performance: {
+        hints: false
+    },
+    plugins: [
+        new CopyWebpackPlugin({
+            patterns: [
+                {
+                    context: 'src/playground',
+                    from: '*.+(html|css)'
+                }
+            ]
+        })
+    ]
+};

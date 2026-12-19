@@ -14,22 +14,21 @@
     "src/"
   ],
   "scripts": {
-    "webpack": "webpack --progress --colors --bail",
+    "webpack": "webpack --progress",
     "docs": "jsdoc -c .jsdoc.json",
     "lint": "eslint",
-    "start": "webpack-dev-server",
+    "start": "webpack serve",
     "test": "npm run lint && npm run test:node",
     "test:node": "node --test --test-force-exit --test-timeout=30000 test/unit/*.js test/integration/*.js",
     "test:unit": "node --test --test-force-exit --test-timeout=30000 test/unit/*.js",
     "test:integration": "node --test --test-force-exit --test-timeout=30000 test/integration/*.js",
-    "watch": "webpack --progress --colors --watch"
+    "watch": "webpack --watch"
   },
   "dependencies": {
     "@turbowarp/json": "^0.1.2",
     "@turbowarp/jszip": "^4.0.0",
     "@turbowarp/nanolog": "^0.2.0",
     "@vernier/godirect": "1.5.0",
-    "arraybuffer-loader": "^1.0.6",
     "canvas-toBlob": "1.0.0",
     "decode-html": "2.0.0",
     "diff-match-patch": "1.0.4",
@@ -46,33 +45,23 @@
     "@turbowarp/scratch-svg-renderer": "^2.0.0"
   },
   "devDependencies": {
-    "@babel/core": "7.13.10",
-    "@babel/preset-env": "7.14.8",
     "@eslint/js": "10.0.1",
+    "@turbowarp/scratch-storage": "github:TurboWarp/scratch-storage#develop",
     "adm-zip": "0.4.11",
-    "babel-loader": "8.2.2",
     "callsite": "1.0.0",
-    "copy-webpack-plugin": "4.5.4",
+    "copy-webpack-plugin": "^14.0.0",
     "docdash": "1.2.0",
     "eslint": "10.17.0",
-    "expose-loader": "0.7.5",
-    "file-loader": "2.0.0",
     "globals": "17.15.0",
     "js-md5": "0.7.3",
     "jsdoc": "3.6.6",
-    "lodash.defaultsdeep": "4.6.1",
     "pngjs": "3.3.3",
-    "scratch-audio": "0.1.0-prerelease.20231221012053",
-    "scratch-blocks": "0.1.0-prerelease.20230527085947",
-    "scratch-render": "0.1.0-prerelease.20231220210403",
-    "scratch-storage": "2.3.1",
-    "script-loader": "0.7.2",
-    "stats.js": "0.17.0",
+    "scratch-audio": "github:TurboWarp/scratch-audio#develop",
+    "scratch-render": "github:TurboWarp/scratch-render#develop",
     "tiny-worker": "2.3.0",
-    "url-loader": "4.1.1",
-    "webpack": "4.47.0",
-    "webpack-cli": "3.1.0",
-    "webpack-dev-server": "3.11.2"
+    "webpack": "^5.114.1",
+    "webpack-cli": "^7.3.3",
+    "webpack-dev-server": "^6.4.1"
   },
   "private": true
 }

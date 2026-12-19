@@ -22,10 +22,18 @@ test('runId', async () => {
 
     const storage = makeTestStorage();
 
+    let runId;
+    const setMetadata = storage.scratchFetch.setMetadata;
+    storage.scratchFetch.setMetadata = (name, value) => {
+        if (name === storage.scratchFetch.RequestMetadata.RunId) {
+            runId = value;
+        }
+        setMetadata(name, value);
+    };
+
     // add to this list every time the RunId should have changed
     const runIdLog = [];
     const pushRunId = () => {
-        const runId = storage.scratchFetch.getMetadata(storage.scratchFetch.RequestMetadata.RunId);
         assert.ok(isGuid(runId), 'Run IDs should always be a properly-formatted GUID', {runId});
         runIdLog.push(runId);
     };
