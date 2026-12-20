@@ -85,11 +85,11 @@ b3.value = (((t = +b3.value) === t ? t : 0) + -1);
 }
 } else {
 b5.value = p0;
-for (var a0 = ((t = (((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0))) === t ? t : 0); a0 >= 0.5; a0--) {
+for (var a0 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0))) === t ? t : 0)); a0 > 0; a0--) {
 b6.value = b5.value;
 b7.value = listGet(b1.value, b5.value);
 b8.value = (((t = +b5.value) === t ? t : 0) + 1);
-for (var a1 = ((t = (((t = +p1) === t ? t : 0) - ((t = +b5.value) === t ? t : 0))) === t ? t : 0); a1 >= 0.5; a1--) {
+for (var a1 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +b5.value) === t ? t : 0))) === t ? t : 0)); a1 > 0; a1--) {
 if (compareLessThan((b1.value[(b8.value | 0) - 1] ?? ""), b7.value)) {
 b7.value = (b1.value[(b8.value | 0) - 1] ?? "");
 b6.value = b8.value;

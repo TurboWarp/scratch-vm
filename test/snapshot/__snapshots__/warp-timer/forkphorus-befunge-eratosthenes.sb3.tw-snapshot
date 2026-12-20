@@ -247,7 +247,7 @@ const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
 return function* genXYZ_pop_ (p0) {
 let t;
 b0.value = [];
-for (var a0 = ((t = +p0) === t ? t : 0); a0 >= 0.5; a0--) {
+for (var a0 = Math.round(((t = +p0) === t ? t : 0)); a0 > 0; a0--) {
 if ((b1.value.length > 0)) {
 b0.value.push((b1.value[b1.value.length - 1] ?? ""));
 b1.value.pop();
@@ -406,14 +406,14 @@ return function* genXYZ_insert___ (p0,p1,p2) {
 let t;
 b0.value = "";
 b1.value = 0;
-for (var a0 = (((t = +p1) === t ? t : 0) - 1); a0 >= 0.5; a0--) {
+for (var a0 = Math.round((((t = +p1) === t ? t : 0) - 1)); a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 b0.value = (("" + b0.value) + ((("" + p0))[(b1.value | 0) - 1] || ""));
 if (isStuck()) yield;
 }
 b0.value = (("" + b0.value) + ("" + p2));
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-for (var a1 = (("" + p0).length - b1.value); a1 >= 0.5; a1--) {
+for (var a1 = Math.round((("" + p0).length - b1.value)); a1 > 0; a1--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 b0.value = (("" + b0.value) + ((("" + p0))[(b1.value | 0) - 1] || ""));
 if (isStuck()) yield;
