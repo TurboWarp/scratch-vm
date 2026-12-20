@@ -82,7 +82,7 @@ var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
 (function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
 setFunction(function* genXYZ_step () {
 let t;
-b0.value = ((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "");
+b0.value = (("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1);
 if ((b0.value.toLowerCase() === ">".toLowerCase())) {
 b4.value = (b6 ? b6.value : 0);
 }
@@ -147,8 +147,8 @@ b4.value = (b8 ? b8.value : 0);
 }
 if ((("" + b0.value).toLowerCase() === "\"".toLowerCase())) {
 yield* b15();
-while (!(((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "").toLowerCase() === "\"".toLowerCase())) {
-b16(((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || ""));
+while (!((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1).toLowerCase() === "\"".toLowerCase())) {
+b16((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1));
 b13(b17.value);
 yield* b15();
 yield;
@@ -178,7 +178,7 @@ yield* b15();
 }
 if ((("" + b0.value).toLowerCase() === "g".toLowerCase())) {
 yield* b11(2);
-yield* b22(((("" + (b1.value[((((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? "")))[((((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] || ""));
+yield* b22((("" + (b1.value[((((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""))).charAt(((((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1));
 b13(b17.value);
 }
 if ((("" + b0.value).toLowerCase() === "p".toLowerCase())) {
@@ -437,7 +437,7 @@ var v0 = b1.value;
 var v1 = b0.value;
 for (var a0 = Math.round((((t = +p1) === t ? t : 0) - 1)); a0 > 0; a0--) {
 v0 = (v0 + 1);
-v1 = (v1 + ((("" + p0))[v0 - 1] || ""));
+v1 = (v1 + (("" + p0)).charAt(v0 - 1));
 }
 b1.value = v0;
 b0.value = v1;
@@ -447,7 +447,7 @@ var v2 = b1.value;
 var v3 = b0.value;
 for (var a1 = (("" + p0).length - v2); a1 > 0; a1--) {
 v2 = (v2 + 1);
-v3 = (v3 + ((("" + p0))[v2 - 1] || ""));
+v3 = (v3 + (("" + p0)).charAt(v2 - 1));
 }
 b1.value = v2;
 b0.value = v3;

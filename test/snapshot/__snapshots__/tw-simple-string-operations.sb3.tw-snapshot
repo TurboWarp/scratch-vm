@@ -26,7 +26,7 @@ var v0 = b0.value;
 var v1 = b2.value;
 var v2 = b1.value;
 for (var a0 = v0.length; a0 > 0; a0--) {
-if ((((v0)[v1 - 1] || "").toLowerCase() === "a".toLowerCase())) {
+if (((v0).charAt(v1 - 1).toLowerCase() === "a".toLowerCase())) {
 v2 = (v2 + "b");
 } else {
 v2 = (v2 + "a");

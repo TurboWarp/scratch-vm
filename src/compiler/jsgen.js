@@ -382,7 +382,7 @@ class JSGenerator {
             return `compareLessThan(${this.descendInput(left)}, ${this.descendInput(right)})`;
         }
         case InputOpcode.OP_LETTER_OF:
-            return `((${this.descendInput(node.string)})[${this.descendInput(node.letter)} - 1] || "")`;
+            return `(${this.descendInput(node.string)}).charAt(${this.descendInput(node.letter)} - 1)`;
         case InputOpcode.OP_LOG_E:
             return `Math.log(${this.descendInput(node.value)})`;
         case InputOpcode.OP_LOG_10:
