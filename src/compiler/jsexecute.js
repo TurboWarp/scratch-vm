@@ -460,7 +460,7 @@ const listIndex = (index, length) => {
 
 /**
  * Get a value from a list.
- * @param {unknown[]} list The list
+ * @param {Array} list The list
  * @param {*} idx The 1-indexed index in the list.
  * @returns {*} The list item, otherwise empty string if it does not exist.
  */
@@ -481,20 +481,20 @@ const listGet = (list, idx) => {
 
 /**
  * Replace a value in a list.
- * @param {unknown[]} list The list
+ * @param {import('../engine/variable')} list The list
  * @param {*} idx List index, Scratch style.
  * @param {*} value The new value.
  */
 runtimeFunctions.listReplace = `const listReplaceSlow = (list, idx, value) => {
-    const index = listIndex(idx, list.length);
+    const index = listIndex(idx, list.value.length);
     if (index === -1) {
         return;
     }
-    list[index] = value;
+    list.value[index] = value;
 };
 const listReplace = (list, idx, value) => {
-    if (typeof idx === 'number' && idx >= 1 && idx <= list.length) {
-        list[(idx | 0) - 1] = value;
+    if (typeof idx === 'number' && idx >= 1 && idx <= list.value.length) {
+        list.value[(idx | 0) - 1] = value;
     } else {
         listReplaceSlow(list, idx, value);
     }
@@ -502,70 +502,70 @@ const listReplace = (list, idx, value) => {
 
 /**
  * Insert a value in a list.
- * @param {unknown[]} list The list.
+ * @param {import('../engine/variable')} list The list.
  * @param {*} idx The Scratch index in the list.
  * @param {*} value The value to insert.
  */
 runtimeFunctions.listInsert = `const listInsert = (list, idx, value) => {
-    const index = listIndex(idx, list.length + 1);
+    const index = listIndex(idx, list.value.length + 1);
     if (index === -1) {
         return;
     }
-    list.splice(index, 0, value);
+    list.value.splice(index, 0, value);
 }`;
 
 /**
  * Delete a value from a list.
- * @param {unknown[]} list The list.
+ * @param {import('../engine/variable')} list The list.
  * @param {*} idx The Scratch index in the list.
  */
 runtimeFunctions.listDelete = `const listDelete = (list, idx) => {
     if (idx === 'all') {
-        list.length = 0;
+        list.value = [];
         return;
     }
-    const index = listIndex(idx, list.length);
+    const index = listIndex(idx, list.value.length);
     if (index === -1) {
         return;
     }
     if (index === 0) {
-        list.shift();
-    } else if (index === list.length - 1) {
-        list.pop();
+        list.value.shift();
+    } else if (index === list.value.length - 1) {
+        list.value.pop();
     } else {
-        list.splice(index, 1);
+        list.value.splice(index, 1);
     }
 }`;
 
 /**
  * Return whether a list contains a value.
- * @param {unknown[]} list The list.
+ * @param {import('../engine/variable')} list The list.
  * @param {*} item The value to search for.
  * @returns {boolean} True if the list contains the item
  */
 runtimeFunctions.listContains = `const listContains = (list, item) => {
     // TODO: evaluate whether indexOf is worthwhile here
-    if (list.indexOf(item) !== -1) {
+    if (list.value.indexOf(item) !== -1) {
         return true;
     }
-    return listFind(list, item) !== -1;
+    return listFind(list.value, item) !== -1;
 }`;
 
 /**
  * Get the stringified form of a list.
- * @param {unknown[]} list The list.
+ * @param {import('../engine/variable')} list The list.
  * @returns {string} Stringified form of the list.
  */
 runtimeFunctions.listContents = `const listContents = list => {
-    for (let i = 0; i < list.length; i++) {
-        const listItem = list[i];
+    for (let i = 0; i < list.value.length; i++) {
+        const listItem = list.value[i];
         // this is an intentional break from what scratch 3 does to address our automatic string -> number conversions
         // it fixes more than it breaks
         if ((listItem + '').length !== 1) {
-            return list.join(' ');
+            return list.value.join(' ');
         }
     }
-    return list.join('');
+    return list.value.join('');
 }`;
 
 /**

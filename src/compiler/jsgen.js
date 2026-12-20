@@ -245,24 +245,24 @@ class JSGenerator {
             return `runtime.ioDevices.keyboard.getKeyIsDown(${this.descendInput(node.key)})`;
 
         case InputOpcode.LIST_CONTAINS:
-            return `listContains(${this.referenceList(node.list)}, ${this.descendInput(node.item)})`;
+            return `listContains(${this.referenceVariable(node.list)}, ${this.descendInput(node.item)})`;
         case InputOpcode.LIST_CONTENTS:
-            return `listContents(${this.referenceList(node.list)})`;
+            return `listContents(${this.referenceVariable(node.list)})`;
         case InputOpcode.LIST_GET: {
             if (environment.supportsNullishCoalescing) {
                 if (node.index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN)) {
-                    return `(${this.referenceList(node.list)}[${this.descendInput(node.index.toType(InputType.NUMBER_INDEX))} - 1] ?? "")`;
+                    return `(${this.referenceVariable(node.list)}.value[${this.descendInput(node.index.toType(InputType.NUMBER_INDEX))} - 1] ?? "")`;
                 }
                 if (node.index.isConstant('last')) {
-                    return `(${this.referenceList(node.list)}[${this.referenceList(node.list)}.length - 1] ?? "")`;
+                    return `(${this.referenceVariable(node.list)}.value[${this.referenceVariable(node.list)}.value.length - 1] ?? "")`;
                 }
             }
-            return `listGet(${this.referenceList(node.list)}, ${this.descendInput(node.index)})`;
+            return `listGet(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.index)})`;
         }
         case InputOpcode.LIST_INDEX_OF:
-            return `(listFind(${this.referenceList(node.list)}, ${this.descendInput(node.item)}) + 1)`;
+            return `(listFind(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.item)}) + 1)`;
         case InputOpcode.LIST_LENGTH:
-            return `${this.referenceList(node.list)}.length`;
+            return `${this.referenceVariable(node.list)}.value.length`;
 
         case InputOpcode.LOOKS_SIZE_GET:
             return 'Math.round(target.size)';
@@ -691,18 +691,18 @@ class JSGenerator {
             break;
 
         case StackOpcode.LIST_ADD: {
-            const list = this.referenceList(node.list);
-            this.source += `${list}.push(${this.descendInput(node.item)});\n`;
+            const list = this.referenceVariable(node.list);
+            this.source += `${list}.value.push(${this.descendInput(node.item)});\n`;
             break;
         }
         case StackOpcode.LIST_DELETE: {
-            const list = this.referenceList(node.list);
+            const list = this.referenceVariable(node.list);
             if (node.index.isConstant('last')) {
-                this.source += `${list}.pop();\n`;
+                this.source += `${list}.value.pop();\n`;
                 break;
             }
             if (node.index.isConstant(1)) {
-                this.source += `${list}.shift();\n`;
+                this.source += `${list}.value.shift();\n`;
                 break;
             }
             // do not need a special case for all as that is handled in IR generation (list.deleteAll)
@@ -710,23 +710,23 @@ class JSGenerator {
             break;
         }
         case StackOpcode.LIST_DELETE_ALL:
-            this.source += `${this.referenceList(node.list)}.length = 0;\n`;
+            this.source += `${this.referenceVariable(node.list)}.value = [];\n`;
             break;
         case StackOpcode.LIST_HIDE:
             this.source += `runtime.monitorBlocks.changeBlock({ id: "${sanitize(node.list.id)}", element: "checkbox", value: false }, runtime);\n`;
             break;
         case StackOpcode.LIST_INSERT: {
-            const list = this.referenceList(node.list);
+            const list = this.referenceVariable(node.list);
             const item = this.descendInput(node.item);
             if (node.index.isConstant(1)) {
-                this.source += `${list}.unshift(${item});\n`;
+                this.source += `${list}.value.unshift(${item});\n`;
                 break;
             }
             this.source += `listInsert(${list}, ${this.descendInput(node.index)}, ${item});\n`;
             break;
         }
         case StackOpcode.LIST_REPLACE:
-            this.source += `listReplace(${this.referenceList(node.list)}, ${this.descendInput(node.index)}, ${this.descendInput(node.item)});\n`;
+            this.source += `listReplace(${this.referenceVariable(node.list)}, ${this.descendInput(node.index)}, ${this.descendInput(node.item)});\n`;
             break;
         case StackOpcode.LIST_SHOW:
             this.source += `runtime.monitorBlocks.changeBlock({ id: "${sanitize(node.list.id)}", element: "checkbox", value: true }, runtime);\n`;
@@ -1024,18 +1024,6 @@ class JSGenerator {
             return this.evaluateOnce(`target.variables["${sanitize(variable.id)}"]`);
         }
         return this.evaluateOnce(`stage.variables["${sanitize(variable.id)}"]`);
-    }
-
-    /**
-     * Reference a ListSpecializedVariable's inner array
-     * @param {*} list
-     * @returns {string}
-     */
-    referenceList (list) {
-        if (list.scope === 'target') {
-            return this.evaluateOnce(`target.variables["${sanitize(list.id)}"]._value`);
-        }
-        return this.evaluateOnce(`stage.variables["${sanitize(list.id)}"]._value`);
     }
 
     /**

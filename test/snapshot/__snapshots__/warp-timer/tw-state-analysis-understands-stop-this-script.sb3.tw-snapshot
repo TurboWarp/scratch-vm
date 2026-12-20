@@ -3,12 +3,12 @@
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["KMKx1gRubgLz,!L]^TBS"]._value;
+const b0 = stage.variables["KMKx1gRubgLz,!L]^TBS"];
 const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 thread.procedures["Wtest"]();
-if ((("" + listGet(b0, b1.value)).toLowerCase() === "thing".toLowerCase())) {
+if ((("" + listGet(b0.value, b1.value)).toLowerCase() === "thing".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);

@@ -26,8 +26,7 @@ class Variable {
             this.value = 0;
             break;
         case Variable.LIST_TYPE:
-            // See ListSpecializedVariable.
-            this._value = [];
+            this.value = [];
             break;
         case Variable.BROADCAST_MESSAGE_TYPE:
             this.value = this.name;
@@ -111,34 +110,8 @@ class Variable {
 }
 
 /**
- * See Variable.create().
- * 
- * Compiled scripts hold direct references to inner Array instead of the Variable object.
- * So, it's not safe to directly replace the Array, since scripts still use the old array.
- * To fix that, this class has a backwards-compatibility shim so that .value = ... will
- * actually copy the values into the list. There's a lot of extensions that use this code
- * path, so we cannot just update every call site to update in place.
+ * See Variable.create()
  */
-class ListSpecializedVariable extends Variable {
-    /**
-     * @returns {unknown[]}
-     */
-    get value () {
-        return this._value;
-    }
-
-    /**
-     * @param {unknown[]} newValue
-     */
-    set value (newValue) {
-        const array = this._value;
-        if (array !== newValue) {
-            array.length = 0;
-            for (let i = 0; i < newValue.length; i++) {
-                array.push(newValue[i]);
-            }
-        }
-    }
-}
+class ListSpecializedVariable extends Variable {}
 
 module.exports = Variable;

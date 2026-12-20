@@ -625,26 +625,6 @@ test('setVariableValue', () => {
     assert.strictEqual(target.lookupVariableById('a-variable').value, 100);
 });
 
-test('setVariableValue updates lists in place', () => {
-    const vm = new VirtualMachine();
-    const spr = new Sprite(null, vm.runtime);
-    const target = spr.createClone();
-    target.createVariable('a-list', 'a-name', Variable.LIST_TYPE);
-    vm.runtime.targets = [target];
-
-    const list = target.lookupVariableById('a-list');
-    const array = list.value;
-    array.push('old');
-
-    assert.strictEqual(vm.setVariableValue(target.id, 'a-list', ['a', 'b', 3]), true);
-    assert.strictEqual(list.value, array);
-    assert.deepStrictEqual(array, ['a', 'b', 3]);
-
-    // Setting the list to its own array does not clear it
-    assert.strictEqual(vm.setVariableValue(target.id, 'a-list', array), true);
-    assert.deepStrictEqual(array, ['a', 'b', 3]);
-});
-
 test('setVariableValue requests update for cloud variable', () => {
     const vm = new VirtualMachine();
     const spr = new Sprite(null, vm.runtime);

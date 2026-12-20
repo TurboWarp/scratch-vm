@@ -13,15 +13,15 @@ retire(); return;
 
 // Sprite1 Wrun
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"]._value;
-const b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."]._value;
+const b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+const b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."];
 return function* genXYZ_run () {
-b0.length = 0;
+b0.value = [];
 for (var a0 = 100; a0 > 0; a0--) {
-b0.push((b1[(b0.length + 1) - 1] ?? ""));
+b0.value.push((b1.value[(b0.value.length + 1) - 1] ?? ""));
 if (isStuck()) yield;
 }
-yield* thread.procedures["Wqsort %s %s"](1,b0.length);
+yield* thread.procedures["Wqsort %s %s"](1,b0.value.length);
 return "";
 }; })
 
@@ -29,14 +29,14 @@ return "";
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["7AH{dO^X;}C[{[l~g-7m"];
 const b1 = stage.variables["gPJ}c-PZz?Y+_L][iMU_"];
-const b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"]._value;
-const b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"]._value;
+const b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+const b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"];
 return function* genXYZ_validate () {
 let t;
 b0.value = 1;
 b1.value = 1;
-for (var a0 = b2.length; a0 > 0; a0--) {
-if (!compareEqual(listGet(b2, b1.value), listGet(b3, b1.value))) {
+for (var a0 = b2.value.length; a0 > 0; a0--) {
+if (!compareEqual(listGet(b2.value, b1.value), listGet(b3.value, b1.value))) {
 b0.value = 0;
 runtime.ext_scratch3_looks._say(("fail mismatch at index " + ("" + b1.value)), target);
 }
@@ -52,7 +52,7 @@ return "";
 // Sprite1 Wqsort %s %s
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-pivot-"];
-const b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"]._value;
+const b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
 const b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-low-"];
 const b3 = stage.variables["EF^k=u-t@S)w60;RP?dZ-high-"];
 const b4 = stage.variables["EF^k=u-t@S)w60;RP?dZ-tmp-"];
@@ -64,15 +64,15 @@ return function* genXYZ_qsort__ (p0,p1) {
 let t;
 if (compareLessThan(p0, p1)) {
 if (!((((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0)) <= 7)) {
-b0.value = (b1[((((t = (((t = +p1) === t ? t : 0) + ((t = +p0) === t ? t : 0))) === t ? t : 0) / 2) | 0) - 1] ?? "");
+b0.value = (b1.value[((((t = (((t = +p1) === t ? t : 0) + ((t = +p0) === t ? t : 0))) === t ? t : 0) / 2) | 0) - 1] ?? "");
 b2.value = p0;
 b3.value = p1;
 while (true) {
-while (compareLessThan(listGet(b1, b2.value), b0.value)) {
+while (compareLessThan(listGet(b1.value, b2.value), b0.value)) {
 b2.value = (((t = +b2.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }
-while (compareGreaterThan(listGet(b1, b3.value), b0.value)) {
+while (compareGreaterThan(listGet(b1.value, b3.value), b0.value)) {
 b3.value = (((t = +b3.value) === t ? t : 0) + -1);
 if (isStuck()) yield;
 }
@@ -81,8 +81,8 @@ yield* thread.procedures["Wqsort %s %s"](p0,b3.value);
 yield* thread.procedures["Wqsort %s %s"](b2.value,p1);
 return "";
 } else {
-b4.value = listGet(b1, b2.value);
-listReplace(b1, b2.value, listGet(b1, b3.value));
+b4.value = listGet(b1.value, b2.value);
+listReplace(b1, b2.value, listGet(b1.value, b3.value));
 listReplace(b1, b3.value, b4.value);
 b2.value = (((t = +b2.value) === t ? t : 0) + 1);
 b3.value = (((t = +b3.value) === t ? t : 0) + -1);
@@ -93,11 +93,11 @@ if (isStuck()) yield;
 b5.value = p0;
 for (var a0 = ((t = (((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0))) === t ? t : 0); a0 >= 0.5; a0--) {
 b6.value = b5.value;
-b7.value = listGet(b1, b5.value);
+b7.value = listGet(b1.value, b5.value);
 b8.value = (((t = +b5.value) === t ? t : 0) + 1);
 for (var a1 = ((t = (((t = +p1) === t ? t : 0) - ((t = +b5.value) === t ? t : 0))) === t ? t : 0); a1 >= 0.5; a1--) {
-if (compareLessThan(listGet(b1, b8.value), b7.value)) {
-b7.value = listGet(b1, b8.value);
+if (compareLessThan(listGet(b1.value, b8.value), b7.value)) {
+b7.value = listGet(b1.value, b8.value);
 b6.value = b8.value;
 }
 b8.value = (((t = +b8.value) === t ? t : 0) + 1);
@@ -105,7 +105,7 @@ if (isStuck()) yield;
 }
 if (compareEqual(b6.value, b5.value)) {
 } else {
-b4.value = listGet(b1, b5.value);
+b4.value = listGet(b1.value, b5.value);
 listReplace(b1, b5.value, b7.value);
 listReplace(b1, b6.value, b4.value);
 }

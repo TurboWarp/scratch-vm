@@ -3,14 +3,14 @@
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"]._value;
+const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"];
 return function* genXYZ () {
 let t;
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "3" });
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "1" });
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "2" });
 runtime.stopForTarget(target, thread);
-b0.length = 0;
+b0.value = [];
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "1" });
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "2" });
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "3" });
@@ -54,24 +54,24 @@ return "";
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"]._value;
+const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"];
 return function funXYZ () {
-b0.push(1);
+b0.value.push(1);
 retire(); return;
 }; })
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"]._value;
+const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"];
 return function funXYZ () {
-b0.push(2);
+b0.value.push(2);
 retire(); return;
 }; })
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"]._value;
+const b0 = stage.variables["C7VGwqE9rvJgpw(oV^?E"];
 return function funXYZ () {
-b0.push(3);
+b0.value.push(3);
 retire(); return;
 }; })

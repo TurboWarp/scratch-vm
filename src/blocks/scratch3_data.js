@@ -96,15 +96,15 @@ class Scratch3DataBlocks {
 
         // If block is running for monitors, return the list array directly.
         if (util.thread.updateMonitor) {
-            return list._value;
+            return list.value;
         }
 
         // Determine if the list is all single letters.
         // If it is, report contents joined together with no separator.
         // If it's not, report contents joined together with a space.
         let allSingleLetters = true;
-        for (let i = 0; i < list._value.length; i++) {
-            const listItem = list._value[i];
+        for (let i = 0; i < list.value.length; i++) {
+            const listItem = list.value[i];
             if (!((typeof listItem === 'string') &&
                   (listItem.length === 1))) {
                 allSingleLetters = false;
@@ -112,35 +112,35 @@ class Scratch3DataBlocks {
             }
         }
         if (allSingleLetters) {
-            return list._value.join('');
+            return list.value.join('');
         }
-        return list._value.join(' ');
+        return list.value.join(' ');
 
     }
 
     addToList (args, util) {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        list._value.push(args.ITEM);
+        list.value.push(args.ITEM);
     }
 
     deleteOfList (args, util) {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        const index = Cast.toListIndex(args.INDEX, list._value.length, true);
+        const index = Cast.toListIndex(args.INDEX, list.value.length, true);
         if (index === Cast.LIST_INVALID) {
             return;
         } else if (index === Cast.LIST_ALL) {
-            list._value.length = 0;
+            list.value = [];
             return;
         }
-        list._value.splice(index - 1, 1);
+        list.value.splice(index - 1, 1);
     }
 
     deleteAllOfList (args, util) {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        list._value.length = 0;
+        list.value = [];
         return;
     }
 
@@ -148,32 +148,32 @@ class Scratch3DataBlocks {
         const item = args.ITEM;
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        const index = Cast.toListIndex(args.INDEX, list._value.length + 1, false);
+        const index = Cast.toListIndex(args.INDEX, list.value.length + 1, false);
         if (index === Cast.LIST_INVALID) {
             return;
         }
-        list._value.splice(index - 1, 0, item);
+        list.value.splice(index - 1, 0, item);
     }
 
     replaceItemOfList (args, util) {
         const item = args.ITEM;
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        const index = Cast.toListIndex(args.INDEX, list._value.length, false);
+        const index = Cast.toListIndex(args.INDEX, list.value.length, false);
         if (index === Cast.LIST_INVALID) {
             return;
         }
-        list._value[index - 1] = item;
+        list.value[index - 1] = item;
     }
 
     getItemOfList (args, util) {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        const index = Cast.toListIndex(args.INDEX, list._value.length, false);
+        const index = Cast.toListIndex(args.INDEX, list.value.length, false);
         if (index === Cast.LIST_INVALID) {
             return '';
         }
-        return list._value[index - 1];
+        return list.value[index - 1];
     }
 
     getItemNumOfList (args, util) {
@@ -184,8 +184,8 @@ class Scratch3DataBlocks {
         // Go through the list items one-by-one using Cast.compare. This is for
         // cases like checking if 123 is contained in a list [4, 7, '123'] --
         // Scratch considers 123 and '123' to be equal.
-        for (let i = 0; i < list._value.length; i++) {
-            if (Cast.compare(list._value[i], item) === 0) {
+        for (let i = 0; i < list.value.length; i++) {
+            if (Cast.compare(list.value[i], item) === 0) {
                 return i + 1;
             }
         }
@@ -207,20 +207,20 @@ class Scratch3DataBlocks {
     lengthOfList (args, util) {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        return list._value.length;
+        return list.value.length;
     }
 
     listContainsItem (args, util) {
         const item = args.ITEM;
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
-        if (list._value.indexOf(item) >= 0) {
+        if (list.value.indexOf(item) >= 0) {
             return true;
         }
         // Try using Scratch comparison operator on each item.
         // (Scratch considers the string '123' equal to the number 123).
-        for (let i = 0; i < list._value.length; i++) {
-            if (Cast.compare(list._value[i], item) === 0) {
+        for (let i = 0; i < list.value.length; i++) {
+            if (Cast.compare(list.value[i], item) === 0) {
                 return true;
             }
         }

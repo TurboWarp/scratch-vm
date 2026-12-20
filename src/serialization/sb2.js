@@ -716,10 +716,7 @@ const parseScratchObject = function (object, runtime, extensions, topLevel, zip,
                 Variable.LIST_TYPE,
                 false
             );
-            if (Array.isArray(list.contents)) {
-                // The list was just created, so its array can be replaced outright.
-                newVariable._value = list.contents;
-            }
+            newVariable.value = list.contents;
             target.variables[newVariable.id] = newVariable;
         }
     }

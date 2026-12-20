@@ -95,7 +95,7 @@ test('list search functions are equivalent to Cast.compare', () => {
                     `index of ${stringify(item)} in ${stringify(list)} should be ${expected}, got ${actualIndex}`
                 );
             }
-            if (listContains(list, item) !== (expected !== 0)) {
+            if (listContains({value: list}, item) !== (expected !== 0)) {
                 assert.fail(`${stringify(list)} should ${expected ? '' : 'not '}contain ${stringify(item)}`);
             }
         }
@@ -122,16 +122,16 @@ test('listReplace is equivalent to listIndexSlow', () => {
     const listIndexSlow = evaluateRuntimeFunction('listIndexSlow');
     const INDEXES = [...VALUES, 1, 2, 3.7, 5, 6, -1, -0.5, 2 ** 31, (2 ** 32) + 1, -(2 ** 32) + 2, 'last', '3', ' 2 '];
     for (const index of INDEXES) {
-        const list = ['a', 'b', 'c', 4, 5];
+        const list = {value: ['a', 'b', 'c', 4, 5]};
         const expected = ['a', 'b', 'c', 4, 5];
         const expectedIndex = listIndexSlow(index, expected.length);
         if (expectedIndex !== -1) {
             expected[expectedIndex] = 'new';
         }
         listReplace(list, index, 'new');
-        if (stringify(list) !== stringify(expected)) {
+        if (stringify(list.value) !== stringify(expected)) {
             assert.fail(
-                `replacing ${stringify(index)} should give ${stringify(expected)}, got ${stringify(list)}`
+                `replacing ${stringify(index)} should give ${stringify(expected)}, got ${stringify(list.value)}`
             );
         }
     }
