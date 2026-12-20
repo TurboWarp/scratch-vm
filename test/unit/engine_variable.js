@@ -130,3 +130,29 @@ test('lists share one class', () => {
     assert.strictEqual(a.constructor, b.constructor);
     assert.notStrictEqual(a.constructor, c.constructor);
 });
+
+test('assigning to a list value updates the existing array in place', () => {
+    const list = Variable.create('id', 'name', Variable.LIST_TYPE, false);
+    const array = list.value;
+    assert.deepStrictEqual(array, []);
+
+    const newValue = [1, 'two', 3];
+    list.value = newValue;
+    assert.strictEqual(list.value, array);
+    assert.deepStrictEqual(array, [1, 'two', 3]);
+
+    // Later changes to the assigned array are not reflected in the list
+    newValue.push(4);
+    assert.deepStrictEqual(array, [1, 'two', 3]);
+
+    // Assigning the list its own array does not clear it
+    list.value = array;
+    assert.deepStrictEqual(array, [1, 'two', 3]);
+
+    // Clones share the accessor
+    const sibling = Variable.createSibling(list, 'id2', 'name', Variable.LIST_TYPE, false);
+    const siblingArray = sibling.value;
+    sibling.value = ['x'];
+    assert.strictEqual(sibling.value, siblingArray);
+    assert.notStrictEqual(siblingArray, array);
+});

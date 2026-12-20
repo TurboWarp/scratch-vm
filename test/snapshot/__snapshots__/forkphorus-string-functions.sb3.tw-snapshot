@@ -134,14 +134,14 @@ return "";
 
 // Sprite1 W%s .endsWith( %s )
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"]._value;
 const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ___endsWith____ (p0,p1) {
-b0.value = [];
+b0.length = 0;
 b1.value = ("" + p0).length;
 for (var a0 = ("" + p1).length; a0 > 0; a0--) {
-b0.value.unshift(((("" + p0))[b1.value - 1] || ""));
+b0.unshift(((("" + p0))[b1.value - 1] || ""));
 b1.value = (b1.value + -1);
 }
 b2.value = compareEqual(listContents(b0), p1);
@@ -160,21 +160,21 @@ return "";
 // Sprite1 W%s .includes( %s )
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"]._value;
 const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___includes____ (p0,p1) {
 if ((("" + p1).length === 0)) {
 b0.value = "true";
 return "";
 }
-b1.value = [];
+b1.length = 0;
 b0.value = "false";
 b2.value = 0;
 for (var a0 = ("" + p0).length; a0 > 0; a0--) {
 b2.value = (b2.value + 1);
-b1.value.push(((("" + p0))[b2.value - 1] || ""));
-if ((b1.value.length > ("" + p1).length)) {
-b1.value.shift();
+b1.push(((("" + p0))[b2.value - 1] || ""));
+if ((b1.length > ("" + p1).length)) {
+b1.shift();
 }
 if (compareEqual(listContents(b1), p1)) {
 b0.value = "true";
@@ -186,15 +186,15 @@ return "";
 
 // Sprite1 W%s .startsWith( %s )
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"]._value;
 const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ___startsWith____ (p0,p1) {
-b0.value = [];
+b0.length = 0;
 b1.value = 0;
 for (var a0 = ("" + p1).length; a0 > 0; a0--) {
 b1.value = (b1.value + 1);
-b0.value.push(((("" + p0))[b1.value - 1] || ""));
+b0.push(((("" + p0))[b1.value - 1] || ""));
 }
 b2.value = compareEqual(listContents(b0), p1);
 return "";
@@ -202,18 +202,18 @@ return "";
 
 // Sprite1 W%s .indexOf( %s )
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"]._value;
 const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___indexOf____ (p0,p1) {
-b0.value = [];
+b0.length = 0;
 b1.value = -1;
 b2.value = 0;
 for (var a0 = ("" + p0).length; a0 > 0; a0--) {
 b2.value = (b2.value + 1);
-b0.value.push(((("" + p0))[b2.value - 1] || ""));
-if ((b0.value.length > ("" + p1).length)) {
-b0.value.shift();
+b0.push(((("" + p0))[b2.value - 1] || ""));
+if ((b0.length > ("" + p1).length)) {
+b0.shift();
 }
 if (compareEqual(listContents(b0), p1)) {
 b1.value = (b2.value - (("" + p1).length - 1));
@@ -225,29 +225,29 @@ return "";
 
 // Sprite1 W%s .replace( %s with %s )
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:templ-list"];
+const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"]._value;
+const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:templ-list"]._value;
 const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 const b3 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___replace___with___ (p0,p1,p2) {
-b0.value = [];
-b1.value = [];
+b0.length = 0;
+b1.length = 0;
 b2.value = "";
 b3.value = 0;
 for (var a0 = ("" + p0).length; a0 > 0; a0--) {
 b3.value = (b3.value + 1);
-b0.value.push(((("" + p0))[b3.value - 1] || ""));
-if ((b0.value.length > ("" + p1).length)) {
-b0.value.shift();
+b0.push(((("" + p0))[b3.value - 1] || ""));
+if ((b0.length > ("" + p1).length)) {
+b0.shift();
 }
-b1.value.push(((("" + p0))[b3.value - 1] || ""));
+b1.push(((("" + p0))[b3.value - 1] || ""));
 if (compareEqual(listContents(b0), p1)) {
 for (var a1 = ("" + p1).length; a1 > 0; a1--) {
-b1.value.pop();
+b1.pop();
 }
 b2.value = (b2.value + listContents(b1));
 b2.value = (b2.value + ("" + p2));
-b1.value = [];
+b1.length = 0;
 }
 }
 b2.value = (b2.value + listContents(b1));

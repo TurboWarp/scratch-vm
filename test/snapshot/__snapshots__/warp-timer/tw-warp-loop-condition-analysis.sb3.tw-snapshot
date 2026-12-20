@@ -3,15 +3,15 @@
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
+const b0 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"]._value;
 const b1 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
 return function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 1", target);
-b0.value = [];
-b0.value.push((1 + 2));
-b0.value.push((3 + 4));
-b0.value.push("final");
+b0.length = 0;
+b0.push((1 + 2));
+b0.push((3 + 4));
+b0.push("final");
 yield* thread.procedures["Wtest"]();
 if ((((t = +b1.value) === t ? t : 0) === 4)) {
 runtime.ext_scratch3_looks._say("pass", target);
@@ -24,13 +24,13 @@ retire(); return;
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 const b1 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
-const b2 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
+const b2 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"]._value;
 return function* genXYZ_test () {
 let t;
 b0.value = "";
 b1.value = 1;
 while (!(("" + b0.value).toLowerCase() === "final".toLowerCase())) {
-b0.value = listGet(b2.value, b1.value);
+b0.value = listGet(b2, b1.value);
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }

@@ -17,9 +17,9 @@ retire(); return;
 // Sprite1 Wa
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b1 = stage.variables["6h7bpiz0`;;x^G1B3(%["];
+const b1 = stage.variables["6h7bpiz0`;;x^G1B3(%["]._value;
 return function* genXYZ_a () {
-b0.value = b1.value.length;
+b0.value = b1.length;
 for (var a0 = b0.value; a0 > 0; a0--) {
 b0.value = "bwah";
 if (isStuck()) yield;

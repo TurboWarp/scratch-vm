@@ -14,30 +14,30 @@ retire(); return;
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 const b0 = stage.variables["mfV;yS}9e:%h5UZ)QyiY"];
 const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b2 = stage.variables["n^wm8jw#b24sggt.S^tD"];
+const b2 = stage.variables["n^wm8jw#b24sggt.S^tD"]._value;
 const b3 = stage.variables["_]6^lq+-%H0{ov`tKt7$"];
-const b4 = stage.variables["3lyKRepBc$tx)EWlpr!y"];
+const b4 = stage.variables["3lyKRepBc$tx)EWlpr!y"]._value;
 return function* genXYZ_run_test () {
 let t;
 thread.procedures["Wsetup values"]();
 b0.value = 0;
 b1.value = 0;
-for (var a0 = b2.value.length; a0 > 0; a0--) {
+for (var a0 = b2.length; a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 b3.value = 0;
-for (var a1 = b2.value.length; a1 > 0; a1--) {
+for (var a1 = b2.length; a1 > 0; a1--) {
 b3.value = (((t = +b3.value) === t ? t : 0) + 1);
 b0.value = (((t = +b0.value) === t ? t : 0) + 1);
-if (!compareEqual(compareGreaterThan(listGet(b2.value, b1.value), (b2.value[(b3.value | 0) - 1] ?? "")), (b4.value[(b0.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2.value, b1.value)) + (" should be > " + ("" + (b2.value[(b3.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareGreaterThan(listGet(b2, b1.value), (b2[(b3.value | 0) - 1] ?? "")), (b4[(b0.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2, b1.value)) + (" should be > " + ("" + (b2[(b3.value | 0) - 1] ?? ""))))), target);
 }
 b0.value = (b0.value + 1);
-if (!compareEqual(compareEqual(listGet(b2.value, b1.value), (b2.value[(b3.value | 0) - 1] ?? "")), (b4.value[(b0.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2.value, b1.value)) + (" should be = " + ("" + (b2.value[(b3.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareEqual(listGet(b2, b1.value), (b2[(b3.value | 0) - 1] ?? "")), (b4[(b0.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2, b1.value)) + (" should be = " + ("" + (b2[(b3.value | 0) - 1] ?? ""))))), target);
 }
 b0.value = (b0.value + 1);
-if (!compareEqual(compareLessThan(listGet(b2.value, b1.value), (b2.value[(b3.value | 0) - 1] ?? "")), (b4.value[(b0.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2.value, b1.value)) + (" should be < " + ("" + (b2.value[(b3.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareLessThan(listGet(b2, b1.value), (b2[(b3.value | 0) - 1] ?? "")), (b4[(b0.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b2, b1.value)) + (" should be < " + ("" + (b2[(b3.value | 0) - 1] ?? ""))))), target);
 }
 if (isStuck()) yield;
 }
@@ -48,46 +48,46 @@ return "";
 
 // Sprite1 Wsetup values
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["n^wm8jw#b24sggt.S^tD"];
+const b0 = stage.variables["n^wm8jw#b24sggt.S^tD"]._value;
 return function funXYZ_setup_values () {
-b0.value = [];
-b0.value.push(0);
-b0.value.push(1);
-b0.value.push(2);
-b0.value.push(-1);
-b0.value.push(-2);
-b0.value.push("0.0");
-b0.value.push("-0.");
-b0.value.push("-0.0");
-b0.value.push(".123");
-b0.value.push("-.123");
-b0.value.push("1.");
-b0.value.push((0 + 0));
-b0.value.push((1 + 0));
-b0.value.push((2 + 0));
-b0.value.push((-1 + 0));
-b0.value.push((-2 + 0));
-b0.value.push((0.123 + 0));
-b0.value.push((-0.123 + 0));
-b0.value.push((1 + 0));
-b0.value.push("1e99");
-b0.value.push((1e+99 + 0));
-b0.value.push(Infinity);
-b0.value.push(-Infinity);
-b0.value.push("-infinitY");
-b0.value.push((1 / 0));
-b0.value.push((-1 / 0));
-b0.value.push((0 / 0));
-b0.value.push("NaN");
-b0.value.push("nan");
-b0.value.push("-NaN");
-b0.value.push("true");
-b0.value.push("false");
-b0.value.push(!false);
-b0.value.push(!!false);
-b0.value.push("");
-b0.value.push("Banana");
-b0.value.push(" ");
-b0.value.push("🎉");
+b0.length = 0;
+b0.push(0);
+b0.push(1);
+b0.push(2);
+b0.push(-1);
+b0.push(-2);
+b0.push("0.0");
+b0.push("-0.");
+b0.push("-0.0");
+b0.push(".123");
+b0.push("-.123");
+b0.push("1.");
+b0.push((0 + 0));
+b0.push((1 + 0));
+b0.push((2 + 0));
+b0.push((-1 + 0));
+b0.push((-2 + 0));
+b0.push((0.123 + 0));
+b0.push((-0.123 + 0));
+b0.push((1 + 0));
+b0.push("1e99");
+b0.push((1e+99 + 0));
+b0.push(Infinity);
+b0.push(-Infinity);
+b0.push("-infinitY");
+b0.push((1 / 0));
+b0.push((-1 / 0));
+b0.push((0 / 0));
+b0.push("NaN");
+b0.push("nan");
+b0.push("-NaN");
+b0.push("true");
+b0.push("false");
+b0.push(!false);
+b0.push(!!false);
+b0.push("");
+b0.push("Banana");
+b0.push(" ");
+b0.push("🎉");
 return "";
 }; })
