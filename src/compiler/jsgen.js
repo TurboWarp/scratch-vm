@@ -306,7 +306,7 @@ class JSGenerator {
         case InputOpcode.OP_CONTAINS:
             return `(${this.descendInput(node.string)}.toLowerCase().indexOf(${this.descendInput(node.contains)}.toLowerCase()) !== -1)`;
         case InputOpcode.OP_COS:
-            return `(Math.round(Math.cos((Math.PI * ${this.descendInput(node.value)}) / 180) * 1e10) / 1e10)`;
+            return `cos(${this.descendInput(node.value)})`;
         case InputOpcode.OP_DIVIDE:
             return `(${this.descendInput(node.left)} / ${this.descendInput(node.right)})`;
         case InputOpcode.OP_EQUALS: {
@@ -398,7 +398,7 @@ class JSGenerator {
         case InputOpcode.OP_ROUND:
             return `Math.round(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SIN:
-            return `(Math.round(Math.sin((Math.PI * ${this.descendInput(node.value)}) / 180) * 1e10) / 1e10)`;
+            return `sin(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SQRT:
             return `Math.sqrt(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SUBTRACT:
