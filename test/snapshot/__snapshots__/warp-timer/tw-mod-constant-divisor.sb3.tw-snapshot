@@ -1,12 +1,12 @@
 // TW Snapshot
-// Input SHA-256: 6a95fa1701129c6014dd41b065e08fcd27bf394e003c63b35c58e55e08dff605
+// Input SHA-256: 499d026591ff2f2c12524a4e9746ab5a4a1ba7215d24e6eb4b6c34cdb57ea88d
 
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = target.variables["modVariableId"];
+const b0 = target.variables["f*7G)YNI6PKheE,Fh09o"];
 return function funXYZ () {
 let t;
-runtime.ext_scratch3_looks._say("plan 82", target);
+runtime.ext_scratch3_looks._say("plan 84", target);
 b0.value = 5;
 if ((("" + mod(b0.value, 0)).toLowerCase() === "NaN".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass 5 mod 0 = NaN", target);
@@ -451,11 +451,22 @@ runtime.ext_scratch3_looks._say("pass -1 mod 4294967296 = 4294967295", target);
 } else {
 runtime.ext_scratch3_looks._say("fail -1 mod 4294967296 = 4294967295", target);
 }
+if ((((t = modPowerOfTwo(b0.value, 9007199254740992)) === t ? t : 0) === 9007199254740991)) {
+runtime.ext_scratch3_looks._say("pass -1 mod 9007199254740992 = 9007199254740991", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1 mod 9007199254740992 = 9007199254740991", target);
+}
 b0.value = 8589934591;
 if ((((t = modPowerOfTwo(b0.value, 4294967296)) === t ? t : 0) === 4294967295)) {
 runtime.ext_scratch3_looks._say("pass 8589934591 mod 4294967296 = 4294967295", target);
 } else {
 runtime.ext_scratch3_looks._say("fail 8589934591 mod 4294967296 = 4294967295", target);
+}
+b0.value = -0.25;
+if ((((t = mod(b0.value, 0.5)) === t ? t : 0) === 0.25)) {
+runtime.ext_scratch3_looks._say("pass -0.25 mod 0.5 = 0.25", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0.25 mod 0.5 = 0.25", target);
 }
 b0.value = 5;
 if ((((t = mod(b0.value, -256)) === t ? t : 0) === -251)) {
