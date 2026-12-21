@@ -2,7 +2,7 @@
 // Input SHA-256: 0d7c7d4a267a29ff249f9314e87a7a7170870dc48175ffdba5a12fa48e8ba0a2
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ () {
 thread.procedures["Ztest endsWith"]();
 thread.procedures["Ztest startsWith"]();
@@ -14,8 +14,8 @@ retire(); return;
 }; })
 
 // Sprite1 Ztest endsWith
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ_test_endsWith () {
 thread.procedures["W%s .endsWith( %s )"](12333,333);
 thread.procedures["Zassert %b %s"]((("" + b0.value).toLowerCase() === "true".toLowerCase()),"12333 must end with 333");
@@ -34,8 +34,8 @@ return "";
 }; })
 
 // Sprite1 Ztest startsWith
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ_test_startsWith () {
 thread.procedures["W%s .startsWith( %s )"](12333,12333);
 thread.procedures["Zassert %b %s"]((("" + b0.value).toLowerCase() === "true".toLowerCase()),"12333 must start with 12333");
@@ -55,8 +55,8 @@ return "";
 }; })
 
 // Sprite1 Ztest includes
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ_test_includes () {
 thread.procedures["W%s .includes( %s )"]("abc","");
 thread.procedures["Zassert %b %s"]((b0.value.toLowerCase() === "true".toLowerCase()),"abc must include empty string");
@@ -80,8 +80,8 @@ return "";
 }; })
 
 // Sprite1 Ztest indexOf
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ_test_indexOf () {
 let t;
 thread.procedures["W%s .indexOf( %s )"](123,1);
@@ -96,14 +96,14 @@ return "";
 }; })
 
 // Sprite1 Ztest lastIndexOf
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_test_lastIndexOf () {
 return "";
 }; })
 
 // Sprite1 Ztest replace
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ_test_replace () {
 let t;
 thread.procedures["W%s .replace( %s with %s )"](123456,345,"a");
@@ -116,13 +116,13 @@ return "";
 }; })
 
 // Sprite1 Ztest split
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_test_split () {
 return "";
 }; })
 
 // Sprite1 ZOKAY %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_OKAY_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("pass " + "0"), target);
@@ -133,10 +133,10 @@ return "";
 }; })
 
 // Sprite1 W%s .endsWith( %s )
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
-const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+var b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
+var b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ___endsWith____ (p0,p1) {
 b0.value = [];
 b1.value = ("" + p0).length;
@@ -149,7 +149,7 @@ return "";
 }; })
 
 // Sprite1 Zassert %b %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_assert__ (p0,p1) {
 if (!toBoolean(p0)) {
 thread.procedures["ZFAIL %s"](p1);
@@ -158,10 +158,10 @@ return "";
 }; })
 
 // Sprite1 W%s .includes( %s )
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+var b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+var b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___includes____ (p0,p1) {
 if ((("" + p1).length === 0)) {
 b0.value = "true";
@@ -185,10 +185,10 @@ return "";
 }; })
 
 // Sprite1 W%s .startsWith( %s )
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
-const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+var b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
+var b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function funXYZ___startsWith____ (p0,p1) {
 b0.value = [];
 b1.value = 0;
@@ -201,10 +201,10 @@ return "";
 }; })
 
 // Sprite1 W%s .indexOf( %s )
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
-const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+var b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+var b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___indexOf____ (p0,p1) {
 b0.value = [];
 b1.value = -1;
@@ -224,11 +224,11 @@ return "";
 }; })
 
 // Sprite1 W%s .replace( %s with %s )
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
-const b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:templ-list"];
-const b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
-const b3 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:bufferl-list"];
+var b1 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:templ-list"];
+var b2 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
+var b3 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-sutils:iterator-"];
 return function funXYZ___replace___with___ (p0,p1,p2) {
 b0.value = [];
 b1.value = [];
@@ -255,7 +255,7 @@ return "";
 }; })
 
 // Sprite1 ZFAIL %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_FAIL_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("fail " + "0"), target);

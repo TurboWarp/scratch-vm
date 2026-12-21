@@ -2,8 +2,8 @@
 // Input SHA-256: 2d07ab31e7f1e6f263996fa42ff79f849fed048a047d68960bd324960bcc1452
 
 // Sprite2 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = "discard me";

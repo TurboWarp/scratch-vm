@@ -27,8 +27,8 @@ const runtimeFunctions = {};
  * This implements similar functionality to the warp timer found in Scratch.
  * @returns {boolean} true if the current tick is likely stuck.
  */
-baseRuntime += `let stuckCounter = 0;
-const isStuck = () => {
+baseRuntime += `var stuckCounter = 0;
+var isStuck = () => {
     // The real time is not checked on every call for performance.
     stuckCounter++;
     if (stuckCounter === 100) {
@@ -44,7 +44,7 @@ const isStuck = () => {
  * @param {*} optMatchFields Fields to match.
  * @returns {Array} A list of threads that were started.
  */
-runtimeFunctions.startHats = `const startHats = (requestedHat, optMatchFields) => {
+runtimeFunctions.startHats = `var startHats = (requestedHat, optMatchFields) => {
     const thread = globalState.thread;
     const threads = thread.target.runtime.startHats(requestedHat, optMatchFields);
     return threads;
@@ -54,7 +54,7 @@ runtimeFunctions.startHats = `const startHats = (requestedHat, optMatchFields) =
  * Implements "thread waiting", where scripts are halted until all the scripts have finished executing.
  * @param {Array} threads The list of threads.
  */
-runtimeFunctions.waitThreads = `const waitThreads = function*(threads) {
+runtimeFunctions.waitThreads = `var waitThreads = function*(threads) {
     const thread = globalState.thread;
     const runtime = thread.target.runtime;
 
@@ -108,8 +108,8 @@ runtimeFunctions.waitThreads = `const waitThreads = function*(threads) {
  * @param {*|null} branchInfo Extra information object for CONDITIONAL and LOOP blocks. See createBranchInfo().
  * @returns {*} the value returned by the block, if any.
  */
-runtimeFunctions.executeInCompatibilityLayer = `let hasResumedFromPromise = false;
-const waitPromise = function*(promise) {
+runtimeFunctions.executeInCompatibilityLayer = `var hasResumedFromPromise = false;
+var waitPromise = function*(promise) {
     const thread = globalState.thread;
     let returnValue;
 
@@ -133,13 +133,13 @@ const waitPromise = function*(promise) {
 
     return returnValue;
 };
-const isPromise = value => (
+var isPromise = value => (
     // see engine/execute.js
     value !== null &&
     typeof value === 'object' &&
     typeof value.then === 'function'
 );
-const executeInCompatibilityLayer = function*(inputs, blockFunction, isWarp, useFlags, blockId, branchInfo) {
+var executeInCompatibilityLayer = function*(inputs, blockFunction, isWarp, useFlags, blockId, branchInfo) {
     const thread = globalState.thread;
     const blockUtility = globalState.blockUtility;
     const stackFrame = branchInfo ? branchInfo.stackFrame : {};
@@ -210,7 +210,7 @@ const executeInCompatibilityLayer = function*(inputs, blockFunction, isWarp, use
  * @param {boolean} isLoop True if the block is a LOOP by default (can be overridden by startBranch() call)
  * @returns {unknown} Branch info object for compatibility layer.
  */
-runtimeFunctions.createBranchInfo = `const createBranchInfo = (isLoop) => ({
+runtimeFunctions.createBranchInfo = `var createBranchInfo = (isLoop) => ({
     defaultIsLoop: isLoop,
     isLoop: false,
     branch: 0,
@@ -220,7 +220,7 @@ runtimeFunctions.createBranchInfo = `const createBranchInfo = (isLoop) => ({
 /**
  * End the current script.
  */
-runtimeFunctions.retire = `const retire = () => {
+runtimeFunctions.retire = `var retire = () => {
     const thread = globalState.thread;
     thread.target.runtime.sequencer.retireThread(thread);
 }`;
@@ -231,7 +231,7 @@ runtimeFunctions.retire = `const retire = () => {
  * @param {*} value The value to cast
  * @returns {boolean} The value cast to a boolean
  */
-runtimeFunctions.toBoolean = `const toBoolean = value => {
+runtimeFunctions.toBoolean = `var toBoolean = value => {
     if (typeof value === 'boolean') {
         return value;
     }
@@ -249,7 +249,7 @@ runtimeFunctions.toBoolean = `const toBoolean = value => {
  * @param {number} value Value to round
  * @returns {number} Rounded number or original number
  */
-runtimeFunctions.limitPrecision = `const limitPrecision = value => {
+runtimeFunctions.limitPrecision = `var limitPrecision = value => {
     const rounded = Math.round(value);
     const delta = value - rounded;
     return (Math.abs(delta) < 1e-9) ? rounded : value;
@@ -261,7 +261,7 @@ runtimeFunctions.limitPrecision = `const limitPrecision = value => {
  * @param {*} val A value that evaluates to 0 in JS string-to-number conversation such as empty string, 0, or tab.
  * @returns {boolean} True if the value should not be treated as the number zero.
  */
-baseRuntime += `const isNotActuallyZero = val => {
+baseRuntime += `var isNotActuallyZero = val => {
     if (typeof val !== 'string') return false;
     for (let i = 0; i < val.length; i++) {
         const code = val.charCodeAt(i);
@@ -278,14 +278,14 @@ baseRuntime += `const isNotActuallyZero = val => {
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is equal to v2
  */
-baseRuntime += `const compareEqualSlow = (v1, v2) => {
+baseRuntime += `var compareEqualSlow = (v1, v2) => {
     const n1 = +v1;
     if (n1 !== n1 || (n1 === 0 && isNotActuallyZero(v1))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
     const n2 = +v2;
     if (n2 !== n2 || (n2 === 0 && isNotActuallyZero(v2))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
     return n1 === n2;
 };
-const compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 && v2 === v2 || v1 === v2) ? v1 === v2 : compareEqualSlow(v1, v2);`;
+var compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 && v2 === v2 || v1 === v2) ? v1 === v2 : compareEqualSlow(v1, v2);`;
 
 /**
  * Find the first item in a list that is equal to a value according to compareEqual.
@@ -293,7 +293,7 @@ const compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'numbe
  * @param {any} item The value to search for.
  * @returns {number} The 0-indexed index of the item, otherwise -1.
  */
-baseRuntime += `const listFind = (list, item) => {
+baseRuntime += `var listFind = (list, item) => {
     const itemNumber = +item;
     const itemString = ('' + item).toLowerCase();
     if (itemNumber !== itemNumber || (itemNumber === 0 && isNotActuallyZero(item))) {
@@ -325,7 +325,7 @@ baseRuntime += `const listFind = (list, item) => {
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is greater than v2
  */
-runtimeFunctions.compareGreaterThan = `const compareGreaterThanSlow = (v1, v2) => {
+runtimeFunctions.compareGreaterThan = `var compareGreaterThanSlow = (v1, v2) => {
     let n1 = +v1;
     let n2 = +v2;
     if (n1 === 0 && isNotActuallyZero(v1)) {
@@ -340,7 +340,7 @@ runtimeFunctions.compareGreaterThan = `const compareGreaterThanSlow = (v1, v2) =
     }
     return n1 > n2;
 };
-const compareGreaterThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 ? v1 > v2 : compareGreaterThanSlow(v1, v2)`;
+var compareGreaterThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 ? v1 > v2 : compareGreaterThanSlow(v1, v2)`;
 
 /**
  * Determine if one value is less than another.
@@ -348,7 +348,7 @@ const compareGreaterThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === '
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is less than v2
  */
-runtimeFunctions.compareLessThan = `const compareLessThanSlow = (v1, v2) => {
+runtimeFunctions.compareLessThan = `var compareLessThanSlow = (v1, v2) => {
     let n1 = +v1;
     let n2 = +v2;
     if (n1 === 0 && isNotActuallyZero(v1)) {
@@ -363,7 +363,7 @@ runtimeFunctions.compareLessThan = `const compareLessThanSlow = (v1, v2) => {
     }
     return n1 < n2;
 };
-const compareLessThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'number' && v2 === v2 ? v1 < v2 : compareLessThanSlow(v1, v2)`;
+var compareLessThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'number' && v2 === v2 ? v1 < v2 : compareLessThanSlow(v1, v2)`;
 
 /**
  * Generate a random integer.
@@ -371,7 +371,7 @@ const compareLessThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'num
  * @param {number} high Upper bound
  * @returns {number} A random integer between low and high, inclusive.
  */
-runtimeFunctions.randomInt = `const randomInt = (low, high) => low + Math.floor(Math.random() * ((high + 1) - low))`;
+runtimeFunctions.randomInt = `var randomInt = (low, high) => low + Math.floor(Math.random() * ((high + 1) - low))`;
 
 /**
  * Generate a random float.
@@ -379,13 +379,13 @@ runtimeFunctions.randomInt = `const randomInt = (low, high) => low + Math.floor(
  * @param {number} high Upper bound
  * @returns {number} A random floating point number between low and high.
  */
-runtimeFunctions.randomFloat = `const randomFloat = (low, high) => (Math.random() * (high - low)) + low`;
+runtimeFunctions.randomFloat = `var randomFloat = (low, high) => (Math.random() * (high - low)) + low`;
 
 /**
  * Create and start a timer.
  * @returns {Timer} A started timer
  */
-runtimeFunctions.timer = `const timer = () => {
+runtimeFunctions.timer = `var timer = () => {
     const t = new globalState.Timer({
         now: () => globalState.thread.target.runtime.currentMSecs
     });
@@ -399,14 +399,14 @@ runtimeFunctions.timer = `const timer = () => {
  */
 // Date.UTC(2000, 0, 1) === 946684800000
 // Hardcoding it is marginally faster
-runtimeFunctions.daysSince2000 = `const daysSince2000 = () => (Date.now() - 946684800000) / (24 * 60 * 60 * 1000)`;
+runtimeFunctions.daysSince2000 = `var daysSince2000 = () => (Date.now() - 946684800000) / (24 * 60 * 60 * 1000)`;
 
 /**
  * Determine distance to a sprite or point.
  * @param {string} menu The name of the sprite or location to find.
  * @returns {number} Distance to the point, or 10000 if it cannot be calculated.
  */
-runtimeFunctions.distance = `const distance = menu => {
+runtimeFunctions.distance = `var distance = menu => {
     const thread = globalState.thread;
     if (thread.target.isStage) return 10000;
 
@@ -435,7 +435,7 @@ runtimeFunctions.distance = `const distance = menu => {
  * @param {number} length Length of the list.
  * @returns {number} 0 based list index, or -1 if invalid.
  */
-baseRuntime += `const listIndexSlow = (index, length) => {
+baseRuntime += `var listIndexSlow = (index, length) => {
     if (index === 'last') {
         return length - 1;
     } else if (index === 'random' || index === 'any') {
@@ -450,7 +450,7 @@ baseRuntime += `const listIndexSlow = (index, length) => {
     }
     return index - 1;
 };
-const listIndex = (index, length) => {
+var listIndex = (index, length) => {
     if (typeof index !== 'number') {
       return listIndexSlow(index, length);
     }
@@ -464,14 +464,14 @@ const listIndex = (index, length) => {
  * @param {*} idx The 1-indexed index in the list.
  * @returns {*} The list item, otherwise empty string if it does not exist.
  */
-runtimeFunctions.listGet = `const listGetSlow = (list, idx) => {
+runtimeFunctions.listGet = `var listGetSlow = (list, idx) => {
     const index = listIndex(idx, list.length);
     if (index === -1) {
         return '';
     }
     return list[index];
 };
-const listGet = (list, idx) => {
+var listGet = (list, idx) => {
     if (typeof idx === 'number' && idx >= 1) {
         const item = list[(idx | 0) - 1];
         return item === undefined ? '' : item;
@@ -485,14 +485,14 @@ const listGet = (list, idx) => {
  * @param {*} idx List index, Scratch style.
  * @param {*} value The new value.
  */
-runtimeFunctions.listReplace = `const listReplaceSlow = (list, idx, value) => {
+runtimeFunctions.listReplace = `var listReplaceSlow = (list, idx, value) => {
     const index = listIndex(idx, list.value.length);
     if (index === -1) {
         return;
     }
     list.value[index] = value;
 };
-const listReplace = (list, idx, value) => {
+var listReplace = (list, idx, value) => {
     if (typeof idx === 'number' && idx >= 1 && idx <= list.value.length) {
         list.value[(idx | 0) - 1] = value;
     } else {
@@ -506,7 +506,7 @@ const listReplace = (list, idx, value) => {
  * @param {*} idx The Scratch index in the list.
  * @param {*} value The value to insert.
  */
-runtimeFunctions.listInsert = `const listInsert = (list, idx, value) => {
+runtimeFunctions.listInsert = `var listInsert = (list, idx, value) => {
     const index = listIndex(idx, list.value.length + 1);
     if (index === -1) {
         return;
@@ -519,7 +519,7 @@ runtimeFunctions.listInsert = `const listInsert = (list, idx, value) => {
  * @param {import('../engine/variable')} list The list.
  * @param {*} idx The Scratch index in the list.
  */
-runtimeFunctions.listDelete = `const listDelete = (list, idx) => {
+runtimeFunctions.listDelete = `var listDelete = (list, idx) => {
     if (idx === 'all') {
         list.value = [];
         return;
@@ -543,7 +543,7 @@ runtimeFunctions.listDelete = `const listDelete = (list, idx) => {
  * @param {*} item The value to search for.
  * @returns {boolean} True if the list contains the item
  */
-runtimeFunctions.listContains = `const listContains = (list, item) => {
+runtimeFunctions.listContains = `var listContains = (list, item) => {
     // TODO: evaluate whether indexOf is worthwhile here
     if (list.value.indexOf(item) !== -1) {
         return true;
@@ -556,7 +556,7 @@ runtimeFunctions.listContains = `const listContains = (list, item) => {
  * @param {import('../engine/variable')} list The list.
  * @returns {string} Stringified form of the list.
  */
-runtimeFunctions.listContents = `const listContents = list => {
+runtimeFunctions.listContents = `var listContents = list => {
     for (let i = 0; i < list.value.length; i++) {
         const listItem = list.value[i];
         // this is an intentional break from what scratch 3 does to address our automatic string -> number conversions
@@ -573,7 +573,7 @@ runtimeFunctions.listContents = `const listContents = list => {
  * @param {*} color The color value to convert
  * @return {Array.<number>} [r,g,b], values between 0-255.
  */
-runtimeFunctions.colorToList = `const colorToList = color => globalState.Cast.toRgbColorList(color)`;
+runtimeFunctions.colorToList = `var colorToList = color => globalState.Cast.toRgbColorList(color)`;
 
 /**
  * Implements Scratch modulo (floored division instead of truncated division)
@@ -581,7 +581,7 @@ runtimeFunctions.colorToList = `const colorToList = color => globalState.Cast.to
  * @param {number} modulus Base
  * @returns {number} n % modulus (floored division)
  */
-runtimeFunctions.mod = `const mod = (n, modulus) => {
+runtimeFunctions.mod = `var mod = (n, modulus) => {
     let result = n % modulus;
     if (result / modulus < 0) result += modulus;
     return result;
@@ -593,14 +593,14 @@ runtimeFunctions.mod = `const mod = (n, modulus) => {
  * @param {number} modulus From 1 to 2^53 (inclusive)
  * @returns {number} equal to mod(n, modulus)
  */
-runtimeFunctions.modPowerOfTwo = `const modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
+runtimeFunctions.modPowerOfTwo = `var modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
 
 /**
  * Implements Scratch tangent.
  * @param {number} angle Angle in degrees.
  * @returns {number} value of tangent or Infinity or -Infinity
  */
-runtimeFunctions.tan = `const tan = (angle) => {
+runtimeFunctions.tan = `var tan = (angle) => {
     angle = angle % 360;
     switch (angle) {
     case -270: case 90: return Infinity;
@@ -614,7 +614,7 @@ runtimeFunctions.tan = `const tan = (angle) => {
  * @param {...unknown} args The arguments to pass to the function
  * @returns {unknown} A generator that will yield once then call the function and return its value.
  */
-runtimeFunctions.yieldThenCall = `const yieldThenCall = function* (callback, ...args) {
+runtimeFunctions.yieldThenCall = `var yieldThenCall = function* (callback, ...args) {
     yield;
     return callback(...args);
 }`;
@@ -624,7 +624,7 @@ runtimeFunctions.yieldThenCall = `const yieldThenCall = function* (callback, ...
  * @param {...unknown} args The arguments to pass to the generator function
  * @returns {unknown} A generator that will yield once then delegate to the generator function and return its value.
  */
-runtimeFunctions.yieldThenCallGenerator = `const yieldThenCallGenerator = function* (callback, ...args) {
+runtimeFunctions.yieldThenCallGenerator = `var yieldThenCallGenerator = function* (callback, ...args) {
     yield;
     return yield* callback(...args);
 }`;

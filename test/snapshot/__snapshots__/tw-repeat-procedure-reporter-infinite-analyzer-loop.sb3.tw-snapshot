@@ -2,7 +2,7 @@
 // Input SHA-256: a12680688ca945364abe1e094b35cf53326f70189cb09b58d5f52b4de0c3b2a9
 
 // Text script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 0", target);
 thread.procedures["Wtest 1"]();
@@ -11,8 +11,8 @@ retire(); return;
 }; })
 
 // Text Wtest 1
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = target.variables["ts-.PQ{/]mN_9@MbG:m/"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = target.variables["ts-.PQ{/]mN_9@MbG:m/"];
 return function funXYZ_test_1 () {
 let t;
 for (var a0 = Math.round(((t = +thread.procedures["Wany procedure reporter"]()) === t ? t : 0)); a0 > 0; a0--) {
@@ -22,7 +22,7 @@ return "";
 }; })
 
 // Text Wany procedure reporter
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_any_procedure_report () {
 return 0;
 return "";

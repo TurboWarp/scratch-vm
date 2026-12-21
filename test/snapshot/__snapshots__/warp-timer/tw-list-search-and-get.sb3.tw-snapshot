@@ -2,9 +2,9 @@
 // Input SHA-256: 7d3b421806b70889174ed7454bedd065adf050092da975c836ebe8655f709d4a
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["listid"];
-const b1 = stage.variables["indexvar"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["listid"];
+var b1 = stage.variables["indexvar"];
 return function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 13", target);

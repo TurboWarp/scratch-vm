@@ -2,9 +2,9 @@
 // Input SHA-256: a8576b7695ad77f7d5a7ac9fb76d31f026c0869f16f55d16fa40b85972b43e30
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = runtime.getOpcodeFunction("sound_setvolumeto");
-const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = runtime.getOpcodeFunction("sound_setvolumeto");
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ () {
 yield* executeInCompatibilityLayer({"VOLUME":0,}, b0, false, false, "d", null);
 b1.value = 0;
@@ -21,9 +21,9 @@ retire(); return;
 }; })
 
 // Sprite1 Wno refresh
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = runtime.getOpcodeFunction("music_restForBeats");
-const b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = runtime.getOpcodeFunction("music_restForBeats");
+var b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
 return function* genXYZ_no_refresh () {
 for (var a0 = 30; a0 > 0; a0--) {
 thread.timer = timer();
@@ -41,16 +41,16 @@ return "";
 }; })
 
 // Sprite1 Wruns below with no refresh
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function* genXYZ_runs_below_with_no_r () {
 yield* thread.procedures["Whas refresh"]();
 return "";
 }; })
 
 // Sprite1 Whas refresh
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = runtime.getOpcodeFunction("music_restForBeats");
-const b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = runtime.getOpcodeFunction("music_restForBeats");
+var b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
 return function* genXYZ_has_refresh () {
 for (var a0 = 30; a0 > 0; a0--) {
 thread.timer = timer();
@@ -68,8 +68,8 @@ return "";
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ () {
 let t;
 while (true) {

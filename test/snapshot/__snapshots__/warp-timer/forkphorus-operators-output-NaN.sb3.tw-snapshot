@@ -2,9 +2,9 @@
 // Input SHA-256: 289d73b9be2b60f501e57768410029798d2dec7d971e5935e5f19fb2a9988169
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["k|@-`:^^Mo+E}$({|2/P"];
-const b1 = stage.variables["t2m05.oW;5f0=GL30@pV"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["k|@-`:^^Mo+E}$({|2/P"];
+var b1 = stage.variables["t2m05.oW;5f0=GL30@pV"];
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 4", target);
 b0.value = (1 / 0);

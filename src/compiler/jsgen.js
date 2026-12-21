@@ -1200,15 +1200,15 @@ class JSGenerator {
 
         // Setup the factory
         script += `(function ${this.getScriptFactoryName()}(thread) { `;
-        script += 'const target = thread.target; ';
-        script += 'const runtime = target.runtime; ';
-        script += 'const stage = runtime.getTargetForStage();\n';
+        script += 'var target = thread.target; ';
+        script += 'var runtime = target.runtime; ';
+        script += 'var stage = runtime.getTargetForStage();\n';
         if (this.sampler) {
-            script += 'const pc = runtime.sampler.pc;\n';
+            script += 'var pc = runtime.sampler.pc;\n';
         }
         for (const varValue of Object.keys(this._setupVariables)) {
             const varName = this._setupVariables[varValue];
-            script += `const ${varName} = ${varValue};\n`;
+            script += `var ${varName} = ${varValue};\n`;
         }
 
         // Generated script

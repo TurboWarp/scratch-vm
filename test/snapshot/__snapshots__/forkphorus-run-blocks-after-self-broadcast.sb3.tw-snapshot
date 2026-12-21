@@ -2,9 +2,9 @@
 // Input SHA-256: 9902bbdd6b9a5d5c25b5382a533e1b3a72ea1f5ca68709abf08a9e6af339f2c7
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables[")Vp94b3HO|$4At]V7XiJ"];
-const b1 = stage.variables["`NuUx`@:w=|8`D7S4l-t"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables[")Vp94b3HO|$4At]V7XiJ"];
+var b1 = stage.variables["`NuUx`@:w=|8`D7S4l-t"];
 return function funXYZ () {
 b0.value = 0;
 b1.value = 0;
@@ -13,9 +13,9 @@ retire(); return;
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables[")Vp94b3HO|$4At]V7XiJ"];
-const b1 = stage.variables["`NuUx`@:w=|8`D7S4l-t"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables[")Vp94b3HO|$4At]V7XiJ"];
+var b1 = stage.variables["`NuUx`@:w=|8`D7S4l-t"];
 return function funXYZ () {
 let t;
 if (compareEqual(b0.value, 0)) {
@@ -33,7 +33,7 @@ retire(); return;
 }; })
 
 // Sprite1 ZOK %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_OK_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
@@ -44,7 +44,7 @@ return "";
 }; })
 
 // Sprite1 ZFAIL %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_FAIL_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);

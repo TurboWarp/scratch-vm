@@ -2,13 +2,13 @@
 // Input SHA-256: 2086fa5dfdd5f98dcafc01064231a018edb5698b3b4cc403a9cfaeabb5125c06
 
 // Sprite2 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage && stage.lookupVariableByNameAndType("Stage variable", "", true);
-const b1 = runtime.getSpriteTargetByName("Test sprite");
-const b2 = b1 && b1.lookupVariableByNameAndType("Private variable", "", true);
-const b3 = stage && stage.lookupVariableByNameAndType("This variable used to exist", "", true);
-const b4 = stage.variables["GTmK+*w8mNQP,z`4WG8#"];
-const b5 = runtime.getSpriteTargetByName("Sprite that doesn't exist");
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage && stage.lookupVariableByNameAndType("Stage variable", "", true);
+var b1 = runtime.getSpriteTargetByName("Test sprite");
+var b2 = b1 && b1.lookupVariableByNameAndType("Private variable", "", true);
+var b3 = stage && stage.lookupVariableByNameAndType("This variable used to exist", "", true);
+var b4 = stage.variables["GTmK+*w8mNQP,z`4WG8#"];
+var b5 = runtime.getSpriteTargetByName("Sprite that doesn't exist");
 return function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 32", target);
 if (((stage.currentCostume + 1) === 2)) {

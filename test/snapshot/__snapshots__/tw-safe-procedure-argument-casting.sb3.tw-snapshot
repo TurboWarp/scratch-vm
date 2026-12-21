@@ -2,7 +2,7 @@
 // Input SHA-256: 89920bf89edf85596d13e7781c1ea5de2fea61c0adf78ecdd41e4a7ab824aebe
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 2", target);
@@ -19,7 +19,7 @@ retire(); return;
 }; })
 
 // Sprite1 Zswitch %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_switch_ (p0) {
 runtime.ext_scratch3_looks._setCostume(target, p0);
 return "";

@@ -2,7 +2,7 @@
 // Input SHA-256: 81139c5bfe7cf38a74769e99279d2d211e5acb5dbc301dbd2bae79a6676015a3
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function* genXYZ () {
 yield* thread.procedures["Wcopy input"]();
 yield* thread.procedures["Zbefunge"]();
@@ -10,10 +10,10 @@ retire(); return;
 }; })
 
 // Sprite1 Wcopy input
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
 return function* genXYZ_copy_input () {
 let t;
 b0.value = [];
@@ -27,14 +27,14 @@ return "";
 }; })
 
 // Sprite1 Zbefunge
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
-const b3 = runtime.getSpriteTargetByName("directions");
-const b4 = b3 && b3.lookupVariableByNameAndType("RIGHT", "", true);
-const b5 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
-const b6 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
+var b3 = runtime.getSpriteTargetByName("directions");
+var b4 = b3 && b3.lookupVariableByNameAndType("RIGHT", "", true);
+var b5 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+var b6 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
 return function* genXYZ_befunge () {
 b0.value = 1;
 b1.value = 1;
@@ -50,10 +50,10 @@ return "";
 }; })
 
 // Sprite1 Wget max length
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
 return function* genXYZ_get_max_length () {
 let t;
 b0.value = 0;
@@ -69,24 +69,24 @@ return "";
 }; })
 
 // Sprite1 Zstep
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-char-"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
-const b4 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
-const b5 = runtime.getSpriteTargetByName("directions");
-const b6 = b5 && b5.lookupVariableByNameAndType("RIGHT", "", true);
-const b7 = b5 && b5.lookupVariableByNameAndType("LEFT", "", true);
-const b8 = b5 && b5.lookupVariableByNameAndType("UP", "", true);
-const b9 = b5 && b5.lookupVariableByNameAndType("DOWN", "", true);
-const b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
-const b11 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
-const b12 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
-const b13 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
-const b14 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
-const b15 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
-const b16 = stage.variables["o4+OyKx[M=quu6p{=kRl-numbers-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-char-"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
+var b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
+var b4 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
+var b5 = runtime.getSpriteTargetByName("directions");
+var b6 = b5 && b5.lookupVariableByNameAndType("RIGHT", "", true);
+var b7 = b5 && b5.lookupVariableByNameAndType("LEFT", "", true);
+var b8 = b5 && b5.lookupVariableByNameAndType("UP", "", true);
+var b9 = b5 && b5.lookupVariableByNameAndType("DOWN", "", true);
+var b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
+var b11 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
+var b12 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+var b13 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
+var b14 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
+var b15 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
+var b16 = stage.variables["o4+OyKx[M=quu6p{=kRl-numbers-list"];
 return function* genXYZ_step () {
 let t;
 b0.value = ((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "");
@@ -221,10 +221,10 @@ return "";
 }; })
 
 // Sprite1 Zexit & verify
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b2 = stage.variables["f]9Ph]^v5P2CT7ju($Qb"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["4s|,s}H*n$XE+1ez}%eC"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+var b2 = stage.variables["f]9Ph]^v5P2CT7ju($Qb"];
 return function* genXYZ_exit___verify () {
 let t;
 thread.procedures["ZassertTrue %b %s"]((b0.value.length === 22),"should output 22 items");
@@ -241,9 +241,9 @@ return "";
 }; })
 
 // Sprite1 Zpop %n
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-pop-list"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
 return function* genXYZ_pop_ (p0) {
 let t;
 b0.value = [];
@@ -260,15 +260,15 @@ return "";
 }; })
 
 // Sprite1 Zpush %n
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-mem-list"];
 return function funXYZ_push_ (p0) {
 b0.value.push(p0);
 return "";
 }; })
 
 // Sprite1 Zpush bool %b
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_push_bool_ (p0) {
 if (toBoolean(p0)) {
 thread.procedures["Zpush %n"](1);
@@ -279,18 +279,18 @@ return "";
 }; })
 
 // Sprite1 Znext char
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
-const b1 = runtime.getSpriteTargetByName("directions");
-const b2 = b1 && b1.lookupVariableByNameAndType("RIGHT", "", true);
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
-const b4 = b1 && b1.lookupVariableByNameAndType("LEFT", "", true);
-const b5 = b1 && b1.lookupVariableByNameAndType("UP", "", true);
-const b6 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
-const b7 = b1 && b1.lookupVariableByNameAndType("DOWN", "", true);
-const b8 = runtime.getOpcodeFunction("sensing_askandwait");
-const b9 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
-const b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-direction-"];
+var b1 = runtime.getSpriteTargetByName("directions");
+var b2 = b1 && b1.lookupVariableByNameAndType("RIGHT", "", true);
+var b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-px-"];
+var b4 = b1 && b1.lookupVariableByNameAndType("LEFT", "", true);
+var b5 = b1 && b1.lookupVariableByNameAndType("UP", "", true);
+var b6 = stage.variables["o4+OyKx[M=quu6p{=kRl-py-"];
+var b7 = b1 && b1.lookupVariableByNameAndType("DOWN", "", true);
+var b8 = runtime.getOpcodeFunction("sensing_askandwait");
+var b9 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
+var b10 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
 return function* genXYZ_next_char () {
 let t;
 if (compareEqual(b0.value, (b2 ? b2.value : 0))) {
@@ -328,11 +328,11 @@ return "";
 }; })
 
 // Sprite1 Wascii to number %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+var b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii-list"];
 return function* genXYZ_ascii_to_number_ (p0) {
 let t;
 if (listContains(b0, p0)) {
@@ -358,7 +358,7 @@ return "";
 }; })
 
 // Sprite1 ZFAIL %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_FAIL_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("fail " + "0"), target);
@@ -369,11 +369,11 @@ return "";
 }; })
 
 // Sprite1 Zascii to number but it lies %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
-const b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
-const b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-costumes-list"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
+var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+var b3 = stage.variables["o4+OyKx[M=quu6p{=kRl-ascii2-list"];
 return function* genXYZ_ascii_to_number_but_ (p0) {
 let t;
 if (listContains(b0, p0)) {
@@ -399,9 +399,9 @@ return "";
 }; })
 
 // Sprite1 Winsert %s %n %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
-const b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];
+var b1 = stage.variables["o4+OyKx[M=quu6p{=kRl-i-"];
 return function* genXYZ_insert___ (p0,p1,p2) {
 let t;
 b0.value = "";
@@ -422,7 +422,7 @@ return "";
 }; })
 
 // Sprite1 ZassertTrue %b %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_assertTrue__ (p0,p1) {
 if (!toBoolean(p0)) {
 thread.procedures["ZFAIL %s"](p1);
@@ -431,7 +431,7 @@ return "";
 }; })
 
 // Sprite1 ZOKAY %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_OKAY_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("pass " + "0"), target);
