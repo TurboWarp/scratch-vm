@@ -631,7 +631,7 @@ class IROptimizer {
             modified = this.analyzeInputs(inputs, state) || modified;
             modified = this.analyzeInputs(inputs.inputs, state) || modified;
             for (const substackName in inputs.substacks) {
-                const newState = state.clone();
+                const newState = new TypeState();
                 modified = this.analyzeStack(inputs.substacks[substackName], newState) || modified;
                 modified = state.or(newState) || modified;
             }
@@ -818,7 +818,7 @@ class IROptimizer {
 
             case StackOpcode.COMPATIBILITY_LAYER:
                 this.optimizeInputs(inputs.inputs, state);
-                this.optimizeInputs(inputs.substacks, state);
+                this.optimizeInputs(inputs.substacks, new TypeState());
                 break;
             }
 

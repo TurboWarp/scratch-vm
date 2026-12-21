@@ -109,12 +109,40 @@ test('type assertions', async () => {
         }
     };
 
+    const inlineRegions = function (blocks) {
+        for (let i = 0; i < blocks.length; i++) {
+            const block = blocks[i];
+            if (block.opcode === StackOpcode.COMPATIBILITY_LAYER) {
+                if (block.inputs.opcode === 'typeassert_region') {
+                    const regionBlocks = block.inputs.substacks['1'].blocks;
+                    inlineRegions(regionBlocks);
+                    blocks.splice(i, 1, ...regionBlocks);
+                    i += regionBlocks.length - 1;
+                }
+            } else {
+                for (const inputName in block.inputs) {
+                    const input = block.inputs[inputName];
+                    if (input instanceof IntermediateStack) {
+                        inlineRegions(input.blocks);
+                    }
+                }
+            }
+        }
+    };
+
     const irGenerator = new IRGenerator(thread);
     const ir = irGenerator.generate();
 
+    const assertionsByProcedure = {};
+    for (const proccode of ['run tests with yields', 'run tests without yields']) {
+        const blocks = ir.getProcedure(proccode).stack.blocks;
+        assertionsByProcedure[proccode] = [...enumerateAssertions(blocks)];
+        inlineRegions(blocks);
+    }
+
     const runTests = function (proccode, ignoreYields) {
 
-        const assertions = [...enumerateAssertions(ir.getProcedure(proccode).stack.blocks)];
+        const assertions = assertionsByProcedure[proccode];
 
         for (const {block} of assertions) {
             block.ignoreState = true;
