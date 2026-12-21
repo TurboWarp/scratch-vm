@@ -231,7 +231,7 @@ thread.procedures["ZassertTrue %b %s"]((b0.value.length === 22),"should output 2
 b1.value = 0;
 for (var a0 = b0.value.length; a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-thread.procedures["ZassertTrue %b %s"](compareEqual(listGet(b0.value, b1.value), listGet(b2.value, b1.value)),("item " + (("" + b1.value) + " should match expected output")));
+thread.procedures["ZassertTrue %b %s"](compareEqual((b0.value[(b1.value | 0) - 1] ?? ""), (b2.value[(b1.value | 0) - 1] ?? "")),("item " + (("" + b1.value) + " should match expected output")));
 yield;
 }
 thread.procedures["ZOKAY %s"]((("" + runtime.ioDevices.clock.projectTimer()) + " seconds"));

@@ -107,7 +107,7 @@ const b0 = stage.variables["aBQ}o|vZt_fHtB~ZyHPZ-@return-"];
 return function* genXYZ_test_replace () {
 let t;
 yield* thread.procedures["W%s .replace( %s with %s )"](123456,345,"a");
-thread.procedures["Zassert %b %s"]((("" + b0.value).toLowerCase() === "12a6".toLowerCase()),"replace expected 12a6");
+thread.procedures["Zassert %b %s"]((b0.value.toLowerCase() === "12a6".toLowerCase()),"replace expected 12a6");
 yield* thread.procedures["W%s .replace( %s with %s )"](123,123,456);
 thread.procedures["Zassert %b %s"]((((t = +b0.value) === t ? t : 0) === 456),"replace expected 456");
 yield* thread.procedures["W%s .replace( %s with %s )"](123,1234,456);

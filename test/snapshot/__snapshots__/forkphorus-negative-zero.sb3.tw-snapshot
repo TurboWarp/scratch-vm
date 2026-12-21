@@ -4,9 +4,8 @@
 // Sprite1 script
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 return function funXYZ () {
-let t;
-thread.procedures["ZassertTrue %b %s"]((((t = (1 / 0)) === t ? t : 0) === Infinity),"1/0");
-thread.procedures["ZassertTrue %b %s"]((((t = (1 / -0)) === t ? t : 0) === -Infinity),"1/-0");
+thread.procedures["ZassertTrue %b %s"](((1 / 0) === Infinity),"1/0");
+thread.procedures["ZassertTrue %b %s"](((1 / -0) === -Infinity),"1/-0");
 thread.procedures["ZOK %s"]("ok");
 retire(); return;
 }; })

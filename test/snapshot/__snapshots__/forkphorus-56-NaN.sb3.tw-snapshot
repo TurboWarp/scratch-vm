@@ -5,11 +5,11 @@
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 return function funXYZ () {
 let t;
-thread.procedures["ZassertTrue %b %s"]((((t = (5 + ((t = +("" + "+")) === t ? t : 0))) === t ? t : 0) === 5),1);
-thread.procedures["ZassertTrue %b %s"]((((t = (5 + ((t = +("" + "-")) === t ? t : 0))) === t ? t : 0) === 5),2);
-thread.procedures["ZassertTrue %b %s"]((((t = (5 + ((t = +("" + "x")) === t ? t : 0))) === t ? t : 0) === 5),3);
-thread.procedures["ZassertTrue %b %s"]((((t = (5 + ((t = +("" + "-=-2398749")) === t ? t : 0))) === t ? t : 0) === 5),4);
-thread.procedures["ZassertTrue %b %s"]((((t = (5 + ((t = +("" + "")) === t ? t : 0))) === t ? t : 0) === 5),5);
+thread.procedures["ZassertTrue %b %s"](((5 + ((t = +("" + "+")) === t ? t : 0)) === 5),1);
+thread.procedures["ZassertTrue %b %s"](((5 + ((t = +("" + "-")) === t ? t : 0)) === 5),2);
+thread.procedures["ZassertTrue %b %s"](((5 + ((t = +("" + "x")) === t ? t : 0)) === 5),3);
+thread.procedures["ZassertTrue %b %s"](((5 + ((t = +("" + "-=-2398749")) === t ? t : 0)) === 5),4);
+thread.procedures["ZassertTrue %b %s"](((5 + ((t = +("" + "")) === t ? t : 0)) === 5),5);
 thread.procedures["ZOK %s"]("");
 retire(); return;
 }; })
