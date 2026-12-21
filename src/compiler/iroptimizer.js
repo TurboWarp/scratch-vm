@@ -515,6 +515,10 @@ class IROptimizer {
             break;
         case InputOpcode.COMPATIBILITY_LAYER:
             modified = this.analyzeInputs(inputs.inputs, state) || modified;
+            modified = state.clear() || modified;
+            break;
+        case InputOpcode.OLD_COMPILER_COMPATIBILITY_LAYER:
+            modified = state.clear() || modified;
             break;
         case InputOpcode.PROCEDURE_CALL: {
             modified = this.analyzeInputs(inputs.arguments, state) || modified;
