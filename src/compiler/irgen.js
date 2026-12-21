@@ -1242,6 +1242,9 @@ class ScriptTreeGenerator {
             }
         }
 
+        // Compiled scripts might want to use this new variable.
+        target.runtime.resetAllCaches();
+
         return {
             scope: 'target',
             // If the given ID was null, this won't match the .id property of the Variable object.
