@@ -5,12 +5,12 @@
 (function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
 return function* genXYZ () {
 let t;
-thread.procedures["Zassert %b %s"]((((t = (0.1 + 0.2)) === t ? t : 0) === 0.30000000000000004),"adding must work w/ floating point errors");
-thread.procedures["Zassert %b %s"]((((t = (0.2 - -0.1)) === t ? t : 0) === 0.30000000000000004),"subtraction must work w/ floating point errors");
-thread.procedures["Zassert %b %s"]((((t = (0 - 5)) === t ? t : 0) === -5),"substraction should invert with empty right side");
-thread.procedures["Zassert %b %s"]((((t = (222 * 2)) === t ? t : 0) === 444),"multiplication must work");
-thread.procedures["Zassert %b %s"]((((t = (222 / 2)) === t ? t : 0) === 111),"division must work");
-thread.procedures["Zassert %b %s"]((((t = (100 / 0)) === t ? t : 0) === Infinity),"100/0 must equal Infinity");
+thread.procedures["Zassert %b %s"](((0.1 + 0.2) === 0.30000000000000004),"adding must work w/ floating point errors");
+thread.procedures["Zassert %b %s"](((0.2 - -0.1) === 0.30000000000000004),"subtraction must work w/ floating point errors");
+thread.procedures["Zassert %b %s"](((0 - 5) === -5),"substraction should invert with empty right side");
+thread.procedures["Zassert %b %s"](((222 * 2) === 444),"multiplication must work");
+thread.procedures["Zassert %b %s"](((222 / 2) === 111),"division must work");
+thread.procedures["Zassert %b %s"](((100 / 0) === Infinity),"100/0 must equal Infinity");
 for (var a0 = 5; a0 > 0; a0--) {
 thread.procedures["Zassert %b %s"](!(randomInt(1, 10) < 1),"pick random should have a lower bound (inclusive)");
 thread.procedures["Zassert %b %s"](!(randomInt(1, 10) > 10),"pick random should have an upper bound (inclusive)");
@@ -35,14 +35,14 @@ thread.procedures["Zassert %b %s"](("👌".toLowerCase() === "👌".toLowerCase(
 thread.procedures["Zassert %b %s"](!(0.30000000000000004 === 0.3),"number comparison must be precise");
 thread.procedures["Zassert %b %s"]((0.1 === 0.1),"number comparison should disregard following zeros");
 thread.procedures["Zassert %b %s"]((0.1 === 0.1),"number comparison should disregard leading zeros");
-thread.procedures["Zassert %b %s"](compareEqual((0 / 0), (0 / 0)),"number NaN must equal number NaN");
+thread.procedures["Zassert %b %s"]((("" + (0 / 0)).toLowerCase() === ("" + (0 / 0)).toLowerCase()),"number NaN must equal number NaN");
 thread.procedures["Zassert %b %s"](!false,"empty negate must be true");
 thread.procedures["Zassert %b %s"](!!!false,"negate true must be false");
 thread.procedures["Zassert %b %s"](!!!!!!!false,"negates must be stackable to the moon");
 thread.procedures["Zassert %b %s"]((("apple " + "banana").toLowerCase() === "apple banana".toLowerCase()),"join must join strings");
 thread.procedures["Zassert %b %s"](((("apple")[1 - 1] || "").toLowerCase() === "a".toLowerCase()),"letter 1 of apple must be apple");
 thread.procedures["Zassert %b %s"](((("apple")[0 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 0 of apple must be empty");
-thread.procedures["Zassert %b %s"](((("apple")[((0 - 1) | 0) - 1] || "").toLowerCase() === "".toLowerCase()),"letter -1 of apple must be empty");
+thread.procedures["Zassert %b %s"](((("apple")[(0 - 1) - 1] || "").toLowerCase() === "".toLowerCase()),"letter -1 of apple must be empty");
 thread.procedures["Zassert %b %s"](((("apple")[9999 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 9999 of apple must be empty");
 thread.procedures["Zassert %b %s"](("apple".length === 5),"length of apple must be 5");
 thread.procedures["Zassert %b %s"](("".length === 0),"length of empty string must be 0");
@@ -67,7 +67,7 @@ thread.procedures["Zassert %b %s"]((Math.round(-0.1) === 0),"roudning -.1 must b
 thread.procedures["Zassert %b %s"]((Math.round(-0.51) === -1),"roudning -.51 must be -1");
 thread.procedures["Zassert %b %s"](((+!false) === 1),"true must equal 1");
 thread.procedures["Zassert %b %s"](((+!!false) === 0),"false must equal 0");
-thread.procedures["Zassert %b %s"]((((t = (9007199254740992 + 1)) === t ? t : 0) === 9007199254740992),"math should start breaking after 9007199254740991");
+thread.procedures["Zassert %b %s"](((9007199254740992 + 1) === 9007199254740992),"math should start breaking after 9007199254740991");
 thread.procedures["Zassert %b %s"]((Math.abs(5) === 5),"absolute value of a position number should be itself");
 thread.procedures["Zassert %b %s"]((Math.abs(-5) === 5),"absolute value of a negative number should be its inverse");
 thread.procedures["Zassert %b %s"]((Math.floor(5.9) === 5),"floor of a number should round it down");
@@ -96,14 +96,14 @@ thread.procedures["Zassert %b %s"]((("" + ("".toLowerCase() === "".toLowerCase()
 thread.procedures["Zassert %b %s"]((("" + ("".toLowerCase() === "50".toLowerCase())).toLowerCase() === "false".toLowerCase()),"real false = string false");
 thread.procedures["Zassert %b %s"](((+(0 === 1)) === 0),"real false = string 0");
 thread.procedures["Zassert %b %s"](((+(0 === 0)) === 1),"real true = string 1");
-thread.procedures["Zassert %b %s"](compareEqual((0 === 1), (0 + 0)),"real false = number 0");
-thread.procedures["Zassert %b %s"](compareEqual((0 === 0), (1 + 0)),"real true = number 1");
-thread.procedures["Zassert %b %s"]((((t = (((t = +("0x" + "12f3")) === t ? t : 0) + 0)) === t ? t : 0) === 4851),"positive hex");
-thread.procedures["Zassert %b %s"]((((t = (((t = +("0o" + "127")) === t ? t : 0) + 0)) === t ? t : 0) === 87),"positive octal");
-thread.procedures["Zassert %b %s"]((((t = (((t = +("0b" + "1010101")) === t ? t : 0) + 0)) === t ? t : 0) === 85),"positive binary");
-thread.procedures["Zassert %b %s"](compareEqual((((t = +("-0x" + "123")) === t ? t : 0) + 0), 0),"negative hex is 0");
-thread.procedures["Zassert %b %s"](compareEqual((((t = +("-0o" + "123")) === t ? t : 0) + 0), 0),"negative octal is 0");
-thread.procedures["Zassert %b %s"](compareEqual((((t = +("-0b" + "10101")) === t ? t : 0) + 0), 0),"negative binary is 0");
+thread.procedures["Zassert %b %s"](((+(0 === 1)) === (0 + 0)),"real false = number 0");
+thread.procedures["Zassert %b %s"](((+(0 === 0)) === (1 + 0)),"real true = number 1");
+thread.procedures["Zassert %b %s"](((((t = +("0x" + "12f3")) === t ? t : 0) + 0) === 4851),"positive hex");
+thread.procedures["Zassert %b %s"](((((t = +("0o" + "127")) === t ? t : 0) + 0) === 87),"positive octal");
+thread.procedures["Zassert %b %s"](((((t = +("0b" + "1010101")) === t ? t : 0) + 0) === 85),"positive binary");
+thread.procedures["Zassert %b %s"](((((t = +("-0x" + "123")) === t ? t : 0) + 0) === 0),"negative hex is 0");
+thread.procedures["Zassert %b %s"](((((t = +("-0o" + "123")) === t ? t : 0) + 0) === 0),"negative octal is 0");
+thread.procedures["Zassert %b %s"](((((t = +("-0b" + "10101")) === t ? t : 0) + 0) === 0),"negative binary is 0");
 thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 57.7) / 180) * 1e10) / 1e10)) === t ? t : 0) === 0.8452618332),"sin 57.7");
 thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * 0) / 180) * 1e10) / 1e10), 0),"sin 0");
 thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 90) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin 90");
