@@ -2,9 +2,9 @@
 // Input SHA-256: b677669506b60e3ba350be8ae545db93d7bcbb5f368ba21d86b0d4e966e7e09c
 
 // Sprite2 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-order"];
-const b1 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-order"];
+var b1 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
 return function* genXYZ () {
 let t;
 b0.value = 0;
@@ -26,8 +26,8 @@ retire(); return;
 }; })
 
 // Sprite3 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
 return function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 2", target);
@@ -60,9 +60,9 @@ retire(); return;
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-order"];
-const b1 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["p]KODv+)+:l=%NT~j3/d-order"];
+var b1 = stage.variables["p]KODv+)+:l=%NT~j3/d-wait"];
 return function* genXYZ () {
 let t;
 b0.value = 0;

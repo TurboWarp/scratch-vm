@@ -2,10 +2,10 @@
 // Input SHA-256: be149d21cc69628647000cc698ebd60949252730a0ea7b19f71cc85fe927b294
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["%ehs:~!Y0l-5=!mnd-B?"];
-const b1 = stage.variables["=3aHfv[mKa)v,Wfpy:y?"];
-const b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["%ehs:~!Y0l-5=!mnd-B?"];
+var b1 = stage.variables["=3aHfv[mKa)v,Wfpy:y?"];
+var b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 1", target);

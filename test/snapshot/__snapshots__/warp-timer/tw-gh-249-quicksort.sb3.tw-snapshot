@@ -2,7 +2,7 @@
 // Input SHA-256: ce657aa0f3e55d0c2166813c9fa3dd076c3f0c81df2e527f44d0ad31856a448d
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function* genXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 yield* thread.procedures["Wrun"]();
@@ -12,9 +12,9 @@ retire(); return;
 }; })
 
 // Sprite1 Wrun
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-const b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."];
 return function* genXYZ_run () {
 b0.value = [];
 for (var a0 = 100; a0 > 0; a0--) {
@@ -26,11 +26,11 @@ return "";
 }; })
 
 // Sprite1 Wvalidate
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["7AH{dO^X;}C[{[l~g-7m"];
-const b1 = stage.variables["gPJ}c-PZz?Y+_L][iMU_"];
-const b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-const b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["7AH{dO^X;}C[{[l~g-7m"];
+var b1 = stage.variables["gPJ}c-PZz?Y+_L][iMU_"];
+var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"];
 return function* genXYZ_validate () {
 let t;
 b0.value = 1;
@@ -50,16 +50,16 @@ return "";
 }; })
 
 // Sprite1 Wqsort %s %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-pivot-"];
-const b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-const b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-low-"];
-const b3 = stage.variables["EF^k=u-t@S)w60;RP?dZ-high-"];
-const b4 = stage.variables["EF^k=u-t@S)w60;RP?dZ-tmp-"];
-const b5 = target.variables["JIHtr29*ug5G;5*`f2.K-i-"];
-const b6 = target.variables["JIHtr29*ug5G;5*`f2.K-min pos-"];
-const b7 = target.variables["JIHtr29*ug5G;5*`f2.K-min-"];
-const b8 = target.variables["JIHtr29*ug5G;5*`f2.K-j-"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-pivot-"];
+var b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-low-"];
+var b3 = stage.variables["EF^k=u-t@S)w60;RP?dZ-high-"];
+var b4 = stage.variables["EF^k=u-t@S)w60;RP?dZ-tmp-"];
+var b5 = target.variables["JIHtr29*ug5G;5*`f2.K-i-"];
+var b6 = target.variables["JIHtr29*ug5G;5*`f2.K-min pos-"];
+var b7 = target.variables["JIHtr29*ug5G;5*`f2.K-min-"];
+var b8 = target.variables["JIHtr29*ug5G;5*`f2.K-j-"];
 return function* genXYZ_qsort__ (p0,p1) {
 let t;
 if (compareLessThan(p0, p1)) {

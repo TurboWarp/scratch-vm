@@ -2,17 +2,17 @@
 // Input SHA-256: 58dd6f369897907ea46fffbb8210d8bc15db59f26ce117ff4211035afff17f23
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b1 = runtime.getOpcodeFunction("sensing_userid");
-const b2 = runtime.getOpcodeFunction("motion_xscroll");
-const b3 = runtime.getOpcodeFunction("motion_yscroll");
-const b4 = runtime.getOpcodeFunction("motion_scroll_right");
-const b5 = runtime.getOpcodeFunction("motion_scroll_up");
-const b6 = runtime.getOpcodeFunction("motion_align_scene");
-const b7 = runtime.getOpcodeFunction("looks_setstretchto");
-const b8 = runtime.getOpcodeFunction("looks_changestretchby");
-const b9 = runtime.getOpcodeFunction("looks_hideallsprites");
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = runtime.getOpcodeFunction("sensing_userid");
+var b2 = runtime.getOpcodeFunction("motion_xscroll");
+var b3 = runtime.getOpcodeFunction("motion_yscroll");
+var b4 = runtime.getOpcodeFunction("motion_scroll_right");
+var b5 = runtime.getOpcodeFunction("motion_scroll_up");
+var b6 = runtime.getOpcodeFunction("motion_align_scene");
+var b7 = runtime.getOpcodeFunction("looks_setstretchto");
+var b8 = runtime.getOpcodeFunction("looks_changestretchby");
+var b9 = runtime.getOpcodeFunction("looks_hideallsprites");
 return function* genXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = (yield* executeInCompatibilityLayer({}, b1, false, false, "X[|X;C.(v[|^i|@0Eqy4", null));

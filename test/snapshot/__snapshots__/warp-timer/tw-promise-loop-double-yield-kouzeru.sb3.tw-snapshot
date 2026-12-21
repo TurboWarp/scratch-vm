@@ -2,10 +2,10 @@
 // Input SHA-256: f8c5c7c3ba1afbd140646e67d9987964cdcdf0cb30b53a0f6276b11f460e7d25
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["JbF5exWEi*m?-UEmkASS"];
-const b1 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
-const b2 = runtime.getOpcodeFunction("sound_seteffectto");
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["JbF5exWEi*m?-UEmkASS"];
+var b1 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
+var b2 = runtime.getOpcodeFunction("sound_seteffectto");
 return function* genXYZ () {
 while (true) {
 if (compareEqual(b0.value, b1.value)) {
@@ -21,9 +21,9 @@ retire(); return;
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
-const b1 = stage.variables["JbF5exWEi*m?-UEmkASS"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
+var b1 = stage.variables["JbF5exWEi*m?-UEmkASS"];
 return function* genXYZ () {
 let t;
 b0.value = 0;

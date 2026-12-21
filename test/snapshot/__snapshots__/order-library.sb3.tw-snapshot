@@ -2,8 +2,8 @@
 // Input SHA-256: 7f0df1e9c4a6b87f8bbea53b22d5a1201ebe774e535661cef5da3bd75af45c11
 
 // Sprite3 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
 return function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 2", target);
@@ -36,9 +36,9 @@ retire(); return;
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
-const b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
+var b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
 return function* genXYZ () {
 let t;
 b0.value = 0;
@@ -60,9 +60,9 @@ retire(); return;
 }; })
 
 // Sprite2 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
-const b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
+var b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
 return function* genXYZ () {
 let t;
 b0.value = 0;

@@ -2,9 +2,9 @@
 // Input SHA-256: b1802636bbbd479dcf8634a525798c5b4dd9b0201cf6af6f5b4879455368c328
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 18", target);
@@ -31,7 +31,7 @@ retire(); return;
 }; })
 
 // Sprite1 Znon warp recursion should yield %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function* genXYZ_non_warp_recursion_s (p0) {
 let t;
 if (compareGreaterThan(p0, 0)) {
@@ -41,7 +41,7 @@ return "";
 }; })
 
 // Sprite1 Wwarp recursion should not yield %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function funXYZ_warp_recursion_shoul (p0) {
 let t;
 if (compareGreaterThan(p0, 0)) {
@@ -51,7 +51,7 @@ return "";
 }; })
 
 // Sprite1 Zfib %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
 return function* genXYZ_fib_ (p0) {
 let t;
 if (compareLessThan(p0, 2)) {
@@ -63,9 +63,9 @@ return "";
 }; })
 
 // Sprite1 Zrecursing yields between each %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ_recursing_yields_bet (p0) {
 let t;
 if ((("" + p0).toLowerCase() === "initial".toLowerCase())) {
@@ -87,10 +87,10 @@ return "";
 }; })
 
 // Sprite1 Zrecursing arguments eval order %s %s %s %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["4HH82mPlVMOONdl(Ot*7"];
-const b1 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["4HH82mPlVMOONdl(Ot*7"];
+var b1 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
 return function* genXYZ_recursing_arguments_ (p0,p1,p2,p3) {
 if ((("" + p0).toLowerCase() === "initial".toLowerCase())) {
 b0.value = [];
@@ -127,8 +127,8 @@ return "";
 }; })
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
 return function* genXYZ () {
 let t;
 b0.value = 0;
