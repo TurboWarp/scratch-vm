@@ -588,6 +588,14 @@ runtimeFunctions.mod = `const mod = (n, modulus) => {
 }`;
 
 /**
+ * mod() but optimized for powers of 2.
+ * @param {number} n Number
+ * @param {number} modulus From 1 to 2^53 (inclusive)
+ * @returns {number} equal to mod(n, modulus)
+ */
+runtimeFunctions.modPowerOfTwo = `const modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
+
+/**
  * Implements Scratch tangent.
  * @param {number} angle Angle in degrees.
  * @returns {number} value of tangent or Infinity or -Infinity
