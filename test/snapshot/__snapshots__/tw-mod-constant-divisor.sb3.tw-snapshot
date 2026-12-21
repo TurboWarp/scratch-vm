@@ -1,0 +1,479 @@
+// TW Snapshot
+// Input SHA-256: 6a95fa1701129c6014dd41b065e08fcd27bf394e003c63b35c58e55e08dff605
+
+// Sprite1 script
+(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
+const b0 = target.variables["modVariableId"];
+return function funXYZ () {
+let t;
+runtime.ext_scratch3_looks._say("plan 82", target);
+b0.value = 5;
+if ((("" + mod(b0.value, 0)).toLowerCase() === "NaN".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass 5 mod 0 = NaN", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 5 mod 0 = NaN", target);
+}
+b0.value = -3;
+if (compareEqual(((t = b0.value) & 0 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass -3 mod 1 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -3 mod 1 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 0 || t * 0)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -3 mod 1 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -3 mod 1 is -0", target);
+}
+b0.value = 2.75;
+if ((((t = modPowerOfTwo(b0.value, 1)) === t ? t : 0) === 0.75)) {
+runtime.ext_scratch3_looks._say("pass 2.75 mod 1 = 0.75", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 2.75 mod 1 = 0.75", target);
+}
+b0.value = "-0";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 1), 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 1 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 1 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 1)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 1 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 1 is -0", target);
+}
+b0.value = 7;
+if (compareEqual(((t = b0.value) & 0 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass 7 mod 1 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 7 mod 1 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 0 || t * 0)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 7 mod 1 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 7 mod 1 is +0", target);
+}
+b0.value = -14;
+if (compareEqual(mod(b0.value, 7), 0)) {
+runtime.ext_scratch3_looks._say("pass -14 mod 7 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -14 mod 7 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 7)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -14 mod 7 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -14 mod 7 is -0", target);
+}
+b0.value = "1e300";
+if ((((t = mod(((t = +b0.value) === t ? t : 0), 7)) === t ? t : 0) === 1)) {
+runtime.ext_scratch3_looks._say("pass 1e300 mod 7 = 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1e300 mod 7 = 1", target);
+}
+b0.value = -3;
+if ((((t = mod(b0.value, 7)) === t ? t : 0) === 4)) {
+runtime.ext_scratch3_looks._say("pass -3 mod 7 = 4", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -3 mod 7 = 4", target);
+}
+b0.value = 4294967295;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 5)) {
+runtime.ext_scratch3_looks._say("pass 4294967295 mod 10 = 5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967295 mod 10 = 5", target);
+}
+b0.value = 123;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 3)) {
+runtime.ext_scratch3_looks._say("pass 123 mod 10 = 3", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 123 mod 10 = 3", target);
+}
+b0.value = -123;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 7)) {
+runtime.ext_scratch3_looks._say("pass -123 mod 10 = 7", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -123 mod 10 = 7", target);
+}
+b0.value = -120;
+if (compareEqual(mod(b0.value, 10), 0)) {
+runtime.ext_scratch3_looks._say("pass -120 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -120 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 10)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -120 mod 10 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -120 mod 10 is -0", target);
+}
+b0.value = 120;
+if (compareEqual(mod(b0.value, 10), 0)) {
+runtime.ext_scratch3_looks._say("pass 120 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 120 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 10)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 120 mod 10 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 120 mod 10 is +0", target);
+}
+b0.value = "-0";
+if (compareEqual(mod(((t = +b0.value) === t ? t : 0), 10), 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(((t = +b0.value) === t ? t : 0), 10)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 10 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 10 is -0", target);
+}
+b0.value = 0;
+if (compareEqual(mod(b0.value, 10), 0)) {
+runtime.ext_scratch3_looks._say("pass 0 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 0 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 10)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 0 mod 10 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 0 mod 10 is +0", target);
+}
+b0.value = 2.5;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 2.5)) {
+runtime.ext_scratch3_looks._say("pass 2.5 mod 10 = 2.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 2.5 mod 10 = 2.5", target);
+}
+b0.value = -2.5;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 7.5)) {
+runtime.ext_scratch3_looks._say("pass -2.5 mod 10 = 7.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2.5 mod 10 = 7.5", target);
+}
+b0.value = Infinity;
+if ((("" + mod(b0.value, 10)).toLowerCase() === "NaN".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass Infinity mod 10 = NaN", target);
+} else {
+runtime.ext_scratch3_looks._say("fail Infinity mod 10 = NaN", target);
+}
+b0.value = "1e20";
+if (compareEqual(mod(((t = +b0.value) === t ? t : 0), 10), 0)) {
+runtime.ext_scratch3_looks._say("pass 1e20 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1e20 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(((t = +b0.value) === t ? t : 0), 10)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 1e20 mod 10 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1e20 mod 10 is +0", target);
+}
+b0.value = -2147483648;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 2)) {
+runtime.ext_scratch3_looks._say("pass -2147483648 mod 10 = 2", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2147483648 mod 10 = 2", target);
+}
+b0.value = -2147483649;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 1)) {
+runtime.ext_scratch3_looks._say("pass -2147483649 mod 10 = 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2147483649 mod 10 = 1", target);
+}
+b0.value = -1e-20;
+if ((((t = mod(b0.value, 10)) === t ? t : 0) === 10)) {
+runtime.ext_scratch3_looks._say("pass -1e-20 mod 10 = 10", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e-20 mod 10 = 10", target);
+}
+b0.value = "-1e300";
+if (compareEqual(mod(((t = +b0.value) === t ? t : 0), 10), 0)) {
+runtime.ext_scratch3_looks._say("pass -1e300 mod 10 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e300 mod 10 = 0", target);
+}
+if (((1 / ((t = mod(((t = +b0.value) === t ? t : 0), 10)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -1e300 mod 10 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e300 mod 10 is -0", target);
+}
+b0.value = 4294967295;
+if ((((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0) === 255)) {
+runtime.ext_scratch3_looks._say("pass 4294967295 mod 256 = 255", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967295 mod 256 = 255", target);
+}
+b0.value = 4294967296;
+if (compareEqual(((t = b0.value) & 255 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass 4294967296 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967296 mod 256 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 4294967296 mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967296 mod 256 is +0", target);
+}
+b0.value = 300;
+if ((((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0) === 44)) {
+runtime.ext_scratch3_looks._say("pass 300 mod 256 = 44", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 300 mod 256 = 44", target);
+}
+b0.value = -1;
+if ((((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0) === 255)) {
+runtime.ext_scratch3_looks._say("pass -1 mod 256 = 255", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1 mod 256 = 255", target);
+}
+b0.value = -256;
+if (compareEqual(((t = b0.value) & 255 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass -256 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -256 mod 256 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -256 mod 256 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -256 mod 256 is -0", target);
+}
+b0.value = "-0";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256), 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 256 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -0 mod 256 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -0 mod 256 is -0", target);
+}
+b0.value = 0;
+if (compareEqual(((t = b0.value) & 255 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass 0 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 0 mod 256 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 0 mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 0 mod 256 is +0", target);
+}
+b0.value = 512;
+if (compareEqual(((t = b0.value) & 255 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass 512 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 512 mod 256 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 512 mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 512 mod 256 is +0", target);
+}
+b0.value = 2.5;
+if ((((t = modPowerOfTwo(b0.value, 256)) === t ? t : 0) === 2.5)) {
+runtime.ext_scratch3_looks._say("pass 2.5 mod 256 = 2.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 2.5 mod 256 = 2.5", target);
+}
+b0.value = -2.5;
+if ((((t = modPowerOfTwo(b0.value, 256)) === t ? t : 0) === 253.5)) {
+runtime.ext_scratch3_looks._say("pass -2.5 mod 256 = 253.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2.5 mod 256 = 253.5", target);
+}
+b0.value = -1e-20;
+if ((((t = modPowerOfTwo(b0.value, 256)) === t ? t : 0) === 256)) {
+runtime.ext_scratch3_looks._say("pass -1e-20 mod 256 = 256", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e-20 mod 256 = 256", target);
+}
+b0.value = Infinity;
+if ((("" + ((t = b0.value) & 255 || t * 0)).toLowerCase() === "NaN".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass Infinity mod 256 = NaN", target);
+} else {
+runtime.ext_scratch3_looks._say("fail Infinity mod 256 = NaN", target);
+}
+b0.value = -Infinity;
+if ((("" + ((t = b0.value) & 255 || t * 0)).toLowerCase() === "NaN".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass -Infinity mod 256 = NaN", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -Infinity mod 256 = NaN", target);
+}
+b0.value = "abc";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256), 0)) {
+runtime.ext_scratch3_looks._say("pass abc mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail abc mod 256 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass abc mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail abc mod 256 is +0", target);
+}
+b0.value = "9007199254740993";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256), 0)) {
+runtime.ext_scratch3_looks._say("pass 9007199254740993 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 9007199254740993 mod 256 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 9007199254740993 mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 9007199254740993 mod 256 is +0", target);
+}
+b0.value = "1e300";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256), 0)) {
+runtime.ext_scratch3_looks._say("pass 1e300 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1e300 mod 256 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 1e300 mod 256 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1e300 mod 256 is +0", target);
+}
+b0.value = "-1e300";
+if (compareEqual(modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256), 0)) {
+runtime.ext_scratch3_looks._say("pass -1e300 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e300 mod 256 = 0", target);
+}
+if (((1 / ((t = modPowerOfTwo(((t = +b0.value) === t ? t : 0), 256)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -1e300 mod 256 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1e300 mod 256 is -0", target);
+}
+b0.value = -5e-324;
+if ((((t = modPowerOfTwo(b0.value, 256)) === t ? t : 0) === -5e-324)) {
+runtime.ext_scratch3_looks._say("pass -5e-324 mod 256 = -5e-324", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -5e-324 mod 256 = -5e-324", target);
+}
+b0.value = -4294967296;
+if (compareEqual(((t = b0.value) & 255 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass -4294967296 mod 256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -4294967296 mod 256 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -4294967296 mod 256 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -4294967296 mod 256 is -0", target);
+}
+b0.value = 4294967296.5;
+if ((((t = modPowerOfTwo(b0.value, 256)) === t ? t : 0) === 0.5)) {
+runtime.ext_scratch3_looks._say("pass 4294967296.5 mod 256 = 0.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967296.5 mod 256 = 0.5", target);
+}
+b0.value = -4294967297;
+if ((((t = ((t = b0.value) & 255 || t * 0)) === t ? t : 0) === 255)) {
+runtime.ext_scratch3_looks._say("pass -4294967297 mod 256 = 255", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -4294967297 mod 256 = 255", target);
+}
+b0.value = 4294967295;
+if ((((t = mod(b0.value, 2147483647)) === t ? t : 0) === 1)) {
+runtime.ext_scratch3_looks._say("pass 4294967295 mod 2147483647 = 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967295 mod 2147483647 = 1", target);
+}
+b0.value = -4294967294;
+if (compareEqual(mod(b0.value, 2147483647), 0)) {
+runtime.ext_scratch3_looks._say("pass -4294967294 mod 2147483647 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -4294967294 mod 2147483647 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 2147483647)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -4294967294 mod 2147483647 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -4294967294 mod 2147483647 is -0", target);
+}
+b0.value = -1;
+if ((((t = mod(b0.value, 2147483647)) === t ? t : 0) === 2147483646)) {
+runtime.ext_scratch3_looks._say("pass -1 mod 2147483647 = 2147483646", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1 mod 2147483647 = 2147483646", target);
+}
+b0.value = 4294967295;
+if ((((t = ((t = b0.value) & 2147483647 || t * 0)) === t ? t : 0) === 2147483647)) {
+runtime.ext_scratch3_looks._say("pass 4294967295 mod 2147483648 = 2147483647", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 4294967295 mod 2147483648 = 2147483647", target);
+}
+b0.value = -1;
+if ((((t = ((t = b0.value) & 2147483647 || t * 0)) === t ? t : 0) === 2147483647)) {
+runtime.ext_scratch3_looks._say("pass -1 mod 2147483648 = 2147483647", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1 mod 2147483648 = 2147483647", target);
+}
+b0.value = -2147483648;
+if (compareEqual(((t = b0.value) & 2147483647 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass -2147483648 mod 2147483648 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2147483648 mod 2147483648 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 2147483647 || t * 0)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -2147483648 mod 2147483648 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -2147483648 mod 2147483648 is -0", target);
+}
+b0.value = 6442450944;
+if (compareEqual(((t = b0.value) & 2147483647 || t * 0), 0)) {
+runtime.ext_scratch3_looks._say("pass 6442450944 mod 2147483648 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 6442450944 mod 2147483648 = 0", target);
+}
+if (((1 / ((t = ((t = b0.value) & 2147483647 || t * 0)) === t ? t : 0)) > 0)) {
+runtime.ext_scratch3_looks._say("pass 6442450944 mod 2147483648 is +0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 6442450944 mod 2147483648 is +0", target);
+}
+b0.value = -7;
+if (compareEqual(mod(b0.value, 3.5), 0)) {
+runtime.ext_scratch3_looks._say("pass -7 mod 3.5 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -7 mod 3.5 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, 3.5)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -7 mod 3.5 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -7 mod 3.5 is -0", target);
+}
+b0.value = 10;
+if ((((t = mod(b0.value, 3.5)) === t ? t : 0) === 3)) {
+runtime.ext_scratch3_looks._say("pass 10 mod 3.5 = 3", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 10 mod 3.5 = 3", target);
+}
+b0.value = -1;
+if ((((t = modPowerOfTwo(b0.value, 4294967296)) === t ? t : 0) === 4294967295)) {
+runtime.ext_scratch3_looks._say("pass -1 mod 4294967296 = 4294967295", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -1 mod 4294967296 = 4294967295", target);
+}
+b0.value = 8589934591;
+if ((((t = modPowerOfTwo(b0.value, 4294967296)) === t ? t : 0) === 4294967295)) {
+runtime.ext_scratch3_looks._say("pass 8589934591 mod 4294967296 = 4294967295", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 8589934591 mod 4294967296 = 4294967295", target);
+}
+b0.value = 5;
+if ((((t = mod(b0.value, -256)) === t ? t : 0) === -251)) {
+runtime.ext_scratch3_looks._say("pass 5 mod -256 = -251", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 5 mod -256 = -251", target);
+}
+b0.value = -512;
+if (compareEqual(mod(b0.value, -256), 0)) {
+runtime.ext_scratch3_looks._say("pass -512 mod -256 = 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -512 mod -256 = 0", target);
+}
+if (((1 / ((t = mod(b0.value, -256)) === t ? t : 0)) < 0)) {
+runtime.ext_scratch3_looks._say("pass -512 mod -256 is -0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -512 mod -256 is -0", target);
+}
+runtime.ext_scratch3_looks._say("end", target);
+retire(); return;
+}; })

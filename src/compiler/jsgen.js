@@ -378,9 +378,23 @@ class JSGenerator {
             return `Math.log(${this.descendInput(node.value)})`;
         case InputOpcode.OP_LOG_10:
             return `(Math.log(${this.descendInput(node.value)}) / Math.LN10)`;
-        case InputOpcode.OP_MOD:
+        case InputOpcode.OP_MOD: {
             this.descendedIntoModulo = true;
-            return `mod(${this.descendInput(node.left)}, ${this.descendInput(node.right)})`;
+            const left = this.descendInput(node.left);
+            if (node.right.opcode === InputOpcode.CONSTANT) {
+                const modulus = node.right.inputs.value;
+                if (modulus >= 1 && modulus <= 2 ** 53 && 2 ** Math.round(Math.log2(modulus)) === modulus) {
+                    // Powers of 2 up to 2631 can be optimized via bitwise operations.
+                    if (modulus <= 2 ** 31 && !node.left.isSometimesType(InputType.NUMBER_FRACT)) {
+                        this.usesTemporaryLocal = true;
+                        return `((t = ${left}) & ${modulus - 1} || t * 0)`;
+                    }
+                    // Powers of 2 up to 2^53 can be optimized via targeted float operations.
+                    return `modPowerOfTwo(${left}, ${modulus})`;
+                }
+            }
+            return `mod(${left}, ${this.descendInput(node.right)})`;
+        }
         case InputOpcode.OP_MULTIPLY:
             return `(${this.descendInput(node.left)} * ${this.descendInput(node.right)})`;
         case InputOpcode.OP_NOT:

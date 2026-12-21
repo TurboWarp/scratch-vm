@@ -15,11 +15,11 @@ for (var a0 = 5; a0 > 0; a0--) {
 thread.procedures["Zassert %b %s"](!(randomInt(1, 10) < 1),"pick random should have a lower bound (inclusive)");
 thread.procedures["Zassert %b %s"](!(randomInt(1, 10) > 10),"pick random should have an upper bound (inclusive)");
 thread.procedures["Zassert %b %s"]((1 === 1),"pick random of range 0 should return either bound");
-thread.procedures["Zassert %b %s"](!compareEqual(mod(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(mod(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(mod(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(mod(((t = randomFloat(1.1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(mod(((t = randomFloat(1, 2.1)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
+thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
+thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1.1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2.1)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
 yield;
 }
 thread.procedures["Zassert %b %s"]((1 > 0),"1 must be greater than 0");
@@ -50,15 +50,15 @@ thread.procedures["Zassert %b %s"](("apple".toLowerCase().indexOf("a".toLowerCas
 thread.procedures["Zassert %b %s"](!("apple".toLowerCase().indexOf("b".toLowerCase()) !== -1),"apple must not contain b");
 thread.procedures["Zassert %b %s"](!("👌".toLowerCase().indexOf("👏".toLowerCase()) !== -1),"👌 must not contain 👏");
 thread.procedures["Zassert %b %s"](("👌👌".toLowerCase().indexOf("👌".toLowerCase()) !== -1),"👌👌 must contain 👌");
-thread.procedures["Zassert %b %s"]((((t = mod(3, 4)) === t ? t : 0) === 3),"3 mod 4 must be 3");
+thread.procedures["Zassert %b %s"]((((t = ((t = 3) & 3 || t * 0)) === t ? t : 0) === 3),"3 mod 4 must be 3");
 thread.procedures["Zassert %b %s"]((((t = mod(3, -4)) === t ? t : 0) === -1),"3 mod -4 must be -1");
-thread.procedures["Zassert %b %s"]((((t = mod(-3, 4)) === t ? t : 0) === 1),"-3 mod 4 must be 1");
+thread.procedures["Zassert %b %s"]((((t = ((t = -3) & 3 || t * 0)) === t ? t : 0) === 1),"-3 mod 4 must be 1");
 thread.procedures["Zassert %b %s"](compareEqual(mod(3, 3), 0),"a number mod itself must be 0");
 thread.procedures["Zassert %b %s"](compareEqual(mod(-3, 3), 0),"a number mod it's positive inverse must be 0");
 thread.procedures["Zassert %b %s"](compareEqual(mod(3, -3), 0),"a number mod it's negative inverse must be 0");
 thread.procedures["Zassert %b %s"]((("" + mod(3, 0)).toLowerCase() === "NaN".toLowerCase()),"any number mod 0 must be NaN");
-thread.procedures["Zassert %b %s"]((((t = mod(1.5, 1)) === t ? t : 0) === 0.5),"mod 1 must result in only decimal part");
-thread.procedures["Zassert %b %s"]((((t = mod(3.3, 1)) === t ? t : 0) === 0.2999999999999998),"3.3 mod 1 must have floating point errors");
+thread.procedures["Zassert %b %s"]((((t = modPowerOfTwo(1.5, 1)) === t ? t : 0) === 0.5),"mod 1 must result in only decimal part");
+thread.procedures["Zassert %b %s"]((((t = modPowerOfTwo(3.3, 1)) === t ? t : 0) === 0.2999999999999998),"3.3 mod 1 must have floating point errors");
 thread.procedures["Zassert %b %s"]((Math.round(0) === 0),"rounding 0 must be 0");
 thread.procedures["Zassert %b %s"]((Math.round(0.1) === 0),"rounding .1 must be 0");
 thread.procedures["Zassert %b %s"]((Math.round(0.9) === 1),"rounding .9 must be 1");
