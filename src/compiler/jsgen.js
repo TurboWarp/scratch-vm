@@ -384,7 +384,7 @@ class JSGenerator {
             if (node.right.opcode === InputOpcode.CONSTANT) {
                 const modulus = node.right.inputs.value;
                 if (modulus >= 1 && modulus <= 2 ** 53 && 2 ** Math.round(Math.log2(modulus)) === modulus) {
-                    // Powers of 2 up to 2631 can be optimized via bitwise operations.
+                    // Powers of 2 up to 2^31 can be optimized via bitwise operations.
                     if (modulus <= 2 ** 31 && !node.left.isSometimesType(InputType.NUMBER_FRACT)) {
                         this.usesTemporaryLocal = true;
                         return `((t = ${left}) & ${modulus - 1} || t * 0)`;
