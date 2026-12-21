@@ -13,6 +13,7 @@ const RETIRE_MAGIC = 1;
 const globalState = {
     Timer: require('../util/timer'),
     Cast: require('../util/cast'),
+    roundSinCos: require('../util/math-util').roundSinCos,
     log: require('../util/log'),
     blockUtility: require('./compat-block-utility'),
     /** @type{import("../engine/thread")?} */
@@ -587,28 +588,7 @@ runtimeFunctions.mod = `const mod = (n, modulus) => {
     return result;
 }`;
 
-/**
- * Implements Scratch sine.
- * 0.017453292519943295 is Math.PI / 180. Adding then subtracting 2^52 + 2^51 rounds to the
- * nearest integer; if that gives 0, v * 0 keeps the sign of the unrounded value.
- * Must match the interpreter in scratch3_operators.js.
- * @param {number} deg Angle in degrees.
- * @returns {number} Sine rounded to 10 decimal places.
- */
-runtimeFunctions.sin = `const sin = deg => {
-    const v = Math.sin(deg * 0.017453292519943295) * 1e10;
-    return (((v + 6755399441055744) - 6755399441055744) || v * 0) / 1e10;
-}`;
-
-/**
- * Implements Scratch cosine. See sin.
- * @param {number} deg Angle in degrees.
- * @returns {number} Cosine rounded to 10 decimal places.
- */
-runtimeFunctions.cos = `const cos = deg => {
-    const v = Math.cos(deg * 0.017453292519943295) * 1e10;
-    return (((v + 6755399441055744) - 6755399441055744) || v * 0) / 1e10;
-}`;
+runtimeFunctions.roundSinCos = `const roundSinCos = globalState.roundSinCos`;
 
 /**
  * Implements Scratch tangent.

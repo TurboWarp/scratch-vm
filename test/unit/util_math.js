@@ -32,6 +32,17 @@ test('wrapClamp', () => {
     assert.strictEqual(math.wrapClamp(100, 0, 10), 1);
 });
 
+test('roundSinCos', () => {
+    assert.strictEqual(math.roundSinCos(1), 1);
+    assert.strictEqual(math.roundSinCos(-1), -1);
+    assert.strictEqual(math.roundSinCos(2.5e-10), 2e-10);
+    assert.strictEqual(math.roundSinCos(-1.5e-10), -2e-10);
+    assert.strictEqual(math.roundSinCos(1e-12), 0);
+    assert.strictEqual(math.roundSinCos(-1e-12), -0);
+    assert.strictEqual(math.roundSinCos(-0), -0);
+    assert.strictEqual(math.roundSinCos(NaN), NaN);
+});
+
 test('tan', () => {
     assert.strictEqual(math.tan(90), Infinity);
     assert.strictEqual(math.tan(180), -0);

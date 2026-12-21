@@ -44,6 +44,20 @@ class MathUtil {
         return n - (Math.floor((n - min) / range) * range);
     }
 
+    /**
+     * Round a sine or cosine to 10 decimal places.
+     * @param {number} value A number in [-1, 1].
+     * @returns {number} The rounded value.
+     */
+    static roundSinCos (value) {
+        const scaled = value * 1e10;
+        // Shift into [2^52, 2^53) where doubles are spaced one integer apart.
+        // This is faster than Math.round on some engines and rounds ties to even.
+        const offset = 2 ** 52 + 2 ** 51;
+        const rounded = (scaled + offset) - offset;
+        // Subtraction loses the sign of zero.
+        return (rounded === 0 ? scaled * 0 : rounded) / 1e10;
+    }
 
     /**
      * Convert a value from tan function in degrees.

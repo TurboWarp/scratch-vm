@@ -1,11 +1,6 @@
 const Cast = require('../util/cast.js');
 const MathUtil = require('../util/math-util.js');
 
-// Must match the compiler's sin/cos in jsexecute.js.
-const DEG_TO_RAD = Math.PI / 180;
-const ROUND_MAGIC = 6755399441055744;
-const roundTrig = v => (((v + ROUND_MAGIC) - ROUND_MAGIC) || v * 0) / 1e10;
-
 class Scratch3OperatorsBlocks {
     constructor (runtime) {
         /**
@@ -144,8 +139,8 @@ class Scratch3OperatorsBlocks {
         case 'floor': return Math.floor(n);
         case 'ceiling': return Math.ceil(n);
         case 'sqrt': return Math.sqrt(n);
-        case 'sin': return roundTrig(Math.sin(n * DEG_TO_RAD) * 1e10);
-        case 'cos': return roundTrig(Math.cos(n * DEG_TO_RAD) * 1e10);
+        case 'sin': return MathUtil.roundSinCos(Math.sin((Math.PI * n) / 180));
+        case 'cos': return MathUtil.roundSinCos(Math.cos((Math.PI * n) / 180));
         case 'tan': return MathUtil.tan(n);
         case 'asin': return (Math.asin(n) * 180) / Math.PI;
         case 'acos': return (Math.acos(n) * 180) / Math.PI;

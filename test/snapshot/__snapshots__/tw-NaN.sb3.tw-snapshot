@@ -57,10 +57,10 @@ runtime.ext_scratch3_looks._say("pass", target);
 if (((((t = (Math.log(-1) / Math.LN10)) === t ? t : 0) * 1) === 0)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (((((t = sin((1 / 0))) === t ? t : 0) * 1) === 0)) {
+if (((((t = roundSinCos(Math.sin((Math.PI * (1 / 0)) / 180))) === t ? t : 0) * 1) === 0)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (((((t = cos((1 / 0))) === t ? t : 0) * 1) === 0)) {
+if (((((t = roundSinCos(Math.cos((Math.PI * (1 / 0)) / 180))) === t ? t : 0) * 1) === 0)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 if (((((t = tan((1 / 0))) === t ? t : 0) * 1) === 0)) {
