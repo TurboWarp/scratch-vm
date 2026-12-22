@@ -292,6 +292,26 @@ test('_pushMonitors queues threads once targets are installed', () => {
     assert.strictEqual(rt.threads[0].updateMonitor, true);
 });
 
+test('changing monitor visibility does not reset compiled scripts', () => {
+    const rt = new Runtime();
+    const stage = new Target(rt);
+    stage.isStage = true;
+    rt.targets.push(stage);
+    rt.setEditingTarget(stage);
+    stage.createVariable('fakeMonitor', 'x', '');
+    rt.monitorBlocks.createBlock(makeMonitorBlock());
+    rt._pushMonitors();
+    rt.threads = [];
+
+    const {compiledScripts} = rt.monitorBlocks._cache;
+    for (const visible of [false, true]) {
+        rt.monitorBlocks.changeBlock({id: 'fakeMonitor', element: 'checkbox', value: visible});
+        rt._pushMonitors();
+        assert.strictEqual(rt.threads.length, visible ? 1 : 0);
+    }
+    assert.strictEqual(rt.monitorBlocks._cache.compiledScripts, compiledScripts);
+});
+
 const makeCommandBlock = id => ({
     id,
     opcode: 'motion_movesteps',
