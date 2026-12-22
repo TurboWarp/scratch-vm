@@ -2,11 +2,8 @@
 // Input SHA-256: f8c5c7c3ba1afbd140646e67d9987964cdcdf0cb30b53a0f6276b11f460e7d25
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["JbF5exWEi*m?-UEmkASS"];
-var b1 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
-var b2 = runtime.getOpcodeFunction("sound_seteffectto");
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 while (true) {
 if (compareEqual(b0.value, b1.value)) {
 } else {
@@ -18,14 +15,17 @@ if (hasResumedFromPromise) {hasResumedFromPromise = false;continue;}
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["JbF5exWEi*m?-UEmkASS"];
+var b1 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
+var b2 = runtime.getOpcodeFunction("sound_seteffectto");
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
-var b1 = stage.variables["JbF5exWEi*m?-UEmkASS"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
+const thread = globalState.thread;
 b0.value = 0;
 runtime.ext_scratch3_looks._say("plan 15", target);
 for (var a0 = 15; a0 > 0; a0--) {
@@ -48,4 +48,7 @@ runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); return;
 retire(); return;
-}; })
+});
+var b0 = stage.variables["[G/@.KGc-4y[(GZ(bt7o"];
+var b1 = stage.variables["JbF5exWEi*m?-UEmkASS"];
+})

@@ -2,9 +2,9 @@
 // Input SHA-256: 5592b1a64924003352fa3d2d9157c797689a702f55ba39c73a5e0bc862f57e59
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = "Initial";
 thread.timer = timer();
@@ -18,28 +18,33 @@ thread.timer = null;
 yield* waitThreads(startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "Test 1" }));
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 if ((("" + b0.value).toLowerCase() === "Initial".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})
 
 // Stage script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 retire(); return;
-}; })
+});
+})
 
 // Stage script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = target.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 b0.value = "Stage callback";
 retire(); return;
-}; })
+});
+var b0 = target.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})

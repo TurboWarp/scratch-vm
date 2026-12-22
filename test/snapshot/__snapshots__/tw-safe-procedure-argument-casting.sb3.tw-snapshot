@@ -2,25 +2,28 @@
 // Input SHA-256: 89920bf89edf85596d13e7781c1ea5de2fea61c0adf78ecdd41e4a7ab824aebe
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 2", target);
-thread.procedures["Zswitch %s"]("1");
+b0("1");
 if ((((target.currentCostume + 1) === 2) && (((t = +target.getCostumes()[target.currentCostume].name) === t ? t : 0) === 1))) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-thread.procedures["Zswitch %s"]("2");
+b0("2");
 if ((((target.currentCostume + 1) === 1) && (((t = +target.getCostumes()[target.currentCostume].name) === t ? t : 0) === 2))) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Zswitch %s");
+})
 
 // Sprite1 Zswitch %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_switch_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_switch_ (p0) {
 runtime.ext_scratch3_looks._setCostume(target, p0);
 return "";
-}; })
+});
+})

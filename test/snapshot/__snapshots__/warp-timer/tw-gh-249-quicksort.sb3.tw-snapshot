@@ -2,36 +2,37 @@
 // Input SHA-256: ce657aa0f3e55d0c2166813c9fa3dd076c3f0c81df2e527f44d0ad31856a448d
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
-yield* thread.procedures["Wrun"]();
-yield* thread.procedures["Wvalidate"]();
+yield* b0();
+yield* b1();
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Wrun");
+var b1 = getProcedure("Wvalidate");
+})
 
 // Sprite1 Wrun
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-var b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."];
-return function* genXYZ_run () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_run () {
 b0.value = [];
 for (var a0 = 100; a0 > 0; a0--) {
 b0.value.push((b1.value[(b0.value.length + 1) - 1] ?? ""));
 if (isStuck()) yield;
 }
-yield* thread.procedures["Wqsort %s %s"](1,b0.value.length);
+yield* b2(1,b0.value.length);
 return "";
-}; })
+});
+var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b1 = stage.variables["rQq!wAuU2T9DV9,S[/s."];
+var b2 = getProcedure("Wqsort %s %s");
+})
 
 // Sprite1 Wvalidate
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["7AH{dO^X;}C[{[l~g-7m"];
-var b1 = stage.variables["gPJ}c-PZz?Y+_L][iMU_"];
-var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-var b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"];
-return function* genXYZ_validate () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_validate () {
 let t;
 b0.value = 1;
 b1.value = 1;
@@ -47,20 +48,16 @@ if ((((t = +b0.value) === t ? t : 0) === 1)) {
 runtime.ext_scratch3_looks._say("pass sorted", target);
 }
 return "";
-}; })
+});
+var b0 = stage.variables["7AH{dO^X;}C[{[l~g-7m"];
+var b1 = stage.variables["gPJ}c-PZz?Y+_L][iMU_"];
+var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b3 = stage.variables["FsKqV/2kid0gw0J+Jj(c"];
+})
 
 // Sprite1 Wqsort %s %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-pivot-"];
-var b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
-var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-low-"];
-var b3 = stage.variables["EF^k=u-t@S)w60;RP?dZ-high-"];
-var b4 = stage.variables["EF^k=u-t@S)w60;RP?dZ-tmp-"];
-var b5 = target.variables["JIHtr29*ug5G;5*`f2.K-i-"];
-var b6 = target.variables["JIHtr29*ug5G;5*`f2.K-min pos-"];
-var b7 = target.variables["JIHtr29*ug5G;5*`f2.K-min-"];
-var b8 = target.variables["JIHtr29*ug5G;5*`f2.K-j-"];
-return function* genXYZ_qsort__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_qsort__ (p0,p1) {
 let t;
 if (compareLessThan(p0, p1)) {
 if (!((((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0)) <= 7)) {
@@ -77,42 +74,53 @@ b3.value = (((t = +b3.value) === t ? t : 0) + -1);
 if (isStuck()) yield;
 }
 if (compareGreaterThan(b2.value, b3.value)) {
-yield* thread.procedures["Wqsort %s %s"](p0,b3.value);
-yield* thread.procedures["Wqsort %s %s"](b2.value,p1);
+yield* b4(p0,b3.value);
+yield* b4(b2.value,p1);
 return "";
 } else {
-b4.value = listGet(b1.value, b2.value);
+b5.value = listGet(b1.value, b2.value);
 listReplace(b1, b2.value, listGet(b1.value, b3.value));
-listReplace(b1, b3.value, b4.value);
+listReplace(b1, b3.value, b5.value);
 b2.value = (((t = +b2.value) === t ? t : 0) + 1);
 b3.value = (((t = +b3.value) === t ? t : 0) + -1);
 }
 if (isStuck()) yield;
 }
 } else {
-b5.value = p0;
+b6.value = p0;
 for (var a0 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0))) === t ? t : 0)); a0 > 0; a0--) {
-b6.value = b5.value;
-b7.value = listGet(b1.value, b5.value);
-b8.value = (((t = +b5.value) === t ? t : 0) + 1);
-for (var a1 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +b5.value) === t ? t : 0))) === t ? t : 0)); a1 > 0; a1--) {
-if (compareLessThan(listGet(b1.value, b8.value), b7.value)) {
-b7.value = listGet(b1.value, b8.value);
-b6.value = b8.value;
+b7.value = b6.value;
+b8.value = listGet(b1.value, b6.value);
+b9.value = (((t = +b6.value) === t ? t : 0) + 1);
+for (var a1 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +b6.value) === t ? t : 0))) === t ? t : 0)); a1 > 0; a1--) {
+if (compareLessThan(listGet(b1.value, b9.value), b8.value)) {
+b8.value = listGet(b1.value, b9.value);
+b7.value = b9.value;
 }
-b8.value = (((t = +b8.value) === t ? t : 0) + 1);
+b9.value = (((t = +b9.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }
-if (compareEqual(b6.value, b5.value)) {
+if (compareEqual(b7.value, b6.value)) {
 } else {
-b4.value = listGet(b1.value, b5.value);
-listReplace(b1, b5.value, b7.value);
-listReplace(b1, b6.value, b4.value);
+b5.value = listGet(b1.value, b6.value);
+listReplace(b1, b6.value, b8.value);
+listReplace(b1, b7.value, b5.value);
 }
-b5.value = (((t = +b5.value) === t ? t : 0) + 1);
+b6.value = (((t = +b6.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }
 }
 }
 return "";
-}; })
+});
+var b0 = stage.variables["EF^k=u-t@S)w60;RP?dZ-pivot-"];
+var b1 = stage.variables["EF^k=u-t@S)w60;RP?dZ-list-list"];
+var b2 = stage.variables["EF^k=u-t@S)w60;RP?dZ-low-"];
+var b3 = stage.variables["EF^k=u-t@S)w60;RP?dZ-high-"];
+var b4 = getProcedure("Wqsort %s %s");
+var b5 = stage.variables["EF^k=u-t@S)w60;RP?dZ-tmp-"];
+var b6 = target.variables["JIHtr29*ug5G;5*`f2.K-i-"];
+var b7 = target.variables["JIHtr29*ug5G;5*`f2.K-min pos-"];
+var b8 = target.variables["JIHtr29*ug5G;5*`f2.K-min-"];
+var b9 = target.variables["JIHtr29*ug5G;5*`f2.K-j-"];
+})

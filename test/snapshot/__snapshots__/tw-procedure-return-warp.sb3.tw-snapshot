@@ -2,10 +2,10 @@
 // Input SHA-256: e652f448fbf09a37afacb03afa9f3448cce43aef06439b58b44aeec73edb0438
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
+const thread = globalState.thread;
 b0.value = 0;
 while (true) {
 b0.value = (((t = +b0.value) === t ? t : 0) + 1);
@@ -20,23 +20,28 @@ thread.timer = null;
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 3", target);
-yield* thread.procedures["Znon warp"]();
+yield* b0();
 runtime.stopForTarget(target, thread);
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Znon warp");
+})
 
 // Sprite1 Znon warp
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ_non_warp () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_non_warp () {
 let t;
+const thread = globalState.thread;
 b0.value = 0;
 for (var a0 = 5; a0 > 0; a0--) {
 thread.timer = timer();
@@ -52,7 +57,7 @@ yield;
 if ((((t = +b0.value) === t ? t : 0) === 5)) {
 runtime.ext_scratch3_looks._say("pass non warp 1", target);
 }
-if ((("" + (yield* thread.procedures["Wverify runs warp %s"]((yield* thread.procedures["Zverify runs non warp %s"]((yield* thread.procedures["Wverify runs warp %s"]("abc"))))))).toLowerCase() === "warp: non warp: warp: abc".toLowerCase())) {
+if ((("" + (yield* b1((yield* b2((yield* b1("abc"))))))).toLowerCase() === "warp: non warp: warp: abc".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass non warp and warp mix", target);
 }
 b0.value = 0;
@@ -71,12 +76,16 @@ if ((((t = +b0.value) === t ? t : 0) === 5)) {
 runtime.ext_scratch3_looks._say("pass non warp 2", target);
 }
 return "";
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = getProcedure("Wverify runs warp %s");
+var b2 = getProcedure("Zverify runs non warp %s");
+})
 
 // Sprite1 Wverify runs warp %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ_verify_runs_warp_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_verify_runs_warp_ (p0) {
+const thread = globalState.thread;
 b0.value = 0;
 for (var a0 = 5; a0 > 0; a0--) {
 thread.timer = timer();
@@ -92,12 +101,14 @@ runtime.ext_scratch3_looks._say("fail did not run warp", target);
 }
 return ("warp: " + ("" + p0));
 return "";
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+})
 
 // Sprite1 Zverify runs non warp %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ_verify_runs_non_warp (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_verify_runs_non_warp (p0) {
+const thread = globalState.thread;
 b0.value = 0;
 for (var a0 = 5; a0 > 0; a0--) {
 thread.timer = timer();
@@ -115,4 +126,6 @@ runtime.ext_scratch3_looks._say("fail ran warp", target);
 }
 return ("non warp: " + ("" + p0));
 return "";
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+})

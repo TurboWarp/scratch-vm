@@ -2,9 +2,8 @@
 // Input SHA-256: b1e62179f7a495c46c7e9c64a03d405924f6011b66aa71f6ec0f1781b936d38c
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = runtime.getSpriteTargetByName("Sprite1");
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 6", target);
 target.setXY(1e-9, target.y);
 if ((limitPrecision(target.x) === 1e-9)) {
@@ -32,4 +31,6 @@ runtime.ext_scratch3_looks._say("pass x slightly below 0 rounds", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = runtime.getSpriteTargetByName("Sprite1");
+})

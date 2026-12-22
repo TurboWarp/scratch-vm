@@ -2,51 +2,54 @@
 // Input SHA-256: 698b7a46d7ae7b0ea802888a6515a629f9a13721cae399629902031b0aa9c633
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 0", target);
-thread.procedures["Wrun test"]();
+b0();
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Wrun test");
+})
 
 // Sprite1 Wrun test
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["mfV;yS}9e:%h5UZ)QyiY"];
-var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-var b2 = stage.variables["n^wm8jw#b24sggt.S^tD"];
-var b3 = stage.variables["_]6^lq+-%H0{ov`tKt7$"];
-var b4 = stage.variables["3lyKRepBc$tx)EWlpr!y"];
-return function funXYZ_run_test () {
-thread.procedures["Wsetup values"]();
-b0.value = 0;
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_run_test () {
+b0();
 b1.value = 0;
-for (var a0 = b2.value.length; a0 > 0; a0--) {
+b2.value = 0;
+for (var a0 = b3.value.length; a0 > 0; a0--) {
+b2.value = (b2.value + 1);
+b4.value = 0;
+for (var a1 = b3.value.length; a1 > 0; a1--) {
+b4.value = (b4.value + 1);
 b1.value = (b1.value + 1);
-b3.value = 0;
-for (var a1 = b2.value.length; a1 > 0; a1--) {
-b3.value = (b3.value + 1);
-b0.value = (b0.value + 1);
-if (!compareEqual(compareGreaterThan((b2.value[b1.value - 1] ?? ""), (b2.value[b3.value - 1] ?? "")), (b4.value[b0.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b2.value[b1.value - 1] ?? "")) + (" should be > " + ("" + (b2.value[b3.value - 1] ?? ""))))), target);
+if (!compareEqual(compareGreaterThan((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be > " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
 }
-b0.value = (b0.value + 1);
-if (!compareEqual(compareEqual((b2.value[b1.value - 1] ?? ""), (b2.value[b3.value - 1] ?? "")), (b4.value[b0.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b2.value[b1.value - 1] ?? "")) + (" should be = " + ("" + (b2.value[b3.value - 1] ?? ""))))), target);
+b1.value = (b1.value + 1);
+if (!compareEqual(compareEqual((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be = " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
 }
-b0.value = (b0.value + 1);
-if (!compareEqual(compareLessThan((b2.value[b1.value - 1] ?? ""), (b2.value[b3.value - 1] ?? "")), (b4.value[b0.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b2.value[b1.value - 1] ?? "")) + (" should be < " + ("" + (b2.value[b3.value - 1] ?? ""))))), target);
+b1.value = (b1.value + 1);
+if (!compareEqual(compareLessThan((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be < " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
 }
 }
 }
 return "";
-}; })
+});
+var b0 = getProcedure("Wsetup values");
+var b1 = stage.variables["mfV;yS}9e:%h5UZ)QyiY"];
+var b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b3 = stage.variables["n^wm8jw#b24sggt.S^tD"];
+var b4 = stage.variables["_]6^lq+-%H0{ov`tKt7$"];
+var b5 = stage.variables["3lyKRepBc$tx)EWlpr!y"];
+})
 
 // Sprite1 Wsetup values
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["n^wm8jw#b24sggt.S^tD"];
-return function funXYZ_setup_values () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_setup_values () {
 b0.value = [];
 b0.value.push(0);
 b0.value.push(1);
@@ -87,4 +90,6 @@ b0.value.push("Banana");
 b0.value.push(" ");
 b0.value.push("🎉");
 return "";
-}; })
+});
+var b0 = stage.variables["n^wm8jw#b24sggt.S^tD"];
+})

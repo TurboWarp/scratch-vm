@@ -2,10 +2,8 @@
 // Input SHA-256: 95f7dfd29f2a3aec8027d03eab202b439a7630a1ee6b9a7cf534c7d971e41ef7
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables[")@7t1F9WM1F[_jBWx]7["];
-var b1 = stage.variables[",VHjOaLurDh*^;8kZ~I?"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 let t;
 b0.value = [];
 b1.value = [];
@@ -15,40 +13,49 @@ b0.value.push(8);
 b0.value.push(4);
 b1.value.push(listContents(b0));
 b0.value = [];
-thread.procedures["ZassertTrue %b %s"]((b1.value.length === 1),"output length = 1");
-thread.procedures["ZassertTrue %b %s"]((b0.value.length === 0),"data length = 0");
-thread.procedures["ZassertTrue %b %s"]((((t = +(b1.value[1 - 1] ?? "")) === t ? t : 0) === 3284),"output item 1");
-thread.procedures["ZOK %s"]("");
+b2((b1.value.length === 1),"output length = 1");
+b2((b0.value.length === 0),"data length = 0");
+b2((((t = +(b1.value[1 - 1] ?? "")) === t ? t : 0) === 3284),"output item 1");
+b3("");
 retire(); return;
-}; })
+});
+var b0 = stage.variables[")@7t1F9WM1F[_jBWx]7["];
+var b1 = stage.variables[",VHjOaLurDh*^;8kZ~I?"];
+var b2 = getProcedure("ZassertTrue %b %s");
+var b3 = getProcedure("ZOK %s");
+})
 
 // Sprite1 ZassertTrue %b %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_assertTrue__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_assertTrue__ (p0,p1) {
 if (!toBoolean(p0)) {
-thread.procedures["ZFAIL %s"](p1);
+b0(p1);
 }
 return "";
-}; })
+});
+var b0 = getProcedure("ZFAIL %s");
+})
 
 // Sprite1 ZOK %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_OK_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
 runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); throw 1;
 return "";
-}; })
+});
+})
 
 // Sprite1 ZFAIL %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_FAIL_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
 runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); throw 1;
 return "";
-}; })
+});
+})

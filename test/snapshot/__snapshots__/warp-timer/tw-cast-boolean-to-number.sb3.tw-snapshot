@@ -2,8 +2,8 @@
 // Input SHA-256: 0207cc581b6f7f16099a71de1fa68527c61c8eca30169a583c3af6dcb651881d
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 4", target);
 if (((0 + 0) === 0)) {
 runtime.ext_scratch3_looks._say("pass str true", target);
@@ -19,4 +19,5 @@ runtime.ext_scratch3_looks._say("pass bool false", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+})

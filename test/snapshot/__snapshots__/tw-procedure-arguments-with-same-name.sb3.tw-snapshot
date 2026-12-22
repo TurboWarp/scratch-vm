@@ -2,29 +2,34 @@
 // Input SHA-256: a340f37844807c66f3b85eb4e85c8092a779d33d50e5655e035420ae05cea26c
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 2", target);
-thread.procedures["Znumber or text %s %s"]("bad","ok");
-thread.procedures["Zboolean %b %b"]("false",!false);
+b0("bad","ok");
+b1("false",!false);
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Znumber or text %s %s");
+var b1 = getProcedure("Zboolean %b %b");
+})
 
 // Sprite1 Znumber or text %s %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_number_or_text__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_number_or_text__ (p0,p1) {
 if ((("" + p1).toLowerCase() === "ok".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 return "";
-}; })
+});
+})
 
 // Sprite1 Zboolean %b %b
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_boolean__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_boolean__ (p0,p1) {
 if (toBoolean(p1)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 return "";
-}; })
+});
+})

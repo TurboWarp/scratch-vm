@@ -2,10 +2,9 @@
 // Input SHA-256: 19e0b3f9dcac763041039a8ffe87b6732eb744f9ebb136e8d61a53ccf19118e3
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["PsY$$vp$IVH;dDAr[q2h"];
-var b1 = stage.variables["l^q!%fq]Bv;72dlGf}^Z"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+const thread = globalState.thread;
 b0.value = 0;
 runtime.ext_scratch3_looks._say("plan 0", target);
 for (var a0 = 30; a0 > 0; a0--) {
@@ -23,14 +22,14 @@ yield;
 b0.value = 1;
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["PsY$$vp$IVH;dDAr[q2h"];
+var b1 = stage.variables["l^q!%fq]Bv;72dlGf}^Z"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["l^q!%fq]Bv;72dlGf}^Z"];
-var b1 = runtime.getOpcodeFunction("event_whengreaterthan");
-var b2 = stage.variables["PsY$$vp$IVH;dDAr[q2h"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 {
 const resolvedValue = toBoolean((yield* executeInCompatibilityLayer({"VALUE":b0.value,"WHENGREATERTHANMENU":"TIMER",}, b1, false, false, "iNmua~6veGey6O-_UB9.", null)));
 const id = "iNmua~6veGey6O-_UB9.";
@@ -46,4 +45,8 @@ if (compareEqual(b2.value, 0)) {
 runtime.ext_scratch3_looks._say("fail", target);
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["l^q!%fq]Bv;72dlGf}^Z"];
+var b1 = runtime.getOpcodeFunction("event_whengreaterthan");
+var b2 = stage.variables["PsY$$vp$IVH;dDAr[q2h"];
+})

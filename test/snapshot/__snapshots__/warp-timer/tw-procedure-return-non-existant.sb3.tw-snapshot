@@ -2,10 +2,10 @@
 // Input SHA-256: b9110339d39947f68168cbb129a20b23b7d4e607ffd5624bd67e096451f6a329
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
+const thread = globalState.thread;
 b0.value = 0;
 while (true) {
 b0.value = (((t = +b0.value) === t ? t : 0) + 1);
@@ -20,35 +20,43 @@ thread.timer = null;
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 2", target);
 b0.value = 0;
-if (compareEqual(thread.procedures["Zinvalid params - reporter"](), 0)) {
+if (compareEqual(b1(), 0)) {
 runtime.ext_scratch3_looks._say("pass invalid params reporter", target);
 }
-if (compareEqual(thread.procedures["Zinvalid params - boolean"](), 0)) {
+if (compareEqual(b2(), 0)) {
 runtime.ext_scratch3_looks._say("pass invalid params boolean", target);
 }
 runtime.stopForTarget(target, thread);
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = getProcedure("Zinvalid params - reporter");
+var b2 = getProcedure("Zinvalid params - boolean");
+})
 
 // Sprite1 Zinvalid params - reporter
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_invalid_params___rep () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_invalid_params___rep () {
 return 0;
 return "";
-}; })
+});
+})
 
 // Sprite1 Zinvalid params - boolean
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_invalid_params___boo () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_invalid_params___boo () {
 return 0;
 return "";
-}; })
+});
+})

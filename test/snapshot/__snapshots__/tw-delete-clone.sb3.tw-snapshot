@@ -2,28 +2,32 @@
 // Input SHA-256: db3634cfd2648762fc1a8761cfa6dde596070b53961309cecc36e30977a01811
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("pass", target);
-thread.procedures["Zdelete me"]();
+b0();
 runtime.ext_scratch3_looks._say("fail", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Zdelete me");
+})
 
 // Sprite1 Zdelete me
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_delete_me () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_delete_me () {
 if (!target.isOriginal) {
   runtime.disposeTarget(target);
   runtime.stopForTarget(target);
 retire(); throw 1;
 }
 return "";
-}; })
+});
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_control._createClone("_myself_", target);
 thread.timer = timer();
@@ -36,4 +40,5 @@ yield;
 thread.timer = null;
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+})

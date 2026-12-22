@@ -2,10 +2,8 @@
 // Input SHA-256: 7d3b421806b70889174ed7454bedd065adf050092da975c836ebe8655f709d4a
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["listid"];
-var b1 = stage.variables["indexvar"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 13", target);
 if (((listFind(b0.value, "banana") + 1) === 2)) {
@@ -54,4 +52,7 @@ runtime.ext_scratch3_looks._say("pass item of unknown number index", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["listid"];
+var b1 = stage.variables["indexvar"];
+})

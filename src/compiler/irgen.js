@@ -1529,14 +1529,14 @@ class IRGenerator {
 
         // Compile any required procedures.
         // As procedures can depend on other procedures, this process may take several iterations.
-        const procedureTreeCache = this.blocks._cache.compiledProcedures;
+        const procedureTreeCache = this.blocks._cache.intermediateProcedures;
         while (this.proceduresToCompile.size > 0) {
             this.compilingProcedures = this.proceduresToCompile;
             this.proceduresToCompile = new Map();
 
             for (const [procedureVariant, definitionId] of this.compilingProcedures.entries()) {
-                if (procedureTreeCache[procedureVariant]) {
-                    const result = procedureTreeCache[procedureVariant];
+                if (procedureTreeCache.has(procedureVariant)) {
+                    const result = procedureTreeCache.get(procedureVariant);
                     this.procedures[procedureVariant] = result;
                     this.addProcedureDependencies(result.dependedProcedures);
                 } else {
@@ -1546,7 +1546,7 @@ class IRGenerator {
                     if (isWarp) generator.enableWarp();
                     const compiledProcedure = this.generateScriptTree(generator, definitionId);
                     this.procedures[procedureVariant] = compiledProcedure;
-                    procedureTreeCache[procedureVariant] = compiledProcedure;
+                    procedureTreeCache.set(procedureVariant, compiledProcedure);
                 }
             }
         }

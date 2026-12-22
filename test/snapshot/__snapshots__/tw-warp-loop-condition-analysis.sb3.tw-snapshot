@@ -2,29 +2,28 @@
 // Input SHA-256: 95d4c128e84ee992b48ed20653ba70b0f6c2d404c4f7088fa654676cd6b7c53c
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
-var b1 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = [];
 b0.value.push((1 + 2));
 b0.value.push((3 + 4));
 b0.value.push("final");
-thread.procedures["Wtest"]();
-if ((b1.value === 4)) {
+b1();
+if ((b2.value === 4)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
+var b1 = getProcedure("Wtest");
+var b2 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
+})
 
 // Sprite1 Wtest
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-var b1 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
-var b2 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
-return function funXYZ_test () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_test () {
 b0.value = "";
 b1.value = 1;
 while (!(("" + b0.value).toLowerCase() === "final".toLowerCase())) {
@@ -32,4 +31,8 @@ b0.value = (b2.value[b1.value - 1] ?? "");
 b1.value = (b1.value + 1);
 }
 return "";
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
+var b2 = stage.variables[";~q(!vt3c.Jrz2M]ZMy]"];
+})

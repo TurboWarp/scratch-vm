@@ -338,12 +338,6 @@ class IntermediateScript {
         this.dependedProcedures = [];
 
         /**
-         * Cached result of compiling this script.
-         * @type {Function|null}
-         */
-        this.cachedCompileResult = null;
-
-        /**
          * Cached result of analysing this script.
          * @type {import("./iroptimizer").TypeState|null}
          */
