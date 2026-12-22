@@ -1,0 +1,81 @@
+// TW Snapshot
+// Input SHA-256: a10bdae46e19f8cdb7d06fe6d8b8a4ed42b0d4510b402cfeaf610ad9c9f77ea3
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+runtime.ext_scratch3_looks._say("plan 2", target);
+b0();
+runtime.ext_scratch3_looks._say("end", target);
+retire(); return;
+});
+var b0 = getProcedure("Wtest");
+})
+
+// Sprite1 Wtest
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_test () {
+let t;
+b0.value = 1;
+b1(1);
+if (((((t = +b0.value) === t ? t : 0) + 1) === 1)) {
+runtime.ext_scratch3_looks._say("pass recursive procedure", target);
+} else {
+runtime.ext_scratch3_looks._say("fail recursive procedure", target);
+}
+b0.value = 1;
+b2(2);
+if (((((t = +b0.value) === t ? t : 0) + 1) === 1)) {
+runtime.ext_scratch3_looks._say("pass mutually recursive procedures", target);
+} else {
+runtime.ext_scratch3_looks._say("fail mutually recursive procedures", target);
+}
+return "";
+});
+var b0 = stage.variables["m-vEEK9Y_@tW!t]eNRHI"];
+var b1 = getProcedure("Wrecursive %s");
+var b2 = getProcedure("Wmutual 1 %s");
+})
+
+// Sprite1 Wrecursive %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_recursive_ (p0) {
+let t;
+if (compareLessThan(p0, 1)) {
+return "";
+}
+b0.value = "abc";
+b1((((t = +p0) === t ? t : 0) - 1));
+return "";
+});
+var b0 = stage.variables["m-vEEK9Y_@tW!t]eNRHI"];
+var b1 = getProcedure("Wrecursive %s");
+})
+
+// Sprite1 Wmutual 1 %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_mutual_1_ (p0) {
+let t;
+if (compareLessThan(p0, 1)) {
+return "";
+}
+b0.value = "abc";
+b1((((t = +p0) === t ? t : 0) - 1));
+return "";
+});
+var b0 = stage.variables["m-vEEK9Y_@tW!t]eNRHI"];
+var b1 = getProcedure("Wmutual 2 %s");
+})
+
+// Sprite1 Wmutual 2 %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_mutual_2_ (p0) {
+let t;
+if (compareLessThan(p0, 1)) {
+return "";
+}
+b0((((t = +p0) === t ? t : 0) - 1));
+return "";
+});
+var b0 = getProcedure("Wmutual 1 %s");
+})
