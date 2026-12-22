@@ -289,6 +289,24 @@ var compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number'
 
 /**
  * Find the first item in a list that is equal to a value according to compareEqual.
+ *
+ * This function is complicated, it has a lot of cases. Explaining some of them here:
+ *
+ * If the item being searched for is not a number or number-interpretable in any way,
+ * we take a faster path where we only do string-based comparisons. This lets us skip
+ * a bunch of CPU time parsing numbers that we know won't match.
+ *
+ * There's an additional optimization when the value is not a number but also does not
+ * contain any letters. In that case, we know that we must be searching for an exact
+ * match, so we can use indexOf.
+ *
+ * Doing toLowerCase on each value in the list is not free, so we want to avoid that
+ * when it won't matter. We do this check based on the length of the items. The
+ * simple check of "does the length match" fails because of the unicode character İ
+ * which adds an extra character when lowercased. We don't want to break unicode, so
+ * we use a safer subset of only skipping toLowerCase if the list value is longer than
+ * the value being searched for (lowercasing will never make it shorter).
+ *
  * @param {unknown[]} list The list's array.
  * @param {any} item The value to search for.
  * @returns {number} The 0-indexed index of the item, otherwise -1.
@@ -297,9 +315,19 @@ baseRuntime += `var listFind = (list, item) => {
     const itemNumber = +item;
     const itemString = ('' + item).toLowerCase();
     if (itemNumber !== itemNumber || (itemNumber === 0 && isNotActuallyZero(item))) {
+        if (itemString === itemString.toUpperCase()) {
+            return list.indexOf(itemString);
+        }
         for (let i = 0; i < list.length; i++) {
             const value = list[i];
-            if (value === item || ('' + value).toLowerCase() === itemString) {
+            if (value === item) {
+                return i;
+            }
+            if (typeof value === 'string') {
+                if (value.length <= itemString.length && value.toLowerCase() === itemString) {
+                    return i;
+                }
+            } else if (!Number.isFinite(value) && ('' + value).toLowerCase() === itemString) {
                 return i;
             }
         }
