@@ -51,7 +51,9 @@ const VALUES = [
     '\t',
     '\r\n\u00a0',
     'ÄPFEL',
-    'äpfel'
+    'äpfel',
+    'İZMİR',
+    'İzmİr'
 ];
 
 test('comparison functions are equivalent to Cast.compare', () => {
