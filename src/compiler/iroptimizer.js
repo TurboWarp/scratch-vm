@@ -18,13 +18,21 @@ class TypeState {
     constructor () {
         /** @type {Object.<string, InputType | 0>}*/
         this.variables = Object.create(null);
+
+        /**
+         * True if variables missing from `variables` must be assumed to have been changed
+         * arbitrarily.
+         * @type {boolean}
+         */
+        this.cleared = false;
     }
 
     /**
      * @returns {boolean}
      */
     clear () {
-        let modified = false;
+        let modified = !this.cleared;
+        this.cleared = true;
         for (const varId in this.variables) {
             if (this.variables[varId] !== InputType.ANY) {
                 modified = true;
@@ -44,6 +52,7 @@ class TypeState {
         for (const varId in this.variables) {
             clone.variables[varId] = this.variables[varId];
         }
+        clone.cleared = this.cleared;
         return clone;
     }
 
@@ -54,7 +63,9 @@ class TypeState {
      * @private
      */
     mutate (other, stateMutator) {
-        let modified = false;
+        const cleared = this.cleared || other.cleared;
+        let modified = cleared !== this.cleared;
+        this.cleared = cleared;
         for (const varId in other.variables) {
             const newValue = stateMutator(varId);
             if (newValue !== this.variables[varId]) {
@@ -95,6 +106,7 @@ class TypeState {
         return this.mutate(other, varId => {
             const otherType = other.variables[varId];
             if (otherType) return otherType;
+            if (other.cleared) return InputType.ANY;
             return this.variables[varId] ?? InputType.ANY;
         });
     }

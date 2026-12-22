@@ -14,7 +14,7 @@ runtime.ext_scratch3_looks._say("pass non warp recursion yields", target);
 }
 b0.value = 0;
 b1.value = b3(8);
-if ((b0.value === 0)) {
+if (compareEqual(b0.value, 0)) {
 runtime.ext_scratch3_looks._say("pass warp recursion does not yield", target);
 }
 b0.value = 0;
