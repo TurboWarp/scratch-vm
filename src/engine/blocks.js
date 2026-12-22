@@ -691,9 +691,11 @@ class Blocks {
                     });
                 }
             }
+            this.resetCache();
             break;
         case 'mutation':
             block.mutation = mutationAdapter(args.value);
+            this.resetCache();
             break;
         case 'checkbox': {
             // A checkbox usually has a one to one correspondence with the monitor
@@ -759,13 +761,13 @@ class Blocks {
                     }));
                 }
             }
+
+            this._cache._monitored = null;
             break;
         }
         }
 
         this.emitProjectChanged();
-
-        this.resetCache();
     }
 
     /**
