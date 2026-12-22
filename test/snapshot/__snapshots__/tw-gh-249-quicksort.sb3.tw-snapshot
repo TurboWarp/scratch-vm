@@ -34,13 +34,17 @@ var b2 = getProcedure("Wqsort %s %s");
 setFunction(function funXYZ_validate () {
 b0.value = 1;
 b1.value = 1;
+var v0 = b1.value;
+var v1 = b0.value;
 for (var a0 = b2.value.length; a0 > 0; a0--) {
-if (!compareEqual((b2.value[b1.value - 1] ?? ""), (b3.value[b1.value - 1] ?? ""))) {
-b0.value = 0;
-runtime.ext_scratch3_looks._say(("fail mismatch at index " + ("" + b1.value)), target);
+if (!compareEqual((b2.value[v0 - 1] ?? ""), (b3.value[v0 - 1] ?? ""))) {
+v1 = 0;
+runtime.ext_scratch3_looks._say(("fail mismatch at index " + ("" + v0)), target);
 }
-b1.value = (b1.value + 1);
+v0 = (v0 + 1);
 }
+b1.value = v0;
+b0.value = v1;
 if ((b0.value === 1)) {
 runtime.ext_scratch3_looks._say("pass sorted", target);
 }
@@ -62,12 +66,18 @@ b0.value = (b1.value[((((t = (((t = +p1) === t ? t : 0) + ((t = +p0) === t ? t :
 b2.value = p0;
 b3.value = p1;
 while (true) {
-while (compareLessThan(listGet(b1.value, b2.value), b0.value)) {
-b2.value = (((t = +b2.value) === t ? t : 0) + 1);
+var v0 = b2.value;
+var v1 = b0.value;
+while (compareLessThan(listGet(b1.value, v0), v1)) {
+v0 = (((t = +v0) === t ? t : 0) + 1);
 }
-while (compareGreaterThan(listGet(b1.value, b3.value), b0.value)) {
-b3.value = (((t = +b3.value) === t ? t : 0) + -1);
+b2.value = v0;
+var v2 = b3.value;
+var v3 = b0.value;
+while (compareGreaterThan(listGet(b1.value, v2), v3)) {
+v2 = (((t = +v2) === t ? t : 0) + -1);
 }
+b3.value = v2;
 if (compareGreaterThan(b2.value, b3.value)) {
 b4(p0,b3.value);
 b4(b2.value,p1);
@@ -82,25 +92,35 @@ b3.value = (((t = +b3.value) === t ? t : 0) + -1);
 }
 } else {
 b6.value = p0;
+var v4 = b7.value;
+var v5 = b6.value;
+var v6 = b8.value;
+var v7 = b9.value;
+var v8 = b5.value;
 for (var a0 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +p0) === t ? t : 0))) === t ? t : 0)); a0 > 0; a0--) {
-b7.value = b6.value;
-b8.value = listGet(b1.value, b6.value);
-b9.value = (((t = +b6.value) === t ? t : 0) + 1);
-for (var a1 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +b6.value) === t ? t : 0))) === t ? t : 0)); a1 > 0; a1--) {
-if (compareLessThan((b1.value[(b9.value | 0) - 1] ?? ""), b8.value)) {
-b8.value = (b1.value[(b9.value | 0) - 1] ?? "");
-b7.value = b9.value;
+v4 = v5;
+v6 = listGet(b1.value, v5);
+v7 = (((t = +v5) === t ? t : 0) + 1);
+for (var a1 = Math.round(((t = (((t = +p1) === t ? t : 0) - ((t = +v5) === t ? t : 0))) === t ? t : 0)); a1 > 0; a1--) {
+if (compareLessThan((b1.value[(v7 | 0) - 1] ?? ""), v6)) {
+v6 = (b1.value[(v7 | 0) - 1] ?? "");
+v4 = v7;
 }
-b9.value = (b9.value + 1);
+v7 = (v7 + 1);
 }
-if (compareEqual(b7.value, b6.value)) {
+if (compareEqual(v4, v5)) {
 } else {
-b5.value = listGet(b1.value, b6.value);
-listReplace(b1, b6.value, b8.value);
-listReplace(b1, b7.value, b5.value);
+v8 = listGet(b1.value, v5);
+listReplace(b1, v5, v6);
+listReplace(b1, v4, v8);
 }
-b6.value = (((t = +b6.value) === t ? t : 0) + 1);
+v5 = (((t = +v5) === t ? t : 0) + 1);
 }
+b7.value = v4;
+b6.value = v5;
+b8.value = v6;
+b9.value = v7;
+b5.value = v8;
 }
 }
 return "";

@@ -22,14 +22,19 @@ setFunction(function funXYZ_a () {
 b0.value = "ababa";
 b1.value = "";
 b2.value = 1;
-for (var a0 = b0.value.length; a0 > 0; a0--) {
-if ((((b0.value)[b2.value - 1] || "").toLowerCase() === "a".toLowerCase())) {
-b1.value = (b1.value + "b");
+var v0 = b0.value;
+var v1 = b2.value;
+var v2 = b1.value;
+for (var a0 = v0.length; a0 > 0; a0--) {
+if ((((v0)[v1 - 1] || "").toLowerCase() === "a".toLowerCase())) {
+v2 = (v2 + "b");
 } else {
-b1.value = (b1.value + "a");
+v2 = (v2 + "a");
 }
-b2.value = (b2.value + 1);
+v1 = (v1 + 1);
 }
+b2.value = v1;
+b1.value = v2;
 return "";
 });
 var b0 = stage.variables["uEt-Ix{%|r3`}-W%+kdm"];
