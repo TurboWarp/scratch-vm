@@ -17,10 +17,12 @@ var b1 = getProcedure("Zbefunge");
 setFunction(function funXYZ_copy_input () {
 b0.value = [];
 b1.value = 0;
+var v0 = b1.value;
 for (var a0 = b2.value.length; a0 > 0; a0--) {
-b1.value = (b1.value + 1);
-b0.value.push((b2.value[b1.value - 1] ?? ""));
+v0 = (v0 + 1);
+b0.value.push((b2.value[v0 - 1] ?? ""));
 }
+b1.value = v0;
 return "";
 });
 var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-P-list"];
@@ -59,12 +61,16 @@ var b8 = getProcedure("Zstep");
 setFunction(function funXYZ_get_max_length () {
 b0.value = 0;
 b1.value = 0;
+var v0 = b1.value;
+var v1 = b0.value;
 for (var a0 = b2.value.length; a0 > 0; a0--) {
-b1.value = (b1.value + 1);
-if ((("" + (b2.value[b1.value - 1] ?? "")).length > b0.value)) {
-b0.value = ("" + (b2.value[b1.value - 1] ?? "")).length;
+v0 = (v0 + 1);
+if ((("" + (b2.value[v0 - 1] ?? "")).length > v1)) {
+v1 = ("" + (b2.value[v0 - 1] ?? "")).length;
 }
 }
+b1.value = v0;
+b0.value = v1;
 return "";
 });
 var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-max length-"];
@@ -427,16 +433,24 @@ setFunction(function funXYZ_insert___ (p0,p1,p2) {
 let t;
 b0.value = "";
 b1.value = 0;
+var v0 = b1.value;
+var v1 = b0.value;
 for (var a0 = Math.round((((t = +p1) === t ? t : 0) - 1)); a0 > 0; a0--) {
-b1.value = (b1.value + 1);
-b0.value = (b0.value + ((("" + p0))[b1.value - 1] || ""));
+v0 = (v0 + 1);
+v1 = (v1 + ((("" + p0))[v0 - 1] || ""));
 }
+b1.value = v0;
+b0.value = v1;
 b0.value = (b0.value + ("" + p2));
 b1.value = (b1.value + 1);
-for (var a1 = (("" + p0).length - b1.value); a1 > 0; a1--) {
-b1.value = (b1.value + 1);
-b0.value = (b0.value + ((("" + p0))[b1.value - 1] || ""));
+var v2 = b1.value;
+var v3 = b0.value;
+for (var a1 = (("" + p0).length - v2); a1 > 0; a1--) {
+v2 = (v2 + 1);
+v3 = (v3 + ((("" + p0))[v2 - 1] || ""));
 }
+b1.value = v2;
+b0.value = v3;
 return "";
 });
 var b0 = stage.variables["o4+OyKx[M=quu6p{=kRl-result-"];

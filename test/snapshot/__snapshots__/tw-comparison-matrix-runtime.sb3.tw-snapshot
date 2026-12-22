@@ -18,32 +18,38 @@ setFunction(function funXYZ_run_test () {
 b0();
 b1.value = 0;
 b2.value = 0;
-for (var a0 = b3.value.length; a0 > 0; a0--) {
-b2.value = (b2.value + 1);
-b4.value = 0;
-for (var a1 = b3.value.length; a1 > 0; a1--) {
-b4.value = (b4.value + 1);
-b1.value = (b1.value + 1);
-if (!compareEqual(compareGreaterThan((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be > " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
+var v0 = b2.value;
+var v1 = b3.value;
+var v2 = b1.value;
+for (var a0 = b4.value.length; a0 > 0; a0--) {
+v0 = (v0 + 1);
+v1 = 0;
+for (var a1 = b4.value.length; a1 > 0; a1--) {
+v1 = (v1 + 1);
+v2 = (v2 + 1);
+if (!compareEqual(compareGreaterThan((b4.value[v0 - 1] ?? ""), (b4.value[v1 - 1] ?? "")), (b5.value[v2 - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b4.value[v0 - 1] ?? "")) + (" should be > " + ("" + (b4.value[v1 - 1] ?? ""))))), target);
 }
-b1.value = (b1.value + 1);
-if (!compareEqual(compareEqual((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be = " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
+v2 = (v2 + 1);
+if (!compareEqual(compareEqual((b4.value[v0 - 1] ?? ""), (b4.value[v1 - 1] ?? "")), (b5.value[v2 - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b4.value[v0 - 1] ?? "")) + (" should be = " + ("" + (b4.value[v1 - 1] ?? ""))))), target);
 }
-b1.value = (b1.value + 1);
-if (!compareEqual(compareLessThan((b3.value[b2.value - 1] ?? ""), (b3.value[b4.value - 1] ?? "")), (b5.value[b1.value - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + (b3.value[b2.value - 1] ?? "")) + (" should be < " + ("" + (b3.value[b4.value - 1] ?? ""))))), target);
+v2 = (v2 + 1);
+if (!compareEqual(compareLessThan((b4.value[v0 - 1] ?? ""), (b4.value[v1 - 1] ?? "")), (b5.value[v2 - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + (b4.value[v0 - 1] ?? "")) + (" should be < " + ("" + (b4.value[v1 - 1] ?? ""))))), target);
 }
 }
 }
+b2.value = v0;
+b3.value = v1;
+b1.value = v2;
 return "";
 });
 var b0 = getProcedure("Wsetup values");
 var b1 = stage.variables["mfV;yS}9e:%h5UZ)QyiY"];
 var b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-var b3 = stage.variables["n^wm8jw#b24sggt.S^tD"];
-var b4 = stage.variables["_]6^lq+-%H0{ov`tKt7$"];
+var b3 = stage.variables["_]6^lq+-%H0{ov`tKt7$"];
+var b4 = stage.variables["n^wm8jw#b24sggt.S^tD"];
 var b5 = stage.variables["3lyKRepBc$tx)EWlpr!y"];
 })
 

@@ -9,6 +9,30 @@ const log = require('../util/log');
  */
 
 /**
+ * A scalar variable that is inline-able within a stacked block's context.
+ */
+class VariableToInline {
+    /**
+     * @param {Object} variable
+     * @param {boolean} written
+     */
+    constructor (variable, written) {
+        /**
+         * Variable, as in VAR_GET and VAR_SET
+         * @type {Object}
+         */
+        this.variable = variable;
+
+        /**
+         * True if the block writes to the variable.
+         * False if just reads.
+         * @type {boolean}
+         */
+        this.written = written;
+    }
+}
+
+/**
  * Describes a 'stackable' block (eg. show)
  */
 class IntermediateStackBlock {
@@ -57,6 +81,12 @@ class IntermediateStackBlock {
          * @type {import("./iroptimizer").TypeState?}
          */
         this.exitState = null;
+
+        /**
+         * Variables that should be inlined to locals when this block runs.
+         * @type {VariableToInline[]|null}
+         */
+        this.variablesToInline = null;
     }
 }
 
@@ -386,6 +416,7 @@ class IntermediateRepresentation {
 }
 
 module.exports = {
+    VariableToInline,
     IntermediateStackBlock,
     IntermediateInput,
     IntermediateStack,

@@ -121,10 +121,17 @@ class JSGenerator {
         this.currentFrame = null;
 
         this.localVariables = new VariablePool('a');
+        this._inlinedVariablesPool = new VariablePool('v');
         this._setupVariablesPool = new VariablePool('b');
         this._setupVariables = {};
         this.usesTemporaryLocal = false;
         this.usesThread = false;
+
+        /**
+         * Scalar variables that the current loop keeps in JS variables. Maps variable ID to JS variable name.
+         * @type {Map<string, string>|null}
+         */
+        this.inlinedVariables = null;
 
         this.descendedIntoModulo = false;
         this.isInHat = false;
@@ -530,7 +537,7 @@ class JSGenerator {
             return 'runtime.ioDevices.keyboard.getLastKeyPressed()';
 
         case InputOpcode.VAR_GET:
-            return `${this.referenceVariable(node.variable)}.value`;
+            return this.referenceScalar(node.variable);
 
         default:
             log.warn(`JS: Unknown input: ${block.opcode}`, node);
@@ -628,7 +635,7 @@ class JSGenerator {
             this.source += `var ${index} = 0; `;
             this.source += `while (${index} < ${this.descendInput(node.count)}) { `;
             this.source += `${index}++; `;
-            this.source += `${this.referenceVariable(node.variable)}.value = ${index};\n`;
+            this.source += `${this.referenceScalar(node.variable)} = ${index};\n`;
             this.descendStack(node.do, new Frame(true));
             this.yieldLoop();
             this.source += '}\n';
@@ -945,10 +952,10 @@ class JSGenerator {
             this.source += `runtime.monitorBlocks.changeBlock({ id: "${sanitize(node.variable.id)}", element: "checkbox", value: false }, runtime);\n`;
             break;
         case StackOpcode.VAR_SET: {
-            const varReference = this.referenceVariable(node.variable);
-            this.source += `${varReference}.value = ${this.descendInput(node.value)};\n`;
+            const varReference = this.referenceScalar(node.variable);
+            this.source += `${varReference} = ${this.descendInput(node.value)};\n`;
             if (node.variable.isCloud) {
-                this.source += `runtime.ioDevices.cloud.requestUpdateVariable("${sanitize(node.variable.name)}", ${varReference}.value);\n`;
+                this.source += `runtime.ioDevices.cloud.requestUpdateVariable("${sanitize(node.variable.name)}", ${varReference});\n`;
             }
             break;
         }
@@ -1019,7 +1026,11 @@ class JSGenerator {
                 this.source += `pc[0] = ${this.currentSamplerLocation};\n`;
             }
 
-            this.descendStackedBlock(block);
+            if (block.variablesToInline) {
+                this.descendStackedWithInlinedVariables(block);
+            } else {
+                this.descendStackedBlock(block);
+            }
         }
 
         // Attribute the loop condition and yield back to the loop block itself.
@@ -1031,6 +1042,29 @@ class JSGenerator {
         // Leaving a stack -- any assumptions made in the current stack do not apply outside of it
         // TODO: in if/else this might create an extra unused object
         this.popFrame();
+    }
+
+    /**
+     * Compile stacked block, reading inline variables, and writing back.
+     * @param {IntermediateStackBlock} block
+     */
+    descendStackedWithInlinedVariables (block) {
+        this.inlinedVariables = new Map();
+        for (const {variable} of block.variablesToInline) {
+            const local = this._inlinedVariablesPool.next();
+            this.source += `var ${local} = ${this.referenceVariable(variable)}.value;\n`;
+            this.inlinedVariables.set(variable.id, local);
+        }
+
+        this.descendStackedBlock(block);
+
+        for (const {variable, written} of block.variablesToInline) {
+            if (written) {
+                this.source += `${this.referenceVariable(variable)}.value = ${this.referenceScalar(variable)};\n`;
+            }
+        }
+
+        this.inlinedVariables = null;
     }
 
     /**
@@ -1053,6 +1087,17 @@ class JSGenerator {
             return this.evaluateOnce(`target.variables["${sanitize(variable.id)}"]`);
         }
         return this.evaluateOnce(`stage.variables["${sanitize(variable.id)}"]`);
+    }
+
+    /**
+     * @param {*} variable
+     * @returns {string}
+     */
+    referenceScalar (variable) {
+        if (this.inlinedVariables && this.inlinedVariables.has(variable.id)) {
+            return this.inlinedVariables.get(variable.id);
+        }
+        return `${this.referenceVariable(variable)}.value`;
     }
 
     /**

@@ -3,14 +3,15 @@
 const {StackOpcode, InputOpcode, InputType} = require('./enums.js');
 const log = require('../util/log');
 
-// These imports are used by jsdoc comments but eslint doesn't know that
+// Some of these imports are only used by jsdoc comments but eslint doesn't know that
 /* eslint-disable no-unused-vars */
 const {
     IntermediateStack,
     IntermediateInput,
     IntermediateScript,
     IntermediateRepresentation,
-    IntermediateStackBlock
+    IntermediateStackBlock,
+    VariableToInline
 } = require('./intermediate');
 /* eslint-enable no-unused-vars */
 
@@ -833,6 +834,101 @@ class IROptimizer {
     }
 
     /**
+     * Find the scalar variables used in part of a loop, if any.
+     * @param {*} node
+     * @param {Map<string, VariableToInline>} variables Maps currently-found inline variables by ID to meta.
+     * @returns {boolean} false if not eligible for inlining, otherwise true.
+     * @private
+     */
+    findVariablesToInline (node, variables) {
+        if (node instanceof IntermediateStack) {
+            for (const stackBlock of node.blocks) {
+                if (!this.findVariablesToInline(stackBlock, variables)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (!(node instanceof IntermediateStackBlock || node instanceof IntermediateInput)) {
+            return true;
+        }
+
+        if (node.yields) {
+            // We might exit - not eligible
+            return false;
+        }
+
+        const inputs = node.inputs;
+        switch (node.opcode) {
+        case InputOpcode.PROCEDURE_CALL:
+        case InputOpcode.SENSING_OF:
+        case InputOpcode.SENSING_OF_VAR:
+        case StackOpcode.CONTROL_CLONE_CREATE:
+        case StackOpcode.CONTROL_CLONE_DELETE:
+        case StackOpcode.CONTROL_STOP_ALL:
+        case StackOpcode.CONTROL_STOP_SCRIPT:
+        case StackOpcode.PROCEDURE_CALL:
+        case StackOpcode.PROCEDURE_RETURN:
+            // We might exit - not eligible
+            return false;
+        case InputOpcode.VAR_GET:
+            if (!variables.has(inputs.variable.id)) {
+                variables.set(inputs.variable.id, new VariableToInline(inputs.variable, false));
+            }
+            break;
+        case StackOpcode.CONTROL_FOR:
+        case StackOpcode.VAR_SET:
+            variables.set(inputs.variable.id, new VariableToInline(inputs.variable, true));
+            break;
+        }
+
+        for (const inputKey in inputs) {
+            if (!this.findVariablesToInline(inputs[inputKey], variables)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Search for any blocks eligible for variable inlining.
+     * @param {IntermediateStack?} stack
+     * @private
+     */
+    setVariablesToInline (stack) {
+        if (!stack) return;
+
+        for (const stackBlock of stack.blocks) {
+            const inputs = stackBlock.inputs;
+            switch (stackBlock.opcode) {
+            case StackOpcode.CONTROL_FOR:
+            case StackOpcode.CONTROL_REPEAT:
+            case StackOpcode.CONTROL_WHILE: {
+                const variables = new Map();
+                if (this.findVariablesToInline(stackBlock, variables)) {
+                    stackBlock.variablesToInline = [...variables.values()];
+                } else {
+                    this.setVariablesToInline(inputs.do);
+                }
+                break;
+            }
+
+            case StackOpcode.CONTROL_IF_ELSE:
+                this.setVariablesToInline(inputs.whenTrue);
+                this.setVariablesToInline(inputs.whenFalse);
+                break;
+
+            case StackOpcode.COMPATIBILITY_LAYER:
+                for (const substack of Object.values(inputs.substacks)) {
+                    this.setVariablesToInline(substack);
+                }
+                break;
+            }
+        }
+    }
+
+    /**
      * @param {IntermediateScript} script
      * @param {Set<string>} alreadyOptimized
      * @private
@@ -857,6 +953,10 @@ class IROptimizer {
         script.cachedAnalysisEndState = this.exitState;
 
         this.optimizeStack(script.stack, new TypeState());
+
+        if (script.isWarp && !script.warpTimer) {
+            this.setVariablesToInline(script.stack);
+        }
     }
 
     optimize () {

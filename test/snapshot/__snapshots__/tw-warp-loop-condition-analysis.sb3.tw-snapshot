@@ -26,10 +26,14 @@ var b2 = stage.variables[",23fjp~KN1aMG|;66K@Z"];
 setFunction(function funXYZ_test () {
 b0.value = "";
 b1.value = 1;
-while (!(("" + b0.value).toLowerCase() === "final".toLowerCase())) {
-b0.value = (b2.value[b1.value - 1] ?? "");
-b1.value = (b1.value + 1);
+var v0 = b0.value;
+var v1 = b1.value;
+while (!(("" + v0).toLowerCase() === "final".toLowerCase())) {
+v0 = (b2.value[v1 - 1] ?? "");
+v1 = (v1 + 1);
 }
+b0.value = v0;
+b1.value = v1;
 return "";
 });
 var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
