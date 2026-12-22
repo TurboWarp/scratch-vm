@@ -4,7 +4,7 @@
 // Sprite1 script
 (function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
 setFunction(function funXYZ () {
-b0(compareEqual((("0123")[1 - 1] || ""), 0),"letter 1 of 0123 is 0");
+b0(compareEqual(("0123").charAt(1 - 1), 0),"letter 1 of 0123 is 0");
 b1("");
 retire(); return;
 });

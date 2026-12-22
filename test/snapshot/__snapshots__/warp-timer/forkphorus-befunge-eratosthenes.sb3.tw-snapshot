@@ -80,7 +80,7 @@ var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
 (function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
 setFunction(function* genXYZ_step () {
 let t;
-b0.value = ((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "");
+b0.value = (("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1);
 if ((b0.value.toLowerCase() === ">".toLowerCase())) {
 b4.value = (b6 ? b6.value : 0);
 }
@@ -145,8 +145,8 @@ b4.value = (b8 ? b8.value : 0);
 }
 if ((("" + b0.value).toLowerCase() === "\"".toLowerCase())) {
 yield* b15();
-while (!(((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || "").toLowerCase() === "\"".toLowerCase())) {
-yield* b16(((("" + listGet(b1.value, b2.value)))[((+b3.value) | 0) - 1] || ""));
+while (!((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1).toLowerCase() === "\"".toLowerCase())) {
+yield* b16((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1));
 b13(b17.value);
 yield* b15();
 yield;
@@ -176,7 +176,7 @@ yield* b15();
 }
 if ((("" + b0.value).toLowerCase() === "g".toLowerCase())) {
 yield* b11(2);
-yield* b22(((("" + (b1.value[((((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? "")))[((((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] || ""));
+yield* b22((("" + (b1.value[((((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""))).charAt(((((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1));
 b13(b17.value);
 }
 if ((("" + b0.value).toLowerCase() === "p".toLowerCase())) {
@@ -435,14 +435,14 @@ b0.value = "";
 b1.value = 0;
 for (var a0 = Math.round((((t = +p1) === t ? t : 0) - 1)); a0 > 0; a0--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-b0.value = (("" + b0.value) + ((("" + p0))[(b1.value | 0) - 1] || ""));
+b0.value = (("" + b0.value) + (("" + p0)).charAt((b1.value | 0) - 1));
 if (isStuck()) yield;
 }
 b0.value = (("" + b0.value) + ("" + p2));
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 for (var a1 = Math.round((("" + p0).length - b1.value)); a1 > 0; a1--) {
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-b0.value = (("" + b0.value) + ((("" + p0))[(b1.value | 0) - 1] || ""));
+b0.value = (("" + b0.value) + (("" + p0)).charAt((b1.value | 0) - 1));
 if (isStuck()) yield;
 }
 return "";
