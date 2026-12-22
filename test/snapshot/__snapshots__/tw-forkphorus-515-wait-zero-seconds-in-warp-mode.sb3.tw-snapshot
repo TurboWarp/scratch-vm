@@ -2,15 +2,13 @@
 // Input SHA-256: a8576b7695ad77f7d5a7ac9fb76d31f026c0869f16f55d16fa40b85972b43e30
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = runtime.getOpcodeFunction("sound_setvolumeto");
-var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 yield* executeInCompatibilityLayer({"VOLUME":0,}, b0, false, false, "d", null);
 b1.value = 0;
 runtime.ext_scratch3_looks._say("plan 1", target);
-yield* thread.procedures["Wno refresh"]();
-yield* thread.procedures["Wruns below with no refresh"]();
+yield* b2();
+yield* b3();
 if (compareEqual(b1.value, 0)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
@@ -18,13 +16,17 @@ runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); return;
 retire(); return;
-}; })
+});
+var b0 = runtime.getOpcodeFunction("sound_setvolumeto");
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b2 = getProcedure("Wno refresh");
+var b3 = getProcedure("Wruns below with no refresh");
+})
 
 // Sprite1 Wno refresh
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = runtime.getOpcodeFunction("music_restForBeats");
-var b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
-return function* genXYZ_no_refresh () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_no_refresh () {
+const thread = globalState.thread;
 for (var a0 = 30; a0 > 0; a0--) {
 thread.timer = timer();
 var a1 = Math.max(0, 1000 * 0);
@@ -38,20 +40,24 @@ yield* executeInCompatibilityLayer({"DRUM":1,"BEATS":0,}, b1, true, false, "b", 
 runtime.ext_scratch3_motion._moveSteps(0, target);
 }
 return "";
-}; })
-
-// Sprite1 Wruns below with no refresh
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function* genXYZ_runs_below_with_no_r () {
-yield* thread.procedures["Whas refresh"]();
-return "";
-}; })
-
-// Sprite1 Whas refresh
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
+});
 var b0 = runtime.getOpcodeFunction("music_restForBeats");
 var b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
-return function* genXYZ_has_refresh () {
+})
+
+// Sprite1 Wruns below with no refresh
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_runs_below_with_no_r () {
+yield* b0();
+return "";
+});
+var b0 = getProcedure("Whas refresh");
+})
+
+// Sprite1 Whas refresh
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_has_refresh () {
+const thread = globalState.thread;
 for (var a0 = 30; a0 > 0; a0--) {
 thread.timer = timer();
 var a1 = Math.max(0, 1000 * 0);
@@ -65,16 +71,20 @@ yield* executeInCompatibilityLayer({"DRUM":1,"BEATS":0,}, b1, true, false, "c", 
 runtime.ext_scratch3_motion._moveSteps(0, target);
 }
 return "";
-}; })
+});
+var b0 = runtime.getOpcodeFunction("music_restForBeats");
+var b1 = runtime.getOpcodeFunction("music_playDrumForBeats");
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
 while (true) {
 b0.value = (((t = +b0.value) === t ? t : 0) + 1);
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})

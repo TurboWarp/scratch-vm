@@ -83,16 +83,22 @@ class Blocks {
             scripts: {},
 
             /**
-             * tw: A cache of top block (usually hat, but not always) opcodes to compiled scripts.
-             * @type {object.<string, object>}
+             * Maps top block to compiled script, or null if the script is not compilable.
+             * @type {Map<string, import('../compiler/compile').CompiledScript|null>}
              */
-            compiledScripts: {},
-            
+            compiledScripts: new Map(),
+
             /**
-             * tw: A cache of procedure code opcodes to a parsed intermediate representation
-             * @type {object.<string, object>}
+             * Maps procedure variants to compiled script.
+             * @type {Map<string, import('../compiler/compile').CompiledScript>}
              */
-            compiledProcedures: {},
+            compiledProcedures: new Map(),
+
+            /**
+             * Maps procedure variants to intermediate representation.
+             * @type {Map<string, import('../compiler/intermediate').IntermediateScript>}
+             */
+            intermediateProcedures: new Map(),
 
             /**
              * tw: Whether populateProcedureCache has been run
@@ -110,42 +116,6 @@ class Blocks {
          * @type {boolean}
          */
         this.forceNoGlow = optNoGlow || false;
-    }
-
-    /**
-     * Get the cached compilation result of a block.
-     * @param {string} blockId ID of the top block.
-     * @returns {{success: boolean; value: any}|null} Cached success or error, or null if there is no cached value.
-     */
-    getCachedCompileResult (blockId) {
-        if (Object.prototype.hasOwnProperty.call(this._cache.compiledScripts, blockId)) {
-            return this._cache.compiledScripts[blockId];
-        }
-        return null;
-    }
-
-    /**
-     * Set the cached compilation result of a script.
-     * @param {string} blockId ID of the top block.
-     * @param {*} value The compilation result to store.
-     */
-    cacheCompileResult (blockId, value) {
-        this._cache.compiledScripts[blockId] = {
-            success: true,
-            value: value
-        };
-    }
-
-    /**
-     * Set the cached error of a script.
-     * @param {string} blockId ID of the top block.
-     * @param {*} error The error to store.
-     */
-    cacheCompileError (blockId, error) {
-        this._cache.compiledScripts[blockId] = {
-            success: false,
-            value: error
-        };
     }
 
     /**
@@ -620,8 +590,9 @@ class Blocks {
         this._cache._executeCached = {};
         this._cache._monitored = null;
         this._cache.scripts = {};
-        this._cache.compiledScripts = {};
-        this._cache.compiledProcedures = {};
+        this._cache.compiledScripts = new Map();
+        this._cache.compiledProcedures = new Map();
+        this._cache.intermediateProcedures = new Map();
         this._cache.proceduresPopulated = false;
     }
 

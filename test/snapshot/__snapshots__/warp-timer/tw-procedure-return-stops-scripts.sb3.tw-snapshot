@@ -2,27 +2,28 @@
 // Input SHA-256: 27368530b97e0ab5053bf4faf8fd116aa30cea34adcbd95fc6ddcf0a9d6d4976
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 2", target);
-yield* thread.procedures["Wreturn stops the script immediately"]();
-if ((((t = +b0.value) === t ? t : 0) === 25)) {
+yield* b0();
+if ((((t = +b1.value) === t ? t : 0) === 25)) {
 runtime.ext_scratch3_looks._say("pass return stopped the script immediately", target);
 }
 yield* waitThreads(startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "Test return outside of custom block" }));
-if ((((t = +b0.value) === t ? t : 0) === 18)) {
+if ((((t = +b1.value) === t ? t : 0) === 18)) {
 runtime.ext_scratch3_looks._say("pass return worked to stop outside of custom block", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Wreturn stops the script immediately");
+var b1 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
+})
 
 // Sprite1 Wreturn stops the script immediately
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
-return function* genXYZ_return_stops_the_scr () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_return_stops_the_scr () {
 let t;
 b0.value = 0;
 for (var a0 = 100; a0 > 0; a0--) {
@@ -34,12 +35,13 @@ if (isStuck()) yield;
 }
 runtime.ext_scratch3_looks._say("fail return did not stop the script immediately", target);
 return "";
-}; })
+});
+var b0 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
 b0.value = 0;
 while (true) {
@@ -50,4 +52,6 @@ retire(); return;
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["PsAI*C{QHI3*4?O8p#TM"];
+})

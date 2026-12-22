@@ -2,19 +2,19 @@
 // Input SHA-256: 86c1734c101ee85e6f737f891d6ca338d72b17026ab60d289ea7861351c65124
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Kl,Own0m6{^v3$E{Wsc="];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 6", target);
 b0.value = "\t";
 startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "message1" });
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Kl,Own0m6{^v3$E{Wsc="];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["Kl,Own0m6{^v3$E{Wsc="];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 if (compareEqual(b0.value, ("0" + ""))) {
 runtime.ext_scratch3_looks._say("pass \\t in a variable = string 0", target);
 }
@@ -35,4 +35,6 @@ runtime.ext_scratch3_looks._say("pass \\t and other spaces = number 0", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Kl,Own0m6{^v3$E{Wsc="];
+})

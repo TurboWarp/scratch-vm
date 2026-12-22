@@ -370,7 +370,6 @@ class Sequencer {
         thread.requestScriptGlowInFrame = false;
         thread.status = Thread.STATUS_DONE;
         if (thread.isCompiled) {
-            thread.procedures = null;
             thread.generator = null;
             thread.compiledFunction = null;
         }

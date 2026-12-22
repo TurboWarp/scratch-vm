@@ -2,9 +2,8 @@
 // Input SHA-256: 499d026591ff2f2c12524a4e9746ab5a4a1ba7215d24e6eb4b6c34cdb57ea88d
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = target.variables["f*7G)YNI6PKheE,Fh09o"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 84", target);
 b0.value = 5;
@@ -487,4 +486,6 @@ runtime.ext_scratch3_looks._say("fail -512 mod -256 is -0", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = target.variables["f*7G)YNI6PKheE,Fh09o"];
+})

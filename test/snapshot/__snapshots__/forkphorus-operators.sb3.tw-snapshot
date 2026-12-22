@@ -2,163 +2,170 @@
 // Input SHA-256: 1142c0dcd16b015bae6b8df3e70e1e4572decc653e0c5f4af57a9a7313e8d458
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 let t;
-thread.procedures["Zassert %b %s"](((0.1 + 0.2) === 0.30000000000000004),"adding must work w/ floating point errors");
-thread.procedures["Zassert %b %s"](((0.2 - -0.1) === 0.30000000000000004),"subtraction must work w/ floating point errors");
-thread.procedures["Zassert %b %s"](((0 - 5) === -5),"substraction should invert with empty right side");
-thread.procedures["Zassert %b %s"](((222 * 2) === 444),"multiplication must work");
-thread.procedures["Zassert %b %s"](((222 / 2) === 111),"division must work");
-thread.procedures["Zassert %b %s"](((100 / 0) === Infinity),"100/0 must equal Infinity");
+b0(((0.1 + 0.2) === 0.30000000000000004),"adding must work w/ floating point errors");
+b0(((0.2 - -0.1) === 0.30000000000000004),"subtraction must work w/ floating point errors");
+b0(((0 - 5) === -5),"substraction should invert with empty right side");
+b0(((222 * 2) === 444),"multiplication must work");
+b0(((222 / 2) === 111),"division must work");
+b0(((100 / 0) === Infinity),"100/0 must equal Infinity");
 for (var a0 = 5; a0 > 0; a0--) {
-thread.procedures["Zassert %b %s"](!(randomInt(1, 10) < 1),"pick random should have a lower bound (inclusive)");
-thread.procedures["Zassert %b %s"](!(randomInt(1, 10) > 10),"pick random should have an upper bound (inclusive)");
-thread.procedures["Zassert %b %s"]((1 === 1),"pick random of range 0 should return either bound");
-thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1.1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
-thread.procedures["Zassert %b %s"](!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2.1)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+b0(!(randomInt(1, 10) < 1),"pick random should have a lower bound (inclusive)");
+b0(!(randomInt(1, 10) > 10),"pick random should have an upper bound (inclusive)");
+b0((1 === 1),"pick random of range 0 should return either bound");
+b0(!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+b0(!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
+b0(!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal (.0) bounds should return decimals");
+b0(!compareEqual(modPowerOfTwo(((t = randomFloat(1.1, 2)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
+b0(!compareEqual(modPowerOfTwo(((t = randomFloat(1, 2.1)) === t ? t : 0), 1), 0),"pick random w/ decimal bounds should return decimals");
 yield;
 }
-thread.procedures["Zassert %b %s"]((1 > 0),"1 must be greater than 0");
-thread.procedures["Zassert %b %s"](!(0 > 1),"0 must not be greater than 1");
-thread.procedures["Zassert %b %s"]((0 < 1),"0 must  be less than 1");
-thread.procedures["Zassert %b %s"](!(1 < 0),"1 must not be greater than 1");
-thread.procedures["Zassert %b %s"]((1 === 1),"1 must equal 1");
-thread.procedures["Zassert %b %s"](!("hello".toLowerCase() === "world".toLowerCase()),"hello must not equal world");
-thread.procedures["Zassert %b %s"](("hello".toLowerCase() === "hello".toLowerCase()),"hello must equal hello");
-thread.procedures["Zassert %b %s"](("".toLowerCase() === "".toLowerCase()),"empty must equal empty");
-thread.procedures["Zassert %b %s"](!(" ".toLowerCase() === "".toLowerCase()),"spaces must not be ignored in equal");
-thread.procedures["Zassert %b %s"](("👌".toLowerCase() === "👌".toLowerCase()),"equal should support emoji");
-thread.procedures["Zassert %b %s"](!(0.30000000000000004 === 0.3),"number comparison must be precise");
-thread.procedures["Zassert %b %s"]((0.1 === 0.1),"number comparison should disregard following zeros");
-thread.procedures["Zassert %b %s"]((0.1 === 0.1),"number comparison should disregard leading zeros");
-thread.procedures["Zassert %b %s"]((("" + (0 / 0)).toLowerCase() === ("" + (0 / 0)).toLowerCase()),"number NaN must equal number NaN");
-thread.procedures["Zassert %b %s"](!false,"empty negate must be true");
-thread.procedures["Zassert %b %s"](!!!false,"negate true must be false");
-thread.procedures["Zassert %b %s"](!!!!!!!false,"negates must be stackable to the moon");
-thread.procedures["Zassert %b %s"]((("apple " + "banana").toLowerCase() === "apple banana".toLowerCase()),"join must join strings");
-thread.procedures["Zassert %b %s"](((("apple")[1 - 1] || "").toLowerCase() === "a".toLowerCase()),"letter 1 of apple must be apple");
-thread.procedures["Zassert %b %s"](((("apple")[0 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 0 of apple must be empty");
-thread.procedures["Zassert %b %s"](((("apple")[(0 - 1) - 1] || "").toLowerCase() === "".toLowerCase()),"letter -1 of apple must be empty");
-thread.procedures["Zassert %b %s"](((("apple")[9999 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 9999 of apple must be empty");
-thread.procedures["Zassert %b %s"](("apple".length === 5),"length of apple must be 5");
-thread.procedures["Zassert %b %s"](("".length === 0),"length of empty string must be 0");
-thread.procedures["Zassert %b %s"](("apple".toLowerCase().indexOf("a".toLowerCase()) !== -1),"apple must contain a");
-thread.procedures["Zassert %b %s"](!("apple".toLowerCase().indexOf("b".toLowerCase()) !== -1),"apple must not contain b");
-thread.procedures["Zassert %b %s"](!("👌".toLowerCase().indexOf("👏".toLowerCase()) !== -1),"👌 must not contain 👏");
-thread.procedures["Zassert %b %s"](("👌👌".toLowerCase().indexOf("👌".toLowerCase()) !== -1),"👌👌 must contain 👌");
-thread.procedures["Zassert %b %s"]((((t = ((t = 3) & 3 || t * 0)) === t ? t : 0) === 3),"3 mod 4 must be 3");
-thread.procedures["Zassert %b %s"]((((t = mod(3, -4)) === t ? t : 0) === -1),"3 mod -4 must be -1");
-thread.procedures["Zassert %b %s"]((((t = ((t = -3) & 3 || t * 0)) === t ? t : 0) === 1),"-3 mod 4 must be 1");
-thread.procedures["Zassert %b %s"](compareEqual(mod(3, 3), 0),"a number mod itself must be 0");
-thread.procedures["Zassert %b %s"](compareEqual(mod(-3, 3), 0),"a number mod it's positive inverse must be 0");
-thread.procedures["Zassert %b %s"](compareEqual(mod(3, -3), 0),"a number mod it's negative inverse must be 0");
-thread.procedures["Zassert %b %s"]((("" + mod(3, 0)).toLowerCase() === "NaN".toLowerCase()),"any number mod 0 must be NaN");
-thread.procedures["Zassert %b %s"]((((t = modPowerOfTwo(1.5, 1)) === t ? t : 0) === 0.5),"mod 1 must result in only decimal part");
-thread.procedures["Zassert %b %s"]((((t = modPowerOfTwo(3.3, 1)) === t ? t : 0) === 0.2999999999999998),"3.3 mod 1 must have floating point errors");
-thread.procedures["Zassert %b %s"]((Math.round(0) === 0),"rounding 0 must be 0");
-thread.procedures["Zassert %b %s"]((Math.round(0.1) === 0),"rounding .1 must be 0");
-thread.procedures["Zassert %b %s"]((Math.round(0.9) === 1),"rounding .9 must be 1");
-thread.procedures["Zassert %b %s"]((Math.round(-0.5) === 0),"rounding -.5 must be 0");
-thread.procedures["Zassert %b %s"]((Math.round(-0.1) === 0),"roudning -.1 must be 0");
-thread.procedures["Zassert %b %s"]((Math.round(-0.51) === -1),"roudning -.51 must be -1");
-thread.procedures["Zassert %b %s"](((+!false) === 1),"true must equal 1");
-thread.procedures["Zassert %b %s"](((+!!false) === 0),"false must equal 0");
-thread.procedures["Zassert %b %s"](((9007199254740992 + 1) === 9007199254740992),"math should start breaking after 9007199254740991");
-thread.procedures["Zassert %b %s"]((Math.abs(5) === 5),"absolute value of a position number should be itself");
-thread.procedures["Zassert %b %s"]((Math.abs(-5) === 5),"absolute value of a negative number should be its inverse");
-thread.procedures["Zassert %b %s"]((Math.floor(5.9) === 5),"floor of a number should round it down");
-thread.procedures["Zassert %b %s"]((Math.ceil(5.9) === 6),"ceiling of a number should round it up");
-thread.procedures["Zassert %b %s"]((((t = Math.sqrt(4)) === t ? t : 0) === 2),"sqrt of 4 must be 2");
-thread.procedures["Zassert %b %s"]((((t = Math.sqrt(2)) === t ? t : 0) === 1.4142135623730951),"sqrt of 2 must be 1.4142135623730951");
-thread.procedures["Zassert %b %s"]((Math.round(((t = ((Math.asin(0.5) * 180) / Math.PI)) === t ? t : 0)) === 30),"asin of .5 must be roughly 30");
-thread.procedures["Zassert %b %s"](compareEqual(Math.log(1), 0),"ln 1 must be 0");
-thread.procedures["Zassert %b %s"]((((t = Math.log(2)) === t ? t : 0) === 0.6931471805599453),"ln 2 must be 0.69314...");
-thread.procedures["Zassert %b %s"]((((t = Math.log(2.718281828459045)) === t ? t : 0) === 1),"ln e must be 1");
-thread.procedures["Zassert %b %s"]((((t = Math.log(Math.exp(2))) === t ? t : 0) === 2),"ln e^2 must be 2");
-thread.procedures["Zassert %b %s"](compareEqual((Math.log(1) / Math.LN10), 0),"log 1 must be 0");
-thread.procedures["Zassert %b %s"]((((t = (Math.log(2) / Math.LN10)) === t ? t : 0) === 0.30102999566398114),"log 2 must be 0.3010...");
-thread.procedures["Zassert %b %s"]((((t = (Math.log(10) / Math.LN10)) === t ? t : 0) === 1),"log 10 must be 1");
-thread.procedures["Zassert %b %s"]((((t = (Math.log(100) / Math.LN10)) === t ? t : 0) === 2),"log 100 must be 2");
-thread.procedures["Zassert %b %s"]((Math.exp(1) === 2.718281828459045),"e ^ 1 must be 2.718281828459045");
-thread.procedures["Zassert %b %s"]((Math.exp(0) === 1),"e ^ 0 must be 1");
-thread.procedures["Zassert %b %s"](((10 ** 1) === 10),"10 ^ 1 must be 10");
-thread.procedures["Zassert %b %s"](((10 ** 0) === 1),"10 ^ 0 must be 1");
-thread.procedures["Zassert %b %s"](((10 ** 2) === 100),"10 ^ 2 must be 100");
-thread.procedures["Zassert %b %s"](((+("".toLowerCase() === "50".toLowerCase())) === (+("".toLowerCase() === "50".toLowerCase()))),"real false = real false");
-thread.procedures["Zassert %b %s"](((+("".toLowerCase() === "".toLowerCase())) === (+("".toLowerCase() === "".toLowerCase()))),"real true = real true");
-thread.procedures["Zassert %b %s"](("true".toLowerCase() === ("" + ("".toLowerCase() === "".toLowerCase())).toLowerCase()),"string true = real true");
-thread.procedures["Zassert %b %s"](("false".toLowerCase() === ("" + ("".toLowerCase() === "50".toLowerCase())).toLowerCase()),"string false = real false");
-thread.procedures["Zassert %b %s"]((("" + ("".toLowerCase() === "".toLowerCase())).toLowerCase() === "true".toLowerCase()),"real true = string true");
-thread.procedures["Zassert %b %s"]((("" + ("".toLowerCase() === "50".toLowerCase())).toLowerCase() === "false".toLowerCase()),"real false = string false");
-thread.procedures["Zassert %b %s"](((+(0 === 1)) === 0),"real false = string 0");
-thread.procedures["Zassert %b %s"](((+(0 === 0)) === 1),"real true = string 1");
-thread.procedures["Zassert %b %s"](((+(0 === 1)) === (0 + 0)),"real false = number 0");
-thread.procedures["Zassert %b %s"](((+(0 === 0)) === (1 + 0)),"real true = number 1");
-thread.procedures["Zassert %b %s"](((((t = +("0x" + "12f3")) === t ? t : 0) + 0) === 4851),"positive hex");
-thread.procedures["Zassert %b %s"](((((t = +("0o" + "127")) === t ? t : 0) + 0) === 87),"positive octal");
-thread.procedures["Zassert %b %s"](((((t = +("0b" + "1010101")) === t ? t : 0) + 0) === 85),"positive binary");
-thread.procedures["Zassert %b %s"](((((t = +("-0x" + "123")) === t ? t : 0) + 0) === 0),"negative hex is 0");
-thread.procedures["Zassert %b %s"](((((t = +("-0o" + "123")) === t ? t : 0) + 0) === 0),"negative octal is 0");
-thread.procedures["Zassert %b %s"](((((t = +("-0b" + "10101")) === t ? t : 0) + 0) === 0),"negative binary is 0");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 57.7) / 180) * 1e10) / 1e10)) === t ? t : 0) === 0.8452618332),"sin 57.7");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * 0) / 180) * 1e10) / 1e10), 0),"sin 0");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 90) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin 90");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * 180) / 180) * 1e10) / 1e10), 0),"sin 180");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 270) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin 270");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * 360) / 180) * 1e10) / 1e10), 0),"sin 360");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * 450) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin 450");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * -90) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin -90");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * -180) / 180) * 1e10) / 1e10), 0),"sin -180");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * -270) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin -270");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.sin((Math.PI * -360) / 180) * 1e10) / 1e10), 0),"sin -360");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.sin((Math.PI * -450) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin -450");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * 57.7) / 180) * 1e10) / 1e10)) === t ? t : 0) === 0.5343523494),"cos 57.7");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * 0) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos 0");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * 90) / 180) * 1e10) / 1e10), 0),"cos 90");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * 180) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"cos 180");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * 270) / 180) * 1e10) / 1e10), 0),"cos 270");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * 360) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos 360");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * 450) / 180) * 1e10) / 1e10), 0),"cos 450");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * -90) / 180) * 1e10) / 1e10), 0),"cos -90");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * -180) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"cos -180");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * -270) / 180) * 1e10) / 1e10), 0),"cos -270");
-thread.procedures["Zassert %b %s"]((((t = (Math.round(Math.cos((Math.PI * -360) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos -360");
-thread.procedures["Zassert %b %s"](compareEqual((Math.round(Math.cos((Math.PI * -450) / 180) * 1e10) / 1e10), 0),"cos -450");
-thread.procedures["ZOKAY"]();
+b0((1 > 0),"1 must be greater than 0");
+b0(!(0 > 1),"0 must not be greater than 1");
+b0((0 < 1),"0 must  be less than 1");
+b0(!(1 < 0),"1 must not be greater than 1");
+b0((1 === 1),"1 must equal 1");
+b0(!("hello".toLowerCase() === "world".toLowerCase()),"hello must not equal world");
+b0(("hello".toLowerCase() === "hello".toLowerCase()),"hello must equal hello");
+b0(("".toLowerCase() === "".toLowerCase()),"empty must equal empty");
+b0(!(" ".toLowerCase() === "".toLowerCase()),"spaces must not be ignored in equal");
+b0(("👌".toLowerCase() === "👌".toLowerCase()),"equal should support emoji");
+b0(!(0.30000000000000004 === 0.3),"number comparison must be precise");
+b0((0.1 === 0.1),"number comparison should disregard following zeros");
+b0((0.1 === 0.1),"number comparison should disregard leading zeros");
+b0((("" + (0 / 0)).toLowerCase() === ("" + (0 / 0)).toLowerCase()),"number NaN must equal number NaN");
+b0(!false,"empty negate must be true");
+b0(!!!false,"negate true must be false");
+b0(!!!!!!!false,"negates must be stackable to the moon");
+b0((("apple " + "banana").toLowerCase() === "apple banana".toLowerCase()),"join must join strings");
+b0(((("apple")[1 - 1] || "").toLowerCase() === "a".toLowerCase()),"letter 1 of apple must be apple");
+b0(((("apple")[0 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 0 of apple must be empty");
+b0(((("apple")[(0 - 1) - 1] || "").toLowerCase() === "".toLowerCase()),"letter -1 of apple must be empty");
+b0(((("apple")[9999 - 1] || "").toLowerCase() === "".toLowerCase()),"letter 9999 of apple must be empty");
+b0(("apple".length === 5),"length of apple must be 5");
+b0(("".length === 0),"length of empty string must be 0");
+b0(("apple".toLowerCase().indexOf("a".toLowerCase()) !== -1),"apple must contain a");
+b0(!("apple".toLowerCase().indexOf("b".toLowerCase()) !== -1),"apple must not contain b");
+b0(!("👌".toLowerCase().indexOf("👏".toLowerCase()) !== -1),"👌 must not contain 👏");
+b0(("👌👌".toLowerCase().indexOf("👌".toLowerCase()) !== -1),"👌👌 must contain 👌");
+b0((((t = ((t = 3) & 3 || t * 0)) === t ? t : 0) === 3),"3 mod 4 must be 3");
+b0((((t = mod(3, -4)) === t ? t : 0) === -1),"3 mod -4 must be -1");
+b0((((t = ((t = -3) & 3 || t * 0)) === t ? t : 0) === 1),"-3 mod 4 must be 1");
+b0(compareEqual(mod(3, 3), 0),"a number mod itself must be 0");
+b0(compareEqual(mod(-3, 3), 0),"a number mod it's positive inverse must be 0");
+b0(compareEqual(mod(3, -3), 0),"a number mod it's negative inverse must be 0");
+b0((("" + mod(3, 0)).toLowerCase() === "NaN".toLowerCase()),"any number mod 0 must be NaN");
+b0((((t = modPowerOfTwo(1.5, 1)) === t ? t : 0) === 0.5),"mod 1 must result in only decimal part");
+b0((((t = modPowerOfTwo(3.3, 1)) === t ? t : 0) === 0.2999999999999998),"3.3 mod 1 must have floating point errors");
+b0((Math.round(0) === 0),"rounding 0 must be 0");
+b0((Math.round(0.1) === 0),"rounding .1 must be 0");
+b0((Math.round(0.9) === 1),"rounding .9 must be 1");
+b0((Math.round(-0.5) === 0),"rounding -.5 must be 0");
+b0((Math.round(-0.1) === 0),"roudning -.1 must be 0");
+b0((Math.round(-0.51) === -1),"roudning -.51 must be -1");
+b0(((+!false) === 1),"true must equal 1");
+b0(((+!!false) === 0),"false must equal 0");
+b0(((9007199254740992 + 1) === 9007199254740992),"math should start breaking after 9007199254740991");
+b0((Math.abs(5) === 5),"absolute value of a position number should be itself");
+b0((Math.abs(-5) === 5),"absolute value of a negative number should be its inverse");
+b0((Math.floor(5.9) === 5),"floor of a number should round it down");
+b0((Math.ceil(5.9) === 6),"ceiling of a number should round it up");
+b0((((t = Math.sqrt(4)) === t ? t : 0) === 2),"sqrt of 4 must be 2");
+b0((((t = Math.sqrt(2)) === t ? t : 0) === 1.4142135623730951),"sqrt of 2 must be 1.4142135623730951");
+b0((Math.round(((t = ((Math.asin(0.5) * 180) / Math.PI)) === t ? t : 0)) === 30),"asin of .5 must be roughly 30");
+b0(compareEqual(Math.log(1), 0),"ln 1 must be 0");
+b0((((t = Math.log(2)) === t ? t : 0) === 0.6931471805599453),"ln 2 must be 0.69314...");
+b0((((t = Math.log(2.718281828459045)) === t ? t : 0) === 1),"ln e must be 1");
+b0((((t = Math.log(Math.exp(2))) === t ? t : 0) === 2),"ln e^2 must be 2");
+b0(compareEqual((Math.log(1) / Math.LN10), 0),"log 1 must be 0");
+b0((((t = (Math.log(2) / Math.LN10)) === t ? t : 0) === 0.30102999566398114),"log 2 must be 0.3010...");
+b0((((t = (Math.log(10) / Math.LN10)) === t ? t : 0) === 1),"log 10 must be 1");
+b0((((t = (Math.log(100) / Math.LN10)) === t ? t : 0) === 2),"log 100 must be 2");
+b0((Math.exp(1) === 2.718281828459045),"e ^ 1 must be 2.718281828459045");
+b0((Math.exp(0) === 1),"e ^ 0 must be 1");
+b0(((10 ** 1) === 10),"10 ^ 1 must be 10");
+b0(((10 ** 0) === 1),"10 ^ 0 must be 1");
+b0(((10 ** 2) === 100),"10 ^ 2 must be 100");
+b0(((+("".toLowerCase() === "50".toLowerCase())) === (+("".toLowerCase() === "50".toLowerCase()))),"real false = real false");
+b0(((+("".toLowerCase() === "".toLowerCase())) === (+("".toLowerCase() === "".toLowerCase()))),"real true = real true");
+b0(("true".toLowerCase() === ("" + ("".toLowerCase() === "".toLowerCase())).toLowerCase()),"string true = real true");
+b0(("false".toLowerCase() === ("" + ("".toLowerCase() === "50".toLowerCase())).toLowerCase()),"string false = real false");
+b0((("" + ("".toLowerCase() === "".toLowerCase())).toLowerCase() === "true".toLowerCase()),"real true = string true");
+b0((("" + ("".toLowerCase() === "50".toLowerCase())).toLowerCase() === "false".toLowerCase()),"real false = string false");
+b0(((+(0 === 1)) === 0),"real false = string 0");
+b0(((+(0 === 0)) === 1),"real true = string 1");
+b0(((+(0 === 1)) === (0 + 0)),"real false = number 0");
+b0(((+(0 === 0)) === (1 + 0)),"real true = number 1");
+b0(((((t = +("0x" + "12f3")) === t ? t : 0) + 0) === 4851),"positive hex");
+b0(((((t = +("0o" + "127")) === t ? t : 0) + 0) === 87),"positive octal");
+b0(((((t = +("0b" + "1010101")) === t ? t : 0) + 0) === 85),"positive binary");
+b0(((((t = +("-0x" + "123")) === t ? t : 0) + 0) === 0),"negative hex is 0");
+b0(((((t = +("-0o" + "123")) === t ? t : 0) + 0) === 0),"negative octal is 0");
+b0(((((t = +("-0b" + "10101")) === t ? t : 0) + 0) === 0),"negative binary is 0");
+b0((((t = (Math.round(Math.sin((Math.PI * 57.7) / 180) * 1e10) / 1e10)) === t ? t : 0) === 0.8452618332),"sin 57.7");
+b0(compareEqual((Math.round(Math.sin((Math.PI * 0) / 180) * 1e10) / 1e10), 0),"sin 0");
+b0((((t = (Math.round(Math.sin((Math.PI * 90) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin 90");
+b0(compareEqual((Math.round(Math.sin((Math.PI * 180) / 180) * 1e10) / 1e10), 0),"sin 180");
+b0((((t = (Math.round(Math.sin((Math.PI * 270) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin 270");
+b0(compareEqual((Math.round(Math.sin((Math.PI * 360) / 180) * 1e10) / 1e10), 0),"sin 360");
+b0((((t = (Math.round(Math.sin((Math.PI * 450) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin 450");
+b0((((t = (Math.round(Math.sin((Math.PI * -90) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin -90");
+b0(compareEqual((Math.round(Math.sin((Math.PI * -180) / 180) * 1e10) / 1e10), 0),"sin -180");
+b0((((t = (Math.round(Math.sin((Math.PI * -270) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"sin -270");
+b0(compareEqual((Math.round(Math.sin((Math.PI * -360) / 180) * 1e10) / 1e10), 0),"sin -360");
+b0((((t = (Math.round(Math.sin((Math.PI * -450) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"sin -450");
+b0((((t = (Math.round(Math.cos((Math.PI * 57.7) / 180) * 1e10) / 1e10)) === t ? t : 0) === 0.5343523494),"cos 57.7");
+b0((((t = (Math.round(Math.cos((Math.PI * 0) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos 0");
+b0(compareEqual((Math.round(Math.cos((Math.PI * 90) / 180) * 1e10) / 1e10), 0),"cos 90");
+b0((((t = (Math.round(Math.cos((Math.PI * 180) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"cos 180");
+b0(compareEqual((Math.round(Math.cos((Math.PI * 270) / 180) * 1e10) / 1e10), 0),"cos 270");
+b0((((t = (Math.round(Math.cos((Math.PI * 360) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos 360");
+b0(compareEqual((Math.round(Math.cos((Math.PI * 450) / 180) * 1e10) / 1e10), 0),"cos 450");
+b0(compareEqual((Math.round(Math.cos((Math.PI * -90) / 180) * 1e10) / 1e10), 0),"cos -90");
+b0((((t = (Math.round(Math.cos((Math.PI * -180) / 180) * 1e10) / 1e10)) === t ? t : 0) === -1),"cos -180");
+b0(compareEqual((Math.round(Math.cos((Math.PI * -270) / 180) * 1e10) / 1e10), 0),"cos -270");
+b0((((t = (Math.round(Math.cos((Math.PI * -360) / 180) * 1e10) / 1e10)) === t ? t : 0) === 1),"cos -360");
+b0(compareEqual((Math.round(Math.cos((Math.PI * -450) / 180) * 1e10) / 1e10), 0),"cos -450");
+b1();
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Zassert %b %s");
+var b1 = getProcedure("ZOKAY");
+})
 
 // Sprite1 Zassert %b %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_assert__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_assert__ (p0,p1) {
 if (!toBoolean(p0)) {
-thread.procedures["ZFAIL %s"](p1);
+b0(p1);
 }
 return "";
-}; })
+});
+var b0 = getProcedure("ZFAIL %s");
+})
 
 // Sprite1 ZOKAY
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_OKAY () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OKAY () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("pass " + "0"), target);
 runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); throw 1;
 return "";
-}; })
+});
+})
 
 // Sprite1 ZFAIL %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_FAIL_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
 runtime.ext_scratch3_looks._say("plan 1", target);
 runtime.ext_scratch3_looks._say(("fail " + "0"), target);
 runtime.ext_scratch3_looks._say("end", target);
 runtime.stopAll();
 retire(); throw 1;
 return "";
-}; })
+});
+})

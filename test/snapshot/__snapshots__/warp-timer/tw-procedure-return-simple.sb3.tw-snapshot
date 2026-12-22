@@ -2,112 +2,133 @@
 // Input SHA-256: cd516553f3cbf4a41ae9a8bc1f5d06a3392d365226bccdfa294578314f18facb
 
 // Sprite1 script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 let t;
 runtime.ext_scratch3_looks._say("plan 8", target);
-if ((("" + thread.procedures["Zsimplest"]()).toLowerCase() === "It works!".toLowerCase())) {
+if ((("" + b0()).toLowerCase() === "It works!".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass simplest", target);
 }
-if ((("" + thread.procedures["Znesting 1"]()).toLowerCase() === "42-54".toLowerCase())) {
+if ((("" + b1()).toLowerCase() === "42-54".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass nesting1", target);
 }
-if ((((t = +thread.procedures["Wwarp fib %s"](12)) === t ? t : 0) === 144)) {
+if ((((t = +b2(12)) === t ? t : 0) === 144)) {
 runtime.ext_scratch3_looks._say("pass fib 12", target);
 }
-if ((((t = +thread.procedures["Wfactorial %s"](12)) === t ? t : 0) === 479001600)) {
+if ((((t = +b3(12)) === t ? t : 0) === 479001600)) {
 runtime.ext_scratch3_looks._say("pass factorial 12", target);
 }
-b0.value = thread.procedures["Zno shadowing 1 %s %s"]("f","g");
-if ((("" + b0.value).toLowerCase() === "".toLowerCase())) {
+b4.value = b5("f","g");
+if ((("" + b4.value).toLowerCase() === "".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass default return value", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Zsimplest");
+var b1 = getProcedure("Znesting 1");
+var b2 = getProcedure("Wwarp fib %s");
+var b3 = getProcedure("Wfactorial %s");
+var b4 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b5 = getProcedure("Zno shadowing 1 %s %s");
+})
 
 // Sprite1 Zsimplest
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_simplest () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_simplest () {
 return "It works!";
 return "";
-}; })
+});
+})
 
 // Sprite1 Znesting 1
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_nesting_1 () {
-thread.procedures["Znesting 2"]();
-return (("" + thread.procedures["Znesting 3 %s %s"](6,7)) + ("" + thread.procedures["Znesting 3 %s %s"](-1,54)));
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_nesting_1 () {
+b0();
+return (("" + b1(6,7)) + ("" + b1(-1,54)));
 return "";
-}; })
+});
+var b0 = getProcedure("Znesting 2");
+var b1 = getProcedure("Znesting 3 %s %s");
+})
 
 // Sprite1 Wwarp fib %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_warp_fib_ (p0) {
-return thread.procedures["Wfib %s"](p0);
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_warp_fib_ (p0) {
+return b0(p0);
 return "";
-}; })
+});
+var b0 = getProcedure("Wfib %s");
+})
 
 // Sprite1 Wfactorial %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_factorial_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_factorial_ (p0) {
 let t;
 if (compareGreaterThan(p0, 1)) {
-return (((t = +p0) === t ? t : 0) * ((t = +thread.procedures["Wfactorial %s"]((((t = +p0) === t ? t : 0) - 1))) === t ? t : 0));
+return (((t = +p0) === t ? t : 0) * ((t = +b0((((t = +p0) === t ? t : 0) - 1))) === t ? t : 0));
 }
 return 1;
 return "";
-}; })
+});
+var b0 = getProcedure("Wfactorial %s");
+})
 
 // Sprite1 Zno shadowing 1 %s %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function funXYZ_no_shadowing_1__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_no_shadowing_1__ (p0,p1) {
 if (((("" + p0).toLowerCase() === "f".toLowerCase()) && (("" + p1).toLowerCase() === "g".toLowerCase()))) {
 runtime.ext_scratch3_looks._say("pass shadow check 1", target);
 }
-b0.value = thread.procedures["Zno shadowing 2 %s %s"](1,2);
+b0.value = b1(1,2);
 if (((("" + p0).toLowerCase() === "f".toLowerCase()) && (("" + p1).toLowerCase() === "g".toLowerCase()))) {
 runtime.ext_scratch3_looks._say("pass shadow check 2", target);
 }
-b0.value = thread.procedures["Zno shadowing 2 %s %s"](3,4);
+b0.value = b1(3,4);
 if (((("" + p0).toLowerCase() === "f".toLowerCase()) && (("" + p1).toLowerCase() === "g".toLowerCase()))) {
 runtime.ext_scratch3_looks._say("pass shadow check 3", target);
 }
 return "";
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = getProcedure("Zno shadowing 2 %s %s");
+})
 
 // Sprite1 Znesting 2
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_nesting_2 () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_nesting_2 () {
 return "discard nesting 2";
 return "";
-}; })
+});
+})
 
 // Sprite1 Znesting 3 %s %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_nesting_3__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_nesting_3__ (p0,p1) {
 let t;
 return (((t = +p0) === t ? t : 0) * ((t = +p1) === t ? t : 0));
 return "";
-}; })
+});
+})
 
 // Sprite1 Wfib %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_fib_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_fib_ (p0) {
 let t;
 if (compareLessThan(p0, 2)) {
 return p0;
 } else {
-return (((t = +thread.procedures["Wfib %s"]((((t = +p0) === t ? t : 0) - 1))) === t ? t : 0) + ((t = +thread.procedures["Wfib %s"]((((t = +p0) === t ? t : 0) - 2))) === t ? t : 0));
+return (((t = +b0((((t = +p0) === t ? t : 0) - 1))) === t ? t : 0) + ((t = +b0((((t = +p0) === t ? t : 0) - 2))) === t ? t : 0));
 }
 return "";
-}; })
+});
+var b0 = getProcedure("Wfib %s");
+})
 
 // Sprite1 Zno shadowing 2 %s %s
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ_no_shadowing_2__ (p0,p1) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_no_shadowing_2__ (p0,p1) {
 return "discard shadow 2";
 return "";
-}; })
+});
+})

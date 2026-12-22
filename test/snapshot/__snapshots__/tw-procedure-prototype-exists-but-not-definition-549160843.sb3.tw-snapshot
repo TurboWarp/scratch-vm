@@ -2,9 +2,10 @@
 // Input SHA-256: 9805621c896afb4a8ed71236417a0311e5f4f38378214914625248b6157178b4
 
 // Apple script
-(function factoryXYZ(thread) { var target = thread.target; var runtime = target.runtime; var stage = runtime.getTargetForStage();
-return function funXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 0", target);
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+})

@@ -124,6 +124,7 @@ class JSGenerator {
         this._setupVariablesPool = new VariablePool('b');
         this._setupVariables = {};
         this.usesTemporaryLocal = false;
+        this.usesThread = false;
 
         this.descendedIntoModulo = false;
         this.isInHat = false;
@@ -218,6 +219,7 @@ class JSGenerator {
             return `(${this.generateCompatibilityLayerCall(node, false)})`;
 
         case InputOpcode.OLD_COMPILER_COMPATIBILITY_LAYER:
+            this.usesThread = true;
             return this.oldCompilerStub.descendInputFromNewCompiler(block);
 
         case InputOpcode.CONSTANT:
@@ -439,7 +441,7 @@ class JSGenerator {
             //  - We need to yield *between* each call in the same command block
             //  - We need to evaluate arguments *before* that yield happens
 
-            const procedureReference = `thread.procedures["${sanitize(procedureVariant)}"]`;
+            const procedureReference = this.evaluateOnce(`getProcedure("${sanitize(procedureVariant)}")`);
             const args = [];
             for (const input of node.arguments) {
                 args.push(this.descendInput(input));
@@ -581,6 +583,7 @@ class JSGenerator {
         }
 
         case InputOpcode.OLD_COMPILER_COMPATIBILITY_LAYER:
+            this.usesThread = true;
             return this.oldCompilerStub.descendStackedBlockFromNewCompiler(block);
 
         case StackOpcode.HAT_EDGE:
@@ -659,6 +662,7 @@ class JSGenerator {
             this.retire();
             break;
         case StackOpcode.CONTROL_STOP_OTHERS:
+            this.usesThread = true;
             this.source += 'runtime.stopForTarget(target, thread);\n';
             break;
         case StackOpcode.CONTROL_STOP_SCRIPT:
@@ -666,6 +670,7 @@ class JSGenerator {
             break;
         case StackOpcode.CONTROL_WAIT: {
             const duration = this.localVariables.next();
+            this.usesThread = true;
             this.source += `thread.timer = timer();\n`;
             this.source += `var ${duration} = Math.max(0, 1000 * ${this.descendInput(node.seconds)});\n`;
             this.requestRedraw();
@@ -908,7 +913,7 @@ class JSGenerator {
             if (procedureData.yields && !this.script.yields) {
                 throw new Error('Script uses yielding procedure but is not marked as yielding.');
             }
-            const procedureReference = `thread.procedures["${sanitize(procedureVariant)}"]`;
+            const procedureReference = this.evaluateOnce(`getProcedure("${sanitize(procedureVariant)}")`);
             const joinedArgs = args.join(',');
             const yieldForRecursion = !this.isWarp && procedureCode === this.script.procedureCode;
             if (yieldForRecursion) {
@@ -1199,20 +1204,15 @@ class JSGenerator {
         let script = '';
 
         // Setup the factory
-        script += `(function ${this.getScriptFactoryName()}(thread) { `;
-        script += 'var target = thread.target; ';
+        script += `(function ${this.getScriptFactoryName()}(target, getProcedure, setFunction) { `;
         script += 'var runtime = target.runtime; ';
         script += 'var stage = runtime.getTargetForStage();\n';
         if (this.sampler) {
             script += 'var pc = runtime.sampler.pc;\n';
         }
-        for (const varValue of Object.keys(this._setupVariables)) {
-            const varName = this._setupVariables[varValue];
-            script += `var ${varName} = ${varValue};\n`;
-        }
 
         // Generated script
-        script += 'return ';
+        script += 'setFunction(';
         if (this.script.yields) {
             script += `function* `;
         } else {
@@ -1232,10 +1232,20 @@ class JSGenerator {
         if (this.usesTemporaryLocal) {
             script += 'let t;\n';
         }
+        if (this.usesThread) {
+            script += 'const thread = globalState.thread;\n';
+        }
 
         script += this.source;
 
-        script += '}; })';
+        script += '});\n';
+
+        for (const varValue of Object.keys(this._setupVariables)) {
+            const varName = this._setupVariables[varValue];
+            script += `var ${varName} = ${varValue};\n`;
+        }
+
+        script += '})';
 
         return script;
     }

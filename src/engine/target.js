@@ -133,6 +133,10 @@ class Target extends EventEmitter {
         // No variable with this name exists - create it locally.
         const newVariable = Variable.create(id, name, Variable.SCALAR_TYPE, false);
         this.variables[id] = newVariable;
+        if (this.runtime) {
+            // Compiled scripts might want to use this new variable.
+            this.runtime.resetAllCaches();
+        }
         return newVariable;
     }
 
@@ -277,6 +281,10 @@ class Target extends EventEmitter {
                 this.runtime.ioDevices.cloud.requestCreateVariable(newVariable);
             }
             this.variables[id] = newVariable;
+            if (this.runtime) {
+                // Compiled scripts might want to use this new variable.
+                this.runtime.resetAllCaches();
+            }
         }
     }
 
@@ -323,6 +331,8 @@ class Target extends EventEmitter {
                 variable.name = newName;
 
                 if (this.runtime) {
+                    // Compiled scripts may be referencing variables by different names.
+                    this.runtime.resetAllCaches();
                     if (variable.isCloud && this.isStage) {
                         this.runtime.ioDevices.cloud.requestRenameVariable(oldName, newName);
                     }
@@ -373,6 +383,8 @@ class Target extends EventEmitter {
             const deletedVariableWasCloud = this.variables[id].isCloud;
             delete this.variables[id];
             if (this.runtime) {
+                // Compiled scripts may be referencing the now-gone variable.
+                this.runtime.resetAllCaches();
                 if (deletedVariableWasCloud && this.isStage) {
                     this.runtime.ioDevices.cloud.requestDeleteVariable(deletedVariableName);
                     this.runtime.removeCloudVariable();
@@ -604,6 +616,8 @@ class Target extends EventEmitter {
             const newVar = Variable.create(null, varName, varType);
             newVarId = newVar.id;
             sprite.variables[newVarId] = newVar;
+            // Compiled scripts might want to use this new variable.
+            this.runtime.resetAllCaches();
         }
 
         // Merge with the local variable on the new sprite.

@@ -3,42 +3,79 @@
 const {IRGenerator} = require('./irgen');
 const {IROptimizer} = require('./iroptimizer');
 const JSGenerator = require('./jsgen');
+const log = require('../util/log');
 
-const compile = (/** @type {import("../engine/thread")} */ thread) => {
-    const irGenerator = new IRGenerator(thread);
-    const ir = irGenerator.generate();
-
-    const irOptimizer = new IROptimizer(ir);
-    irOptimizer.optimize();
-
-    const procedures = {};
-    const target = thread.target;
-
-    const compileScript = (/** @type {import("./intermediate").IntermediateScript} */ script) => {
-        if (script.cachedCompileResult) {
-            return script.cachedCompileResult;
-        }
-
-        const compiler = new JSGenerator(script, ir, target);
-        const result = compiler.compile();
-        script.cachedCompileResult = result;
-        return result;
-    };
-
-    const entry = compileScript(ir.entry);
-
-    for (const procedureVariant of Object.keys(ir.procedures)) {
-        const procedureData = ir.procedures[procedureVariant];
-        const procedureTree = compileScript(procedureData);
-        procedures[procedureVariant] = procedureTree;
+/**
+ * A script or procedure that has been compiled to a live JavaScript factory function.
+ */
+class CompiledScript {
+    /**
+     * @param {import("./intermediate").IntermediateScript} script
+     * @param {Function} factory From JSGenerator
+     * @param {Map<string, CompiledScript>} procedures Compiled procedures by variant
+     */
+    constructor (script, factory, procedures) {
+        this.yields = script.yields;
+        this.executableHat = script.executableHat;
+        this.factory = factory;
+        this.procedures = procedures;
+        this.perTargetCache = new WeakMap();
     }
 
-    return {
-        startingFunction: entry,
-        yields: ir.entry.yields,
-        procedures,
-        executableHat: ir.entry.executableHat
-    };
+    /**
+     * @param {import("../engine/target")} target
+     * @returns {Function} The target's function for this script.
+     */
+    getFunction (target) {
+        if (!this.perTargetCache.has(target)) {
+            // Factory calls setFunction before getProcedure so mutually recursive procedures can call each other.
+            // That also works for self-recursion.
+            // We do have a stack overflow risk if a project has 2000+ procedures called by a single script but that's
+            // not a realistic scenario.
+
+            /** @param {string} variant */
+            const getProcedure = variant => {
+                const script = /** @type {CompiledScript} */ (this.procedures.get(variant));
+                return script.getFunction(target);
+            };
+
+            /** @param {Function} fn */
+            const setFunction = fn => this.perTargetCache.set(target, fn);
+
+            this.factory(target, getProcedure, setFunction);
+        }
+        return this.perTargetCache.get(target);
+    }
+}
+
+/**
+ * @param {import("../engine/thread")} thread
+ * @returns {CompiledScript|null} null if error.
+ */
+const compile = thread => {
+    try {
+        const ir = new IRGenerator(thread).generate();
+        new IROptimizer(ir).optimize();
+
+        const {compiledProcedures} = thread.blockContainer._cache;
+        /** @param {import("./intermediate").IntermediateScript} script */
+        const compileScript = script => {
+            const factory = new JSGenerator(script, ir, thread.target).compile();
+            return new CompiledScript(script, factory, compiledProcedures);
+        };
+
+        const entry = compileScript(ir.entry);
+        for (const [variant, script] of Object.entries(ir.procedures)) {
+            if (!compiledProcedures.has(variant)) {
+                compiledProcedures.set(variant, compileScript(script));
+            }
+        }
+        return entry;
+    } catch (error) {
+        log.error('cannot compile script', thread.target.getName(), error);
+        thread.target.runtime.emitCompileError(thread.target, error);
+        return null;
+    }
 };
 
 module.exports = compile;
