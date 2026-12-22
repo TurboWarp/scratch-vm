@@ -1,7 +1,6 @@
 // @ts-check
 
 const {StackOpcode, InputOpcode, InputType} = require('./enums.js');
-const log = require('../util/log');
 
 // Some of these imports are only used by jsdoc comments but eslint doesn't know that
 /* eslint-disable no-unused-vars */
@@ -588,7 +587,6 @@ class IROptimizer {
             break;
         case StackOpcode.CONTROL_WHILE:
         case StackOpcode.CONTROL_FOR:
-            modified = this.analyzeInputs(inputs, state) || modified;
             modified = this.analyzeLoopedStack(inputs.do, state, stackBlock, true) || modified;
             break;
         case StackOpcode.CONTROL_REPEAT:
@@ -691,32 +689,29 @@ class IROptimizer {
             if (willReevaluateInputs) {
                 modified = this.analyzeInputs(block.inputs, state) || modified;
             }
+            if (block.opcode === StackOpcode.CONTROL_FOR) {
+                state.setVariableType(block.inputs.variable, InputType.NUMBER_POS_INT);
+            }
             block.entryState = state.clone();
             block.exitState = state.clone();
             return this.analyzeStack(stack, state) || modified;
         }
 
-        let iterations = 0;
+        const conditionState = state.clone();
         let keepLooping;
         do {
-            // If we are stuck in an apparent infinite loop, give up and assume the worst.
-            if (iterations > 10000) {
-                log.error('analyzeLoopedStack stuck in likely infinite loop; quitting', block, state);
-                modified = state.clear();
-                block.entryState = state.clone();
-                block.exitState = state.clone();
-                modified = this.analyzeInputs(block.inputs, state) || modified;
-                return this.analyzeStack(stack, state) || modified;
-            }
-            iterations++;
-
-            const newState = state.clone();
-            modified = this.analyzeStack(stack, newState) || modified;
-            modified = (keepLooping = state.or(newState)) || modified;
-
+            state.overwrite(conditionState);
             if (willReevaluateInputs) {
                 modified = this.analyzeInputs(block.inputs, state) || modified;
             }
+
+            const bodyState = state.clone();
+            if (block.opcode === StackOpcode.CONTROL_FOR) {
+                bodyState.setVariableType(block.inputs.variable, InputType.NUMBER_POS_INT);
+            }
+            modified = this.analyzeStack(stack, bodyState) || modified;
+            keepLooping = conditionState.or(bodyState);
+            modified = keepLooping || modified;
         } while (keepLooping);
         block.entryState = state.clone();
         return modified;
