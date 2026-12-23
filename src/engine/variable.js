@@ -78,7 +78,7 @@ class Variable {
 
     toXML (isLocal) {
         isLocal = (isLocal === true);
-        return `<variable type="${this.type}" id="${this.id}" islocal="${isLocal
+        return `<variable type="${this.type}" id="${xmlEscape(this.id)}" islocal="${isLocal
         }" iscloud="${this.isCloud}">${xmlEscape(this.name)}</variable>`;
     }
 
