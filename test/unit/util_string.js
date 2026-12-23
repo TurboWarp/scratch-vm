@@ -80,6 +80,11 @@ test('stringify', () => {
     assert.strictEqual(parsed.d, 23);
     assert.strictEqual(parsed.e, 'str');
     assert.strictEqual(parsed.f.nested, 0);
+
+    assert.strictEqual(StringUtil.stringify([1, [NaN, 'a']]), '[1,[0,"a"]]');
+
+    const finite = {a: 1, b: [null, true, 'str'], c: {nested: -2.5}};
+    assert.strictEqual(StringUtil.stringify(finite), JSON.stringify(finite));
 });
 
 test('replaceUnsafeChars', () => {
