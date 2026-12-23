@@ -29,8 +29,8 @@ class AssetUtil {
                     assetType,
                     ext,
                     data,
-                    md5,
-                    false
+                    null,
+                    true
                 )));
             }
         }
