@@ -1,5 +1,28 @@
 const log = require('./log');
 
+const hasNonFiniteNumber = value => {
+    if (typeof value === 'number') {
+        return !Number.isFinite(value);
+    }
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+            if (hasNonFiniteNumber(value[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    for (const key of Object.keys(value)) {
+        if (hasNonFiniteNumber(value[key])) {
+            return true;
+        }
+    }
+    return false;
+};
+
 class StringUtil {
     static withoutTrailingDigits (s) {
         let i = s.length - 1;
@@ -65,6 +88,9 @@ class StringUtil {
      * @return {!string} The JSON.stringified string with Infinity/NaN replaced with 0
      */
     static stringify (obj) {
+        if (!hasNonFiniteNumber(obj)) {
+            return JSON.stringify(obj);
+        }
         return JSON.stringify(obj, (_key, value) => {
             if (typeof value === 'number' &&
                (value === Infinity || value === -Infinity || isNaN(value))){
