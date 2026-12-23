@@ -33,6 +33,19 @@ test('getByMd5ext from zip subdirectory', async () => {
     assert.deepEqual(asset.data, new Uint8Array([25, 26, 27]));
 });
 
+test('getByMd5ext from zip recomputes md5', async () => {
+    const rt = new Runtime();
+    rt.attachStorage(makeTestStorage());
+
+    const zip = new JSZip();
+    zip.file('00000000000000000000000000000000.svg', new Uint8Array([1, 2, 3]));
+
+    const asset = await AssetUtil.getByMd5ext(
+        rt, zip, rt.storage.AssetType.SVG, '00000000000000000000000000000000.svg'
+    );
+    assert.strictEqual(asset.assetId, '5289df737df57326fcdd22597afb1fac');
+});
+
 test('getByMd5ext from storage with null zip', async t => {
     t.plan(4);
 
