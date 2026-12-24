@@ -16,7 +16,7 @@ class Scratch3SoundBlocks {
          */
         this.runtime = runtime;
 
-        this.waitingSounds = {};
+        this.waitingSounds = Object.create(null);
 
         // Clear sound effects on green flag and stop button events.
         this.stopAllSounds = this.stopAllSounds.bind(this);
