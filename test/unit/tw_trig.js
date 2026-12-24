@@ -34,7 +34,7 @@ test('known values', () => {
 test('special angles', () => {
     for (const angle of [
         0, Number.MIN_VALUE, 1e-16, 1e-12, 2.864788975654116e-9, 89.9999, 89.999999, 90.0016964707803,
-        359.99999999999994, 3599.9999999999995, 3600, 36000, 1e9, 1e200, Infinity, NaN
+        359.99999999999994, 3599.9999999999995, 3600, 36000, 1048575.9999999999, 1048576, 1e9, 1e200, Infinity, NaN
     ]) {
         checkAngle(angle);
         checkAngle(-angle);
@@ -47,7 +47,7 @@ test('special angles', () => {
 test('results near rounding boundaries', () => {
     // Odd multiples of 1 / 2048 are exactly halfway between two numbers with 10 decimals.
     for (let i = -2047; i <= 2047; i += 2) {
-        for (const turns of [0, 1, -1, 9, -9]) {
+        for (const turns of [0, 1, -1, 9, -9, 300, -300, 2900, -2900]) {
             const asin = ((Math.asin(i / 2048) * 180) / Math.PI) + (turns * 360);
             const acos = ((Math.acos(i / 2048) * 180) / Math.PI) + (turns * 360);
             for (const offset of [0, 1e-14, -1e-14, 1e-12, -1e-12]) {
@@ -68,5 +68,6 @@ test('evenly spread angles', () => {
     for (let i = 0; i < 20000; i++) {
         checkAngle(-3600 + (i * 0.35999123));
         checkAngle(89.99 + (i * 0.00000099));
+        checkAngle(-1050000 + (i * 105.00123));
     }
 });
