@@ -14,8 +14,10 @@
  * 
  * We use the error term to check whether this value is near a rounding boundary. In such cases,
  * we fall back to using the real Math.sin and Math.cos matching Scratch because the expansion
- * alone couldn't figure it out with enough precision. For sin/cos, this happens for about 0.1%
- * of random floats from 0 to 360.
+ * alone couldn't figure it out with enough precision. For sin/cos, this happens for less than
+ * 0.1% of random floats from 0 to 360. Error increases for larger angles due to Scratch doing
+ * radian conversion as (Math.PI * x) / 180 where the numerical error from Math.PI * x / 180
+ * becomes significant.
  */
 
 const TABLE_SIZE = 1024;
@@ -77,7 +79,8 @@ const tanSlow = angle => {
  * @returns {number} Scratch sine.
  */
 const sin = angle => {
-    if (Math.abs(angle) < 3600) {
+    const size = Math.abs(angle);
+    if (size < 2 ** 20) {
         const step = ((angle * STEPS_PER_DEGREE) + ROUND) - ROUND;
         const index = step & TABLE_MASK;
         const x = angle - (step * DEGREES_PER_STEP);
@@ -85,7 +88,7 @@ const sin = angle => {
         const scaled = (sinTable[index] * (1 - (x2 * (COS_2 - (x2 * COS_4))))) +
             (cosTable[index] * x * (SIN_1 - (x2 * SIN_3)));
         const rounded = (scaled + ROUND) - ROUND;
-        if (Math.abs(scaled - rounded) < 0.4995 && rounded !== 0) return rounded / 1e10;
+        if (Math.abs(scaled - rounded) < 0.4998 - (size * 5e-8) && rounded !== 0) return rounded / 1e10;
     }
     if (angle === 0) return 0;
     return sinSlow(angle);
@@ -96,7 +99,8 @@ const sin = angle => {
  * @returns {number} Scratch cosine.
  */
 const cos = angle => {
-    if (Math.abs(angle) < 3600) {
+    const size = Math.abs(angle);
+    if (size < 2 ** 20) {
         const step = ((angle * STEPS_PER_DEGREE) + ROUND) - ROUND;
         const index = step & TABLE_MASK;
         const x = angle - (step * DEGREES_PER_STEP);
@@ -104,7 +108,7 @@ const cos = angle => {
         const scaled = (cosTable[index] * (1 - (x2 * (COS_2 - (x2 * COS_4))))) -
             (sinTable[index] * x * (SIN_1 - (x2 * SIN_3)));
         const rounded = (scaled + ROUND) - ROUND;
-        if (Math.abs(scaled - rounded) < 0.4995 && rounded !== 0) return rounded / 1e10;
+        if (Math.abs(scaled - rounded) < 0.4998 - (size * 5e-8) && rounded !== 0) return rounded / 1e10;
     }
     return cosSlow(angle);
 };
