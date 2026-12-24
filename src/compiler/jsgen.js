@@ -277,7 +277,7 @@ class JSGenerator {
                     return `(${this.referenceVariable(node.list)}.value[${this.referenceVariable(node.list)}.value.length - 1] ?? "")`;
                 }
             }
-            return `${this.use('listGet')}(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.index)})`;
+            return `${this.useList('listGet', node.list)}(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.index)})`;
         }
         case InputOpcode.LIST_INDEX_OF:
             return `(${this.use('listFind')}(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.item)}) + 1)`;
@@ -767,7 +767,7 @@ class JSGenerator {
             break;
         }
         case StackOpcode.LIST_REPLACE:
-            this.source += `${this.use('listReplace')}(${this.referenceVariable(node.list)}, ${this.descendInput(node.index)}, ${this.descendInput(node.item)});\n`;
+            this.source += `${this.useList('listReplace', node.list)}(${this.referenceVariable(node.list)}, ${this.descendInput(node.index)}, ${this.descendInput(node.item)});\n`;
             break;
         case StackOpcode.LIST_SHOW:
             this.source += `runtime.monitorBlocks.changeBlock({ id: "${sanitize(node.list.id)}", element: "checkbox", value: true }, runtime);\n`;
@@ -1102,10 +1102,21 @@ class JSGenerator {
 
     /**
      * @param {string} name Name from jsexecute.
+     * @param {string} [suffix] To get a separate copy of the function.
      * @returns {string} Name of function at runtime.
      */
-    use (name) {
-        return jsexecute.addRuntimeFunction(this.runtimeFunctions, name);
+    use (name, suffix) {
+        return jsexecute.addRuntimeFunction(this.runtimeFunctions, name, suffix);
+    }
+
+    /**
+     * Use a copy of a function specific to one list.
+     * @param {string} name Name from jsexecute.
+     * @param {*} list List object, from the IR node.
+     * @returns {string} Name of function at runtime.
+     */
+    useList (name, list) {
+        return this.use(name, `_${this.referenceVariable(list)}`);
     }
 
     /**

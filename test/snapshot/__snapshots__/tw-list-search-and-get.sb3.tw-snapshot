@@ -44,10 +44,10 @@ if ((("" + (b0.value[b1.value - 1] ?? "")).toLowerCase() === "".toLowerCase())) 
 runtime.ext_scratch3_looks._say("pass item of index past end", target);
 }
 b1.value = "last";
-if ((("" + listGet(b0.value, b1.value)).toLowerCase() === "last".toLowerCase())) {
+if ((("" + listGet_b0(b0.value, b1.value)).toLowerCase() === "last".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass item of last", target);
 }
-if ((((t = +listGet(b0.value, (b0.value[3 - 1] ?? ""))) === t ? t : 0) === 3)) {
+if ((((t = +listGet_b0(b0.value, (b0.value[3 - 1] ?? ""))) === t ? t : 0) === 3)) {
 runtime.ext_scratch3_looks._say("pass item of unknown number index", target);
 }
 runtime.ext_scratch3_looks._say("end", target);

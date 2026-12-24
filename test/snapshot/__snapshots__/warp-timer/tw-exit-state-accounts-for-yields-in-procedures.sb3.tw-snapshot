@@ -7,7 +7,7 @@ setFunction(function* genXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = (1 + 2);
 yield* b1();
-if ((("" + listGet(b2.value, b0.value)).toLowerCase() === "the only thing".toLowerCase())) {
+if ((("" + listGet_b2(b2.value, b0.value)).toLowerCase() === "the only thing".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);

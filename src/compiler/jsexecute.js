@@ -21,7 +21,7 @@ const globalState = {
 };
 
 /**
- * @type {Record<string, (use: (name: string) => string) => string>}
+ * @type {Record<string, (use: (name: string) => string, suffix: string) => string>}
  */
 const runtimeFunctions = {};
 
@@ -495,19 +495,19 @@ var listIndex = (index, length) => {
  * @param {*} idx The 1-indexed index in the list.
  * @returns {*} The list item, otherwise empty string if it does not exist.
  */
-runtimeFunctions.listGet = use => `var listGetSlow = (list, idx) => {
+runtimeFunctions.listGet = (use, suffix) => `var listGetSlow${suffix} = (list, idx) => {
     const index = ${use('listIndex')}(idx, list.length);
     if (index === -1) {
         return '';
     }
     return list[index];
 };
-var listGet = (list, idx) => {
+var listGet${suffix} = (list, idx) => {
     if (typeof idx === 'number' && idx >= 1) {
         const item = list[(idx | 0) - 1];
         return item === undefined ? '' : item;
     }
-    return listGetSlow(list, idx);
+    return listGetSlow${suffix}(list, idx);
 }`;
 
 /**
@@ -516,18 +516,18 @@ var listGet = (list, idx) => {
  * @param {*} idx List index, Scratch style.
  * @param {*} value The new value.
  */
-runtimeFunctions.listReplace = use => `var listReplaceSlow = (list, idx, value) => {
+runtimeFunctions.listReplace = (use, suffix) => `var listReplaceSlow${suffix} = (list, idx, value) => {
     const index = ${use('listIndex')}(idx, list.value.length);
     if (index === -1) {
         return;
     }
     list.value[index] = value;
 };
-var listReplace = (list, idx, value) => {
+var listReplace${suffix} = (list, idx, value) => {
     if (typeof idx === 'number' && idx >= 1 && idx <= list.value.length) {
         list.value[(idx | 0) - 1] = value;
     } else {
-        listReplaceSlow(list, idx, value);
+        listReplaceSlow${suffix}(list, idx, value);
     }
 }`;
 
@@ -698,18 +698,20 @@ const restoreGlobalState = () => {
  * Add a runtime function and any others that it uses.
  * @param {Map<string, string>} functions Maps name to source. Modified in-place.
  * @param {string} name Name from runtimeFunctions
- * @returns {string} The name
+ * @param {string} [suffix] Appended to function's name.
+ * @returns {string} Name of function at runtime, including any suffix.
  */
-const addRuntimeFunction = (functions, name) => {
-    if (!functions.has(name)) {
+const addRuntimeFunction = (functions, name, suffix = '') => {
+    const runtimeName = `${name}${suffix}`;
+    if (!functions.has(runtimeName)) {
         /**
          * @param {string} dependency
          * @returns {string}
          */
         const use = (dependency) => addRuntimeFunction(functions, dependency);
-        functions.set(name, runtimeFunctions[name](use));
+        functions.set(runtimeName, runtimeFunctions[name](use, suffix));
     }
-    return name;
+    return runtimeName;
 };
 
 /**

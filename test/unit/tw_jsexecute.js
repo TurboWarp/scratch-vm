@@ -33,6 +33,17 @@ test('runtimeFunctions include only the functions they use', () => {
     assert.deepStrictEqual([...functions.keys()], ['mod', 'isNotActuallyZero', 'listFind', 'listContains']);
 });
 
+test('runtimeFunctions can be copied', () => {
+    const functions = new Map();
+    jsexecute.addRuntimeFunction(functions, 'listGet', '_b0');
+    jsexecute.addRuntimeFunction(functions, 'listGet', '_b1');
+    assert.deepStrictEqual([...functions.keys()], ['listIndex', 'listGet_b0', 'listGet_b1']);
+    const [b0, b1] = jsexecute.scopedEval('[listGet_b0, listGet_b1]', functions);
+    assert.notStrictEqual(b0, b1);
+    assert.strictEqual(b0(['a', 'b'], 'last'), 'b');
+    assert.strictEqual(b1(['a', 'b'], 1), 'a');
+});
+
 const VALUES = [
     0,
     -0,

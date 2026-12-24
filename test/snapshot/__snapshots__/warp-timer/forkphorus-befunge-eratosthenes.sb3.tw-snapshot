@@ -80,7 +80,7 @@ var b2 = stage.variables["o4+OyKx[M=quu6p{=kRl-input-list"];
 (function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
 setFunction(function* genXYZ_step () {
 let t;
-b0.value = (("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1);
+b0.value = (("" + listGet_b1(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1);
 if ((b0.value.toLowerCase() === ">".toLowerCase())) {
 b4.value = (b6 ? b6.value : 0);
 }
@@ -145,8 +145,8 @@ b4.value = (b8 ? b8.value : 0);
 }
 if ((("" + b0.value).toLowerCase() === "\"".toLowerCase())) {
 yield* b15();
-while (!((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1).toLowerCase() === "\"".toLowerCase())) {
-yield* b16((("" + listGet(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1));
+while (!((("" + listGet_b1(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1).toLowerCase() === "\"".toLowerCase())) {
+yield* b16((("" + listGet_b1(b1.value, b2.value))).charAt(((+b3.value) | 0) - 1));
 b13(b17.value);
 yield* b15();
 yield;
@@ -181,22 +181,22 @@ b13(b17.value);
 }
 if ((("" + b0.value).toLowerCase() === "p".toLowerCase())) {
 yield* b11(3);
-listReplace(b12, 1, (((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1));
-listReplace(b12, 2, (((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1));
+listReplace_b12(b12, 1, (((t = +(b12.value[1 - 1] ?? "")) === t ? t : 0) + 1));
+listReplace_b12(b12, 2, (((t = +(b12.value[2 - 1] ?? "")) === t ? t : 0) + 1));
 if (compareLessThan(b1.value.length, (b12.value[1 - 1] ?? ""))) {
 while (!compareEqual(b1.value.length, (b12.value[1 - 1] ?? ""))) {
 b1.value.push("");
 yield;
 }
 }
-if (compareLessThan(("" + listGet(b1.value, (b12.value[1 - 1] ?? ""))).length, (b12.value[2 - 1] ?? ""))) {
-while (!compareEqual(("" + listGet(b1.value, (b12.value[1 - 1] ?? ""))).length, (b12.value[2 - 1] ?? ""))) {
-listReplace(b1, (b12.value[1 - 1] ?? ""), (("" + listGet(b1.value, (b12.value[1 - 1] ?? ""))) + " "));
+if (compareLessThan(("" + listGet_b1(b1.value, (b12.value[1 - 1] ?? ""))).length, (b12.value[2 - 1] ?? ""))) {
+while (!compareEqual(("" + listGet_b1(b1.value, (b12.value[1 - 1] ?? ""))).length, (b12.value[2 - 1] ?? ""))) {
+listReplace_b1(b1, (b12.value[1 - 1] ?? ""), (("" + listGet_b1(b1.value, (b12.value[1 - 1] ?? ""))) + " "));
 yield;
 }
 }
-yield* b24(listGet(b1.value, (b12.value[1 - 1] ?? "")),(b12.value[2 - 1] ?? ""),(b23.value[((((t = +(b12.value[3 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""));
-listReplace(b1, (b12.value[1 - 1] ?? ""), b17.value);
+yield* b24(listGet_b1(b1.value, (b12.value[1 - 1] ?? "")),(b12.value[2 - 1] ?? ""),(b23.value[((((t = +(b12.value[3 - 1] ?? "")) === t ? t : 0) + 1) | 0) - 1] ?? ""));
+listReplace_b1(b1, (b12.value[1 - 1] ?? ""), b17.value);
 }
 if ((("" + b0.value).toLowerCase() === "&".toLowerCase())) {
 b21("unexpected ask for integer input");

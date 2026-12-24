@@ -6,7 +6,7 @@
 setFunction(function funXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0();
-if ((("" + listGet(b1.value, b2.value)).toLowerCase() === "thing".toLowerCase())) {
+if ((("" + listGet_b1(b1.value, b2.value)).toLowerCase() === "thing".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
