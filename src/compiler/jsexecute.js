@@ -20,7 +20,9 @@ const globalState = {
     thread: null
 };
 
-let baseRuntime = '';
+/**
+ * @type {Record<string, (use: (name: string) => string) => string>}
+ */
 const runtimeFunctions = {};
 
 /**
@@ -28,7 +30,7 @@ const runtimeFunctions = {};
  * This implements similar functionality to the warp timer found in Scratch.
  * @returns {boolean} true if the current tick is likely stuck.
  */
-baseRuntime += `var stuckCounter = 0;
+runtimeFunctions.isStuck = () => `var stuckCounter = 0;
 var isStuck = () => {
     // The real time is not checked on every call for performance.
     stuckCounter++;
@@ -37,7 +39,7 @@ var isStuck = () => {
         return globalState.thread.target.runtime.sequencer.timer.timeElapsed() > 500;
     }
     return false;
-};`;
+}`;
 
 /**
  * Start hats by opcode.
@@ -45,7 +47,7 @@ var isStuck = () => {
  * @param {*} optMatchFields Fields to match.
  * @returns {Array} A list of threads that were started.
  */
-runtimeFunctions.startHats = `var startHats = (requestedHat, optMatchFields) => {
+runtimeFunctions.startHats = () => `var startHats = (requestedHat, optMatchFields) => {
     const thread = globalState.thread;
     const threads = thread.target.runtime.startHats(requestedHat, optMatchFields);
     return threads;
@@ -55,7 +57,7 @@ runtimeFunctions.startHats = `var startHats = (requestedHat, optMatchFields) => 
  * Implements "thread waiting", where scripts are halted until all the scripts have finished executing.
  * @param {Array} threads The list of threads.
  */
-runtimeFunctions.waitThreads = `var waitThreads = function*(threads) {
+runtimeFunctions.waitThreads = () => `var waitThreads = function*(threads) {
     const thread = globalState.thread;
     const runtime = thread.target.runtime;
 
@@ -109,7 +111,7 @@ runtimeFunctions.waitThreads = `var waitThreads = function*(threads) {
  * @param {*|null} branchInfo Extra information object for CONDITIONAL and LOOP blocks. See createBranchInfo().
  * @returns {*} the value returned by the block, if any.
  */
-runtimeFunctions.executeInCompatibilityLayer = `var hasResumedFromPromise = false;
+runtimeFunctions.executeInCompatibilityLayer = use => `var hasResumedFromPromise = false;
 var waitPromise = function*(promise) {
     const thread = globalState.thread;
     let returnValue;
@@ -181,7 +183,7 @@ var executeInCompatibilityLayer = function*(inputs, blockFunction, isWarp, useFl
         if (thread.status === 2 /* STATUS_YIELD */) {
             thread.status = 0; // STATUS_RUNNING
             // Yield back to the event loop when stuck or not in warp mode.
-            if (!isWarp || isStuck()) {
+            if (!isWarp || ${use('isStuck')}()) {
                 yield;
             }
         } else {
@@ -211,17 +213,17 @@ var executeInCompatibilityLayer = function*(inputs, blockFunction, isWarp, useFl
  * @param {boolean} isLoop True if the block is a LOOP by default (can be overridden by startBranch() call)
  * @returns {unknown} Branch info object for compatibility layer.
  */
-runtimeFunctions.createBranchInfo = `var createBranchInfo = (isLoop) => ({
+runtimeFunctions.createBranchInfo = () => `var createBranchInfo = (isLoop) => ({
     defaultIsLoop: isLoop,
     isLoop: false,
     branch: 0,
     stackFrame: {}
-});`;
+})`;
 
 /**
  * End the current script.
  */
-runtimeFunctions.retire = `var retire = () => {
+runtimeFunctions.retire = () => `var retire = () => {
     const thread = globalState.thread;
     thread.target.runtime.sequencer.retireThread(thread);
 }`;
@@ -232,7 +234,7 @@ runtimeFunctions.retire = `var retire = () => {
  * @param {*} value The value to cast
  * @returns {boolean} The value cast to a boolean
  */
-runtimeFunctions.toBoolean = `var toBoolean = value => {
+runtimeFunctions.toBoolean = () => `var toBoolean = value => {
     if (typeof value === 'boolean') {
         return value;
     }
@@ -250,7 +252,7 @@ runtimeFunctions.toBoolean = `var toBoolean = value => {
  * @param {number} value Value to round
  * @returns {number} Rounded number or original number
  */
-runtimeFunctions.limitPrecision = `var limitPrecision = value => {
+runtimeFunctions.limitPrecision = () => `var limitPrecision = value => {
     const rounded = Math.round(value);
     const delta = value - rounded;
     return (Math.abs(delta) < 1e-9) ? rounded : value;
@@ -262,7 +264,7 @@ runtimeFunctions.limitPrecision = `var limitPrecision = value => {
  * @param {*} val A value that evaluates to 0 in JS string-to-number conversation such as empty string, 0, or tab.
  * @returns {boolean} True if the value should not be treated as the number zero.
  */
-baseRuntime += `var isNotActuallyZero = val => {
+runtimeFunctions.isNotActuallyZero = () => `var isNotActuallyZero = val => {
     if (typeof val !== 'string') return false;
     for (let i = 0; i < val.length; i++) {
         const code = val.charCodeAt(i);
@@ -271,7 +273,7 @@ baseRuntime += `var isNotActuallyZero = val => {
         }
     }
     return true;
-};`;
+}`;
 
 /**
  * Determine if two values are equal.
@@ -279,14 +281,14 @@ baseRuntime += `var isNotActuallyZero = val => {
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is equal to v2
  */
-baseRuntime += `var compareEqualSlow = (v1, v2) => {
+runtimeFunctions.compareEqual = use => `var compareEqualSlow = (v1, v2) => {
     const n1 = +v1;
-    if (n1 !== n1 || (n1 === 0 && isNotActuallyZero(v1))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
+    if (n1 !== n1 || (n1 === 0 && ${use('isNotActuallyZero')}(v1))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
     const n2 = +v2;
-    if (n2 !== n2 || (n2 === 0 && isNotActuallyZero(v2))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
+    if (n2 !== n2 || (n2 === 0 && ${use('isNotActuallyZero')}(v2))) return ('' + v1).toLowerCase() === ('' + v2).toLowerCase();
     return n1 === n2;
 };
-var compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 && v2 === v2 || v1 === v2) ? v1 === v2 : compareEqualSlow(v1, v2);`;
+var compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1 && v2 === v2 || v1 === v2) ? v1 === v2 : compareEqualSlow(v1, v2)`;
 
 /**
  * Find the first item in a list that is equal to a value according to compareEqual.
@@ -312,10 +314,10 @@ var compareEqual = (v1, v2) => (typeof v1 === 'number' && typeof v2 === 'number'
  * @param {any} item The value to search for.
  * @returns {number} The 0-indexed index of the item, otherwise -1.
  */
-baseRuntime += `var listFind = (list, item) => {
+runtimeFunctions.listFind = use => `var listFind = (list, item) => {
     const itemNumber = +item;
     const itemString = ('' + item).toLowerCase();
-    if (itemNumber !== itemNumber || (itemNumber === 0 && isNotActuallyZero(item))) {
+    if (itemNumber !== itemNumber || (itemNumber === 0 && ${use('isNotActuallyZero')}(item))) {
         if (itemString === itemString.toUpperCase()) {
             return list.indexOf(itemString);
         }
@@ -337,7 +339,7 @@ baseRuntime += `var listFind = (list, item) => {
     for (let i = 0; i < list.length; i++) {
         const value = list[i];
         const n = +value;
-        if (n !== n || (n === 0 && isNotActuallyZero(value))) {
+        if (n !== n || (n === 0 && ${use('isNotActuallyZero')}(value))) {
             if (('' + value).toLowerCase() === itemString) {
                 return i;
             }
@@ -346,7 +348,7 @@ baseRuntime += `var listFind = (list, item) => {
         }
     }
     return -1;
-};`;
+}`;
 
 /**
  * Determine if one value is greater than another.
@@ -354,12 +356,12 @@ baseRuntime += `var listFind = (list, item) => {
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is greater than v2
  */
-runtimeFunctions.compareGreaterThan = `var compareGreaterThanSlow = (v1, v2) => {
+runtimeFunctions.compareGreaterThan = use => `var compareGreaterThanSlow = (v1, v2) => {
     let n1 = +v1;
     let n2 = +v2;
-    if (n1 === 0 && isNotActuallyZero(v1)) {
+    if (n1 === 0 && ${use('isNotActuallyZero')}(v1)) {
         n1 = NaN;
-    } else if (n2 === 0 && isNotActuallyZero(v2)) {
+    } else if (n2 === 0 && ${use('isNotActuallyZero')}(v2)) {
         n2 = NaN;
     }
     if (n1 !== n1 || n2 !== n2) {
@@ -377,12 +379,12 @@ var compareGreaterThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'nu
  * @param {*} v2 Second value
  * @returns {boolean} true if v1 is less than v2
  */
-runtimeFunctions.compareLessThan = `var compareLessThanSlow = (v1, v2) => {
+runtimeFunctions.compareLessThan = use => `var compareLessThanSlow = (v1, v2) => {
     let n1 = +v1;
     let n2 = +v2;
-    if (n1 === 0 && isNotActuallyZero(v1)) {
+    if (n1 === 0 && ${use('isNotActuallyZero')}(v1)) {
         n1 = NaN;
-    } else if (n2 === 0 && isNotActuallyZero(v2)) {
+    } else if (n2 === 0 && ${use('isNotActuallyZero')}(v2)) {
         n2 = NaN;
     }
     if (n1 !== n1 || n2 !== n2) {
@@ -400,7 +402,7 @@ var compareLessThan = (v1, v2) => typeof v1 === 'number' && typeof v2 === 'numbe
  * @param {number} high Upper bound
  * @returns {number} A random integer between low and high, inclusive.
  */
-runtimeFunctions.randomInt = `var randomInt = (low, high) => low + Math.floor(Math.random() * ((high + 1) - low))`;
+runtimeFunctions.randomInt = () => `var randomInt = (low, high) => low + Math.floor(Math.random() * ((high + 1) - low))`;
 
 /**
  * Generate a random float.
@@ -408,13 +410,13 @@ runtimeFunctions.randomInt = `var randomInt = (low, high) => low + Math.floor(Ma
  * @param {number} high Upper bound
  * @returns {number} A random floating point number between low and high.
  */
-runtimeFunctions.randomFloat = `var randomFloat = (low, high) => (Math.random() * (high - low)) + low`;
+runtimeFunctions.randomFloat = () => `var randomFloat = (low, high) => (Math.random() * (high - low)) + low`;
 
 /**
  * Create and start a timer.
  * @returns {Timer} A started timer
  */
-runtimeFunctions.timer = `var timer = () => {
+runtimeFunctions.timer = () => `var timer = () => {
     const t = new globalState.Timer({
         now: () => globalState.thread.target.runtime.currentMSecs
     });
@@ -428,14 +430,14 @@ runtimeFunctions.timer = `var timer = () => {
  */
 // Date.UTC(2000, 0, 1) === 946684800000
 // Hardcoding it is marginally faster
-runtimeFunctions.daysSince2000 = `var daysSince2000 = () => (Date.now() - 946684800000) / (24 * 60 * 60 * 1000)`;
+runtimeFunctions.daysSince2000 = () => `var daysSince2000 = () => (Date.now() - 946684800000) / (24 * 60 * 60 * 1000)`;
 
 /**
  * Determine distance to a sprite or point.
  * @param {string} menu The name of the sprite or location to find.
  * @returns {number} Distance to the point, or 10000 if it cannot be calculated.
  */
-runtimeFunctions.distance = `var distance = menu => {
+runtimeFunctions.distance = () => `var distance = menu => {
     const thread = globalState.thread;
     if (thread.target.isStage) return 10000;
 
@@ -464,7 +466,7 @@ runtimeFunctions.distance = `var distance = menu => {
  * @param {number} length Length of the list.
  * @returns {number} 0 based list index, or -1 if invalid.
  */
-baseRuntime += `var listIndexSlow = (index, length) => {
+runtimeFunctions.listIndex = () => `var listIndexSlow = (index, length) => {
     if (index === 'last') {
         return length - 1;
     } else if (index === 'random' || index === 'any') {
@@ -485,7 +487,7 @@ var listIndex = (index, length) => {
     }
     index = index | 0;
     return index < 1 || index > length ? -1 : index - 1;
-};`;
+}`;
 
 /**
  * Get a value from a list.
@@ -493,8 +495,8 @@ var listIndex = (index, length) => {
  * @param {*} idx The 1-indexed index in the list.
  * @returns {*} The list item, otherwise empty string if it does not exist.
  */
-runtimeFunctions.listGet = `var listGetSlow = (list, idx) => {
-    const index = listIndex(idx, list.length);
+runtimeFunctions.listGet = use => `var listGetSlow = (list, idx) => {
+    const index = ${use('listIndex')}(idx, list.length);
     if (index === -1) {
         return '';
     }
@@ -514,8 +516,8 @@ var listGet = (list, idx) => {
  * @param {*} idx List index, Scratch style.
  * @param {*} value The new value.
  */
-runtimeFunctions.listReplace = `var listReplaceSlow = (list, idx, value) => {
-    const index = listIndex(idx, list.value.length);
+runtimeFunctions.listReplace = use => `var listReplaceSlow = (list, idx, value) => {
+    const index = ${use('listIndex')}(idx, list.value.length);
     if (index === -1) {
         return;
     }
@@ -535,8 +537,8 @@ var listReplace = (list, idx, value) => {
  * @param {*} idx The Scratch index in the list.
  * @param {*} value The value to insert.
  */
-runtimeFunctions.listInsert = `var listInsert = (list, idx, value) => {
-    const index = listIndex(idx, list.value.length + 1);
+runtimeFunctions.listInsert = use => `var listInsert = (list, idx, value) => {
+    const index = ${use('listIndex')}(idx, list.value.length + 1);
     if (index === -1) {
         return;
     }
@@ -548,12 +550,12 @@ runtimeFunctions.listInsert = `var listInsert = (list, idx, value) => {
  * @param {import('../engine/variable')} list The list.
  * @param {*} idx The Scratch index in the list.
  */
-runtimeFunctions.listDelete = `var listDelete = (list, idx) => {
+runtimeFunctions.listDelete = use => `var listDelete = (list, idx) => {
     if (idx === 'all') {
         list.value = [];
         return;
     }
-    const index = listIndex(idx, list.value.length);
+    const index = ${use('listIndex')}(idx, list.value.length);
     if (index === -1) {
         return;
     }
@@ -572,12 +574,12 @@ runtimeFunctions.listDelete = `var listDelete = (list, idx) => {
  * @param {*} item The value to search for.
  * @returns {boolean} True if the list contains the item
  */
-runtimeFunctions.listContains = `var listContains = (list, item) => {
+runtimeFunctions.listContains = use => `var listContains = (list, item) => {
     // TODO: evaluate whether indexOf is worthwhile here
     if (list.value.indexOf(item) !== -1) {
         return true;
     }
-    return listFind(list.value, item) !== -1;
+    return ${use('listFind')}(list.value, item) !== -1;
 }`;
 
 /**
@@ -585,7 +587,7 @@ runtimeFunctions.listContains = `var listContains = (list, item) => {
  * @param {import('../engine/variable')} list The list.
  * @returns {string} Stringified form of the list.
  */
-runtimeFunctions.listContents = `var listContents = list => {
+runtimeFunctions.listContents = () => `var listContents = list => {
     for (let i = 0; i < list.value.length; i++) {
         const listItem = list.value[i];
         // this is an intentional break from what scratch 3 does to address our automatic string -> number conversions
@@ -602,7 +604,7 @@ runtimeFunctions.listContents = `var listContents = list => {
  * @param {*} color The color value to convert
  * @return {Array.<number>} [r,g,b], values between 0-255.
  */
-runtimeFunctions.colorToList = `var colorToList = color => globalState.Cast.toRgbColorList(color)`;
+runtimeFunctions.colorToList = () => `var colorToList = color => globalState.Cast.toRgbColorList(color)`;
 
 /**
  * Implements Scratch modulo (floored division instead of truncated division)
@@ -610,7 +612,7 @@ runtimeFunctions.colorToList = `var colorToList = color => globalState.Cast.toRg
  * @param {number} modulus Base
  * @returns {number} n % modulus (floored division)
  */
-runtimeFunctions.mod = `var mod = (n, modulus) => {
+runtimeFunctions.mod = () => `var mod = (n, modulus) => {
     let result = n % modulus;
     if (result / modulus < 0) result += modulus;
     return result;
@@ -622,35 +624,35 @@ runtimeFunctions.mod = `var mod = (n, modulus) => {
  * @param {number} modulus From 1 to 2^53 (inclusive)
  * @returns {number} equal to mod(n, modulus)
  */
-runtimeFunctions.modPowerOfTwo = `var modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
+runtimeFunctions.modPowerOfTwo = () => `var modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
 
 /**
  * Implements Scratch sine.
  * @param {number} angle Angle in degrees.
  * @returns {number} Scratch sine value
  */
-runtimeFunctions.sin = `var sin = globalState.Trig.sin`;
+runtimeFunctions.sin = () => `var sin = globalState.Trig.sin`;
 
 /**
  * Implements Scratch cosine.
  * @param {number} angle Angle in degrees.
  * @returns {number} Scratch cosine value
  */
-runtimeFunctions.cos = `var cos = globalState.Trig.cos`;
+runtimeFunctions.cos = () => `var cos = globalState.Trig.cos`;
 
 /**
  * Implements Scratch tangent.
  * @param {number} angle Angle in degrees.
  * @returns {number} value of tangent or Infinity or -Infinity
  */
-runtimeFunctions.tan = `var tan = globalState.Trig.tan`;
+runtimeFunctions.tan = () => `var tan = globalState.Trig.tan`;
 
 /**
  * @param {function} callback The function to run
  * @param {...unknown} args The arguments to pass to the function
  * @returns {unknown} A generator that will yield once then call the function and return its value.
  */
-runtimeFunctions.yieldThenCall = `var yieldThenCall = function* (callback, ...args) {
+runtimeFunctions.yieldThenCall = () => `var yieldThenCall = function* (callback, ...args) {
     yield;
     return callback(...args);
 }`;
@@ -660,7 +662,7 @@ runtimeFunctions.yieldThenCall = `var yieldThenCall = function* (callback, ...ar
  * @param {...unknown} args The arguments to pass to the generator function
  * @returns {unknown} A generator that will yield once then delegate to the generator function and return its value.
  */
-runtimeFunctions.yieldThenCallGenerator = `var yieldThenCallGenerator = function* (callback, ...args) {
+runtimeFunctions.yieldThenCallGenerator = () => `var yieldThenCallGenerator = function* (callback, ...args) {
     yield;
     return yield* callback(...args);
 }`;
@@ -692,24 +694,32 @@ const restoreGlobalState = () => {
     globalState.thread = threadStack.pop();
 };
 
-const insertRuntime = source => {
-    let result = baseRuntime;
-    for (const functionName of Object.keys(runtimeFunctions)) {
-        if (source.includes(functionName)) {
-            result += `${runtimeFunctions[functionName]};`;
-        }
+/**
+ * Add a runtime function and any others that it uses.
+ * @param {Map<string, string>} functions Maps name to source. Modified in-place.
+ * @param {string} name Name from runtimeFunctions
+ * @returns {string} The name
+ */
+const addRuntimeFunction = (functions, name) => {
+    if (!functions.has(name)) {
+        /**
+         * @param {string} dependency
+         * @returns {string}
+         */
+        const use = (dependency) => addRuntimeFunction(functions, dependency);
+        functions.set(name, runtimeFunctions[name](use));
     }
-    result += `return ${source}`;
-    return result;
+    return name;
 };
 
 /**
  * Evaluate arbitrary JS in the context of the runtime.
  * @param {string} source The string to evaluate.
+ * @param {Map<string, string>} functions Runtime functions to include. See addRuntimeFunction.
  * @returns {*} The result of evaluating the string.
  */
-const scopedEval = source => {
-    const withRuntime = insertRuntime(source);
+const scopedEval = (source, functions) => {
+    const withRuntime = `${[...functions.values()].join(';')};return ${source}`;
     try {
         return new Function('globalState', withRuntime)(globalState);
     } catch (e) {
@@ -720,6 +730,7 @@ const scopedEval = source => {
 
 execute.scopedEval = scopedEval;
 execute.runtimeFunctions = runtimeFunctions;
+execute.addRuntimeFunction = addRuntimeFunction;
 execute.saveGlobalState = saveGlobalState;
 execute.restoreGlobalState = restoreGlobalState;
 execute.RETIRE_MAGIC = RETIRE_MAGIC;

@@ -4,7 +4,11 @@ const jsexecute = require('../../src/compiler/jsexecute');
 const Cast = require('../../src/util/cast');
 const {stringify} = require('@turbowarp/json');
 
-const evaluateRuntimeFunction = functionName => jsexecute.scopedEval(functionName);
+const evaluateRuntimeFunction = (functionName, js = functionName) => {
+    const functions = new Map();
+    jsexecute.addRuntimeFunction(functions, functionName);
+    return jsexecute.scopedEval(js, functions);
+};
 
 test('runtimeFunctions are valid', () => {
     for (const functionName of Object.keys(jsexecute.runtimeFunctions)) {
@@ -14,8 +18,19 @@ test('runtimeFunctions are valid', () => {
 });
 
 test('all runtimeFunctions can be used together', () => {
-    const script = Object.keys(jsexecute.runtimeFunctions).join(';');
-    jsexecute.scopedEval(script);
+    const functions = new Map();
+    for (const functionName of Object.keys(jsexecute.runtimeFunctions)) {
+        jsexecute.addRuntimeFunction(functions, functionName);
+    }
+    jsexecute.scopedEval([...functions.keys()].join(';'), functions);
+});
+
+test('runtimeFunctions include only the functions they use', () => {
+    const functions = new Map();
+    jsexecute.addRuntimeFunction(functions, 'mod');
+    assert.deepStrictEqual([...functions.keys()], ['mod']);
+    jsexecute.addRuntimeFunction(functions, 'listContains');
+    assert.deepStrictEqual([...functions.keys()], ['mod', 'isNotActuallyZero', 'listFind', 'listContains']);
 });
 
 const VALUES = [
@@ -106,7 +121,7 @@ test('list search functions are equivalent to Cast.compare', () => {
 
 test('listGet is equivalent to listIndexSlow', () => {
     const listGet = evaluateRuntimeFunction('listGet');
-    const listIndexSlow = evaluateRuntimeFunction('listIndexSlow');
+    const listIndexSlow = evaluateRuntimeFunction('listIndex', 'listIndexSlow');
     const list = ['a', 'b', 'c', 4, 5];
     const INDEXES = [...VALUES, 1, 2, 3.7, 5, 6, -1, -0.5, 2 ** 31, (2 ** 32) + 1, -(2 ** 32) + 2, 'last', '3', ' 2 '];
     for (const index of INDEXES) {
@@ -121,7 +136,7 @@ test('listGet is equivalent to listIndexSlow', () => {
 
 test('listReplace is equivalent to listIndexSlow', () => {
     const listReplace = evaluateRuntimeFunction('listReplace');
-    const listIndexSlow = evaluateRuntimeFunction('listIndexSlow');
+    const listIndexSlow = evaluateRuntimeFunction('listIndex', 'listIndexSlow');
     const INDEXES = [...VALUES, 1, 2, 3.7, 5, 6, -1, -0.5, 2 ** 31, (2 ** 32) + 1, -(2 ** 32) + 2, 'last', '3', ' 2 '];
     for (const index of INDEXES) {
         const list = {value: ['a', 'b', 'c', 4, 5]};
