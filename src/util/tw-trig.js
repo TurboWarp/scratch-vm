@@ -53,7 +53,6 @@ const roundTo10Decimals = n => {
             return rounded / 1e10 || (n < 0 ? -0 : 0);
         }
     }
-    // This effectively never happens...
     return parseFloat(n.toFixed(10));
 };
 
