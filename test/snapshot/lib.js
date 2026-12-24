@@ -89,8 +89,8 @@ const generateActualSnapshot = async testCase => {
     */
     const normalizeJS = source => source
         .replace(/^\(function factory\d+/, '(function factoryXYZ')
-        .replace(/return function\* gen\d+/, 'return function* genXYZ')
-        .replace(/return function fun\d+/, 'return function funXYZ');
+        .replace(/setFunction\(function\* gen\d+/, 'setFunction(function* genXYZ')
+        .replace(/setFunction\(function fun\d+/, 'setFunction(function funXYZ');
 
     const generatedJS = [];
     JSGenerator.testingApparatus = {

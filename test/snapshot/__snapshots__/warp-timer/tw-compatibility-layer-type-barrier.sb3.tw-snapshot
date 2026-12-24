@@ -2,24 +2,26 @@
 // Input SHA-256: 7be6188a713254fa9b1f4ca207fbb6116aad958f321cd54f4f07f49a9f2c1a58
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b1 = runtime.getOpcodeFunction("looks_sayforsecs");
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
 runtime.ext_scratch3_looks._say("plan 1", target);
 b0.value = (0 + 0);
 yield* executeInCompatibilityLayer({"MESSAGE":"Hello!","SECS":0.1,}, b1, false, false, "d", null);
-if (((toNotNaN(+b0.value) + 2) === 2)) {
+if (((((t = +b0.value) === t ? t : 0) + 2) === 2)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = runtime.getOpcodeFunction("looks_sayforsecs");
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+const thread = globalState.thread;
 thread.timer = timer();
 var a0 = Math.max(0, 1000 * 0);
 runtime.requestRedraw();
@@ -30,4 +32,6 @@ yield;
 thread.timer = null;
 b0.value = "string";
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})

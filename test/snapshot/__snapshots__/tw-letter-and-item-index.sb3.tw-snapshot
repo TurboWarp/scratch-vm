@@ -1,0 +1,128 @@
+// TW Snapshot
+// Input SHA-256: b9eef93a551330e1f03f5b7ee43b3ab5bcc932daf6c1d9fc30de9d6804701759
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
+runtime.ext_scratch3_looks._say("plan 22", target);
+if ((("banana").charAt(((0 / 0) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 0 / 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 0 / 0", target);
+}
+if ((("" + (b0.value[(0 / 0) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 0 / 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 0 / 0", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b1.value) === t ? t : 0)) + Math.round(((t = +b2.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter Infinity + -Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter Infinity + -Infinity", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b1.value) === t ? t : 0)) + Math.round(((t = +b2.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item Infinity + -Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item Infinity + -Infinity", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b3.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 4294967297 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 4294967297 + 0", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b3.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 4294967297 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 4294967297 + 0", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b3.value) === t ? t : 0)) - Math.round(((t = +b4.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 4294967297 - 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 4294967297 - 0", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b3.value) === t ? t : 0)) - Math.round(((t = +b4.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 4294967297 - 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 4294967297 - 0", target);
+}
+if ((("banana").charAt(Math.round(((t = +b1.value) === t ? t : 0)) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter Infinity", target);
+}
+if ((("" + (b0.value[Math.round(((t = +b1.value) === t ? t : 0)) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item Infinity", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b4.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 0 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 0 + 0", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b4.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 0 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 0 + 0", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b4.value) === t ? t : 0)) - Math.round(((t = +b5.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 0 - 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 0 - 1", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b4.value) === t ? t : 0)) - Math.round(((t = +b5.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 0 - 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 0 - 1", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b5.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "b".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 1 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 1 + 0", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b5.value) === t ? t : 0)) + Math.round(((t = +b4.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "first".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 1 + 0", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 1 + 0", target);
+}
+if ((("banana").charAt(((Math.round(((t = +b5.value) === t ? t : 0)) + Math.round(((t = +b5.value) === t ? t : 0))) || 0) - 1).toLowerCase() === "a".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 1 + 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 1 + 1", target);
+}
+if ((("" + (b0.value[(Math.round(((t = +b5.value) === t ? t : 0)) + Math.round(((t = +b5.value) === t ? t : 0))) - 1] ?? "")).toLowerCase() === "second".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 1 + 1", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 1 + 1", target);
+}
+if ((("banana").charAt(((1 + 0.9) | 0) - 1).toLowerCase() === "b".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 1.9", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 1.9", target);
+}
+if ((("" + (b0.value[((1 + 0.9) | 0) - 1] ?? "")).toLowerCase() === "first".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 1.9", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 1.9", target);
+}
+if ((("banana").charAt(7 - 1).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass letter 7", target);
+} else {
+runtime.ext_scratch3_looks._say("fail letter 7", target);
+}
+if ((("" + (b0.value[7 - 1] ?? "")).toLowerCase() === "".toLowerCase())) {
+runtime.ext_scratch3_looks._say("pass item 7", target);
+} else {
+runtime.ext_scratch3_looks._say("fail item 7", target);
+}
+runtime.ext_scratch3_looks._say("end", target);
+retire(); return;
+});
+var b0 = stage.variables["[7;!d|k[~K+n~6V:Kc[q"];
+var b1 = stage.variables["A%SpDtVq%r)=]^.qA.3U"];
+var b2 = stage.variables["+~WOWp(lEmk.8f4(J?JB"];
+var b3 = stage.variables["o4EO)67(#Q?^[]j%C[#|"];
+var b4 = stage.variables["8-2DpA43m{;.NYR=uo$9"];
+var b5 = stage.variables["n3e7C{l}W;7[7|W|^I?r"];
+})

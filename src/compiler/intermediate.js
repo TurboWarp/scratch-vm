@@ -9,6 +9,30 @@ const log = require('../util/log');
  */
 
 /**
+ * A scalar variable that is inline-able within a stacked block's context.
+ */
+class VariableToInline {
+    /**
+     * @param {Object} variable
+     * @param {boolean} written
+     */
+    constructor (variable, written) {
+        /**
+         * Variable, as in VAR_GET and VAR_SET
+         * @type {Object}
+         */
+        this.variable = variable;
+
+        /**
+         * True if the block writes to the variable.
+         * False if just reads.
+         * @type {boolean}
+         */
+        this.written = written;
+    }
+}
+
+/**
  * Describes a 'stackable' block (eg. show)
  */
 class IntermediateStackBlock {
@@ -37,6 +61,12 @@ class IntermediateStackBlock {
         this.yields = yields;
 
         /**
+         * ID of the Scratch block this was generated from, if any.
+         * @type {string?}
+         */
+        this.blockId = null;
+
+        /**
          * Should state changes made by this stack block be ignored? Used for testing.
          * @type {boolean}
          */
@@ -51,6 +81,12 @@ class IntermediateStackBlock {
          * @type {import("./iroptimizer").TypeState?}
          */
         this.exitState = null;
+
+        /**
+         * Variables that should be inlined to locals when this block runs.
+         * @type {VariableToInline[]|null}
+         */
+        this.variablesToInline = null;
     }
 }
 
@@ -174,7 +210,7 @@ class IntermediateInput {
             case InputOpcode.CAST_NUMBER:
             case InputOpcode.CAST_NUMBER_INDEX:
             case InputOpcode.CAST_NUMBER_OR_NAN: {
-                if (this.isAlwaysType(InputType.BOOLEAN_INTERPRETABLE)) {
+                if (this.isAlwaysType(InputType.BOOLEAN)) {
                     this.type = InputType.NUMBER;
                     this.inputs.value = +Cast.toBoolean(this.inputs.value);
                 }
@@ -317,7 +353,7 @@ class IntermediateScript {
          * If true, this script will be compiled as a generator function (function*)
          * @type {boolean}
          */
-        this.yields = true;
+        this.yields = false;
 
         /**
          * Whether this script should use the "warp timer"
@@ -330,12 +366,6 @@ class IntermediateScript {
          * @readonly
          */
         this.dependedProcedures = [];
-
-        /**
-         * Cached result of compiling this script.
-         * @type {Function|null}
-         */
-        this.cachedCompileResult = null;
 
         /**
          * Cached result of analysing this script.
@@ -386,6 +416,7 @@ class IntermediateRepresentation {
 }
 
 module.exports = {
+    VariableToInline,
     IntermediateStackBlock,
     IntermediateInput,
     IntermediateStack,

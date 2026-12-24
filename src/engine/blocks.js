@@ -30,7 +30,7 @@ class Blocks {
          * Keys are block IDs, values are metadata about the block.
          * @type {Object.<string, Object>}
          */
-        this._blocks = {};
+        this._blocks = Object.create(null);
 
         /**
          * All top-level scripts in the workspace.
@@ -50,24 +50,24 @@ class Blocks {
              * Cache block inputs by block id
              * @type {object.<string, !Array.<object>>}
              */
-            inputs: {},
+            inputs: Object.create(null),
             /**
              * Cache procedure Param Names by block id
              * @type {object.<string, ?Array.<string>>}
              */
-            procedureParamNames: {},
+            procedureParamNames: Object.create(null),
             /**
              * Cache procedure definitions by block id
              * @type {object.<string, ?string>}
              */
-            procedureDefinitions: {},
+            procedureDefinitions: Object.create(null),
 
             /**
              * A cache for execute to use and store on. Only available to
              * execute.
              * @type {object.<string, object>}
              */
-            _executeCached: {},
+            _executeCached: Object.create(null),
 
             /**
              * A cache of block IDs and targets to start threads on as they are
@@ -80,19 +80,25 @@ class Blocks {
              * A cache of hat opcodes to collection of theads to execute.
              * @type {object.<string, object>}
              */
-            scripts: {},
+            scripts: Object.create(null),
 
             /**
-             * tw: A cache of top block (usually hat, but not always) opcodes to compiled scripts.
-             * @type {object.<string, object>}
+             * Maps top block to compiled script, or null if the script is not compilable.
+             * @type {Map<string, import('../compiler/compile').CompiledScript|null>}
              */
-            compiledScripts: {},
-            
+            compiledScripts: new Map(),
+
             /**
-             * tw: A cache of procedure code opcodes to a parsed intermediate representation
-             * @type {object.<string, object>}
+             * Maps procedure variants to compiled script.
+             * @type {Map<string, import('../compiler/compile').CompiledScript>}
              */
-            compiledProcedures: {},
+            compiledProcedures: new Map(),
+
+            /**
+             * Maps procedure variants to intermediate representation.
+             * @type {Map<string, import('../compiler/intermediate').IntermediateScript>}
+             */
+            intermediateProcedures: new Map(),
 
             /**
              * tw: Whether populateProcedureCache has been run
@@ -110,42 +116,6 @@ class Blocks {
          * @type {boolean}
          */
         this.forceNoGlow = optNoGlow || false;
-    }
-
-    /**
-     * Get the cached compilation result of a block.
-     * @param {string} blockId ID of the top block.
-     * @returns {{success: boolean; value: any}|null} Cached success or error, or null if there is no cached value.
-     */
-    getCachedCompileResult (blockId) {
-        if (Object.prototype.hasOwnProperty.call(this._cache.compiledScripts, blockId)) {
-            return this._cache.compiledScripts[blockId];
-        }
-        return null;
-    }
-
-    /**
-     * Set the cached compilation result of a script.
-     * @param {string} blockId ID of the top block.
-     * @param {*} value The compilation result to store.
-     */
-    cacheCompileResult (blockId, value) {
-        this._cache.compiledScripts[blockId] = {
-            success: true,
-            value: value
-        };
-    }
-
-    /**
-     * Set the cached error of a script.
-     * @param {string} blockId ID of the top block.
-     * @param {*} error The error to store.
-     */
-    cacheCompileError (blockId, error) {
-        this._cache.compiledScripts[blockId] = {
-            success: false,
-            value: error
-        };
     }
 
     /**
@@ -383,7 +353,7 @@ class Blocks {
 
     duplicate () {
         const newBlocks = new Blocks(this.runtime, this.forceNoGlow);
-        newBlocks._blocks = Clone.simple(this._blocks);
+        newBlocks._blocks = Object.assign(Object.create(null), Clone.simple(this._blocks));
         newBlocks._scripts = Clone.simple(this._scripts);
         return newBlocks;
     }
@@ -614,14 +584,15 @@ class Blocks {
      * Reset all runtime caches.
      */
     resetCache () {
-        this._cache.inputs = {};
-        this._cache.procedureParamNames = {};
-        this._cache.procedureDefinitions = {};
-        this._cache._executeCached = {};
+        this._cache.inputs = Object.create(null);
+        this._cache.procedureParamNames = Object.create(null);
+        this._cache.procedureDefinitions = Object.create(null);
+        this._cache._executeCached = Object.create(null);
         this._cache._monitored = null;
-        this._cache.scripts = {};
-        this._cache.compiledScripts = {};
-        this._cache.compiledProcedures = {};
+        this._cache.scripts = Object.create(null);
+        this._cache.compiledScripts = new Map();
+        this._cache.compiledProcedures = new Map();
+        this._cache.intermediateProcedures = new Map();
         this._cache.proceduresPopulated = false;
     }
 
@@ -643,6 +614,10 @@ class Blocks {
         // Does the block already exist?
         // Could happen, e.g., for an unobscured shadow.
         if (Object.prototype.hasOwnProperty.call(this._blocks, block.id)) {
+            return;
+        }
+        // No prototype pollution.
+        if (block.id === '__proto__') {
             return;
         }
         // Create new block.
@@ -716,9 +691,11 @@ class Blocks {
                     });
                 }
             }
+            this.resetCache();
             break;
         case 'mutation':
             block.mutation = mutationAdapter(args.value);
+            this.resetCache();
             break;
         case 'checkbox': {
             // A checkbox usually has a one to one correspondence with the monitor
@@ -784,13 +761,13 @@ class Blocks {
                     }));
                 }
             }
+
+            this._cache._monitored = null;
             break;
         }
         }
 
         this.emitProjectChanged();
-
-        this.resetCache();
     }
 
     /**
@@ -1235,11 +1212,7 @@ class Blocks {
             if (typeof varType === 'string') {
                 xmlString += ` variabletype="${xmlEscape(varType)}"`;
             }
-            let value = blockField.value;
-            if (typeof value === 'string') {
-                value = xmlEscape(blockField.value);
-            }
-            xmlString += `>${value}</field>`;
+            xmlString += `>${xmlEscape(String(blockField.value))}</field>`;
         }
         // Add blocks connected to the next connection.
         if (block.next) {
@@ -1250,29 +1223,19 @@ class Blocks {
     }
 
     /**
-     * Recursively encode a mutation object to XML.
+     * Encode a mutation object to XML.
      * @param {!object} mutation Object representing a mutation.
      * @return {string} XML string representing a mutation.
      */
     mutationToXML (mutation) {
-        let mutationString = `<${mutation.tagName}`;
+        let mutationString = '<mutation';
         for (const prop in mutation) {
-            if (prop === 'children' || prop === 'tagName') continue;
-            let mutationValue = (typeof mutation[prop] === 'string') ?
-                xmlEscape(mutation[prop]) : mutation[prop];
-
+            if (prop === 'children' || prop === 'tagName' || !/^[a-z_][\w-]*$/i.test(prop)) continue;
             // Handle dynamic extension blocks
-            if (prop === 'blockInfo') {
-                mutationValue = xmlEscape(JSON.stringify(mutation[prop]));
-            }
-
-            mutationString += ` ${prop}="${mutationValue}"`;
+            const value = prop === 'blockInfo' ? JSON.stringify(mutation[prop]) : String(mutation[prop]);
+            mutationString += ` ${prop}="${xmlEscape(value)}"`;
         }
-        mutationString += '>';
-        for (let i = 0; i < mutation.children.length; i++) {
-            mutationString += this.mutationToXML(mutation.children[i]);
-        }
-        mutationString += `</${mutation.tagName}>`;
+        mutationString += '></mutation>';
         return mutationString;
     }
 

@@ -1,0 +1,77 @@
+// TW Snapshot
+// Input SHA-256: 5eb813cef5d0f8dd59df3063d48b6146b53b917601fde7579761dd6c8e9a49f9
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+runtime.ext_scratch3_looks._say("plan 6", target);
+b0();
+runtime.ext_scratch3_looks._say("end", target);
+retire(); return;
+});
+var b0 = getProcedure("Wtest");
+})
+
+// Sprite1 Wtest
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_test () {
+let t;
+b0.value = "abc";
+b1.value = 0;
+var v0 = b0.value;
+var v1 = b1.value;
+var a0 = 0; while (a0 < 3) { a0++; v0 = a0;
+if ((v0 === 2)) {
+runtime.ext_scratch3_looks._say("pass variable is a number inside the loop", target);
+}
+v1 = (v1 + v0);
+}
+b0.value = v0;
+b1.value = v1;
+if ((b1.value === 6)) {
+runtime.ext_scratch3_looks._say("pass loop ran three times", target);
+} else {
+runtime.ext_scratch3_looks._say("fail loop ran three times", target);
+}
+if (((((t = +b0.value) === t ? t : 0) + 1) === 4)) {
+runtime.ext_scratch3_looks._say("pass variable is a number after the loop", target);
+} else {
+runtime.ext_scratch3_looks._say("fail variable is a number after the loop", target);
+}
+b0.value = "abc";
+var v2 = b0.value;
+var a1 = 0; while (a1 < 0) { a1++; v2 = a1;
+}
+b0.value = v2;
+if (((((t = +b0.value) === t ? t : 0) + 1) === 1)) {
+runtime.ext_scratch3_looks._say("pass zero iterations keep the old value", target);
+} else {
+runtime.ext_scratch3_looks._say("fail zero iterations keep the old value", target);
+}
+b0.value = 1;
+var v3 = b0.value;
+var a2 = 0; while (a2 < 2) { a2++; v3 = a2;
+v3 = "abc";
+}
+b0.value = v3;
+if (((((t = +b0.value) === t ? t : 0) + 1) === 1)) {
+runtime.ext_scratch3_looks._say("pass body can replace the variable", target);
+} else {
+runtime.ext_scratch3_looks._say("fail body can replace the variable", target);
+}
+b0.value = "abc";
+var v4 = b0.value;
+var a3 = 0; while (a3 < 1) { a3++; v4 = a3;
+var a4 = 0; while (a4 < 2) { a4++; v4 = a4;
+if ((v4 === 2)) {
+runtime.ext_scratch3_looks._say("pass nested loops using the same variable", target);
+}
+}
+v4 = "abc";
+}
+b0.value = v4;
+return "";
+});
+var b0 = stage.variables["!NZm%`yPpE-PFUfzFr5?"];
+var b1 = stage.variables["eKVd6BFGwe}jhv!Hger@"];
+})

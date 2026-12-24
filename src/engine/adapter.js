@@ -67,7 +67,7 @@ const domToBlock = function (blockDOM, blocks, isTopBlock, parent) {
             const fieldName = xmlChild.attribs.name;
             // Add id in case it is a variable field
             const fieldId = xmlChild.attribs.id;
-            let fieldData = '';
+            let fieldData;
             if (xmlChild.children.length > 0 && xmlChild.children[0].data) {
                 fieldData = xmlChild.children[0].data;
             } else {
@@ -170,7 +170,7 @@ const adapter = function (e) {
     if (typeof e !== 'object') return;
     if (typeof e.xml !== 'object') return;
 
-    return domToBlocks(html.parseDOM(e.xml.outerHTML, {decodeEntities: true}));
+    return domToBlocks(html.parseDocument(e.xml.outerHTML, {decodeEntities: true}).children);
 };
 
 module.exports = adapter;

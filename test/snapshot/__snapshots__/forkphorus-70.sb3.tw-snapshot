@@ -1,0 +1,48 @@
+// TW Snapshot
+// Input SHA-256: 25ae3486d45378eb1c50784721d62d71d790c4687871f5961f731f1880137db2
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+b0(compareEqual(("0123").charAt(1 - 1), 0),"letter 1 of 0123 is 0");
+b1("");
+retire(); return;
+});
+var b0 = getProcedure("ZassertTrue %b %s");
+var b1 = getProcedure("ZOK %s");
+})
+
+// Sprite1 ZassertTrue %b %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_assertTrue__ (p0,p1) {
+if (!toBoolean(p0)) {
+b0(p1);
+}
+return "";
+});
+var b0 = getProcedure("ZFAIL %s");
+})
+
+// Sprite1 ZOK %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 ZFAIL %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})

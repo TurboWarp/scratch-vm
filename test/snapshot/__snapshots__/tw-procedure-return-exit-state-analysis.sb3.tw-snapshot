@@ -2,23 +2,25 @@
 // Input SHA-256: ba05d0668b241691f367aeab92d9a7893990aefc04b96e28a757b61c2725b28b
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-const b1 = stage.variables[",ea{fAW5kF+a,G5W.|*L"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
 runtime.ext_scratch3_looks._say("plan 1", target);
-b0.value = thread.procedures["Zeval"]();
-if (((toNotNaN(+b1.value) + 0) === 0)) {
+b0.value = b1();
+if (((((t = +b2.value) === t ? t : 0) + 0) === 0)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = getProcedure("Zeval");
+var b2 = stage.variables[",ea{fAW5kF+a,G5W.|*L"];
+})
 
 // Sprite1 Zeval
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables[",ea{fAW5kF+a,G5W.|*L"];
-return function funXYZ_eval () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_eval () {
 b0.value = "s";
 if (((1 + 1) === 2)) {
 return "";
@@ -26,4 +28,6 @@ return "";
 b0.value = 0;
 return "";
 return "";
-}; })
+});
+var b0 = stage.variables[",ea{fAW5kF+a,G5W.|*L"];
+})

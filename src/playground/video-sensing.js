@@ -3,15 +3,15 @@
     const INTERVAL = 33;
 
     const video = document.createElement('video');
-    navigator.getUserMedia({
+    navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
             width: {min: 480, ideal: 640},
             height: {min: 360, ideal: 480}
         }
-    }, stream => {
+    }).then(stream => {
         video.autoplay = true;
-        video.src = window.URL.createObjectURL(stream);
+        video.srcObject = stream;
         // Get the track to hint to the browser the stream needs to be running
         // even though we don't add the video tag to the DOM.
         stream.getTracks();
@@ -20,12 +20,11 @@
             video.height = video.videoHeight;
         });
     }, err => {
-        // eslint-disable-next-line no-console
         console.log(err);
     });
 
-    const VideoMotion = window.Scratch3VideoSensingDebug.VideoMotion;
-    const VideoMotionView = window.Scratch3VideoSensingDebug.VideoMotionView;
+    const VideoMotion = require('../extensions/scratch3_video_sensing/library');
+    const VideoMotionView = require('../extensions/scratch3_video_sensing/view');
 
     // Create motion detector
     const motion = new VideoMotion();
@@ -123,7 +122,6 @@
             }
             views.forEach(_view => _view.active && _view.draw());
         } catch (error) {
-            // eslint-disable-next-line no-console
             console.error(error.stack || error);
             clearTimeout(timeoutId);
         }

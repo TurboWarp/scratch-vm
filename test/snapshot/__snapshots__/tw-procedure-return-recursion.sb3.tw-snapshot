@@ -2,71 +2,87 @@
 // Input SHA-256: b1802636bbbd479dcf8634a525798c5b4dd9b0201cf6af6f5b4879455368c328
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 18", target);
 b0.value = 0;
-b1.value = (yield* thread.procedures["Znon warp recursion should yield %s"](8));
-if ((toNotNaN(+b0.value) === 4)) {
+b1.value = (yield* b2(8));
+if ((((t = +b0.value) === t ? t : 0) === 4)) {
 runtime.ext_scratch3_looks._say("pass non warp recursion yields", target);
 }
 b0.value = 0;
-b1.value = thread.procedures["Wwarp recursion should not yield %s"](8);
-if ((b0.value === 0)) {
+b1.value = b3(8);
+if (compareEqual(b0.value, 0)) {
 runtime.ext_scratch3_looks._say("pass warp recursion does not yield", target);
 }
 b0.value = 0;
-b1.value = (yield* thread.procedures["Zfib %s"](7));
-if ((toNotNaN(+b0.value) === 20)) {
+b1.value = (yield* b4(7));
+if ((((t = +b0.value) === t ? t : 0) === 20)) {
 runtime.ext_scratch3_looks._say("pass non warp fib yielded", target);
 }
-yield* thread.procedures["Zrecursing yields between each %s"]("initial");
-yield* thread.procedures["Zrecursing arguments eval order %s %s %s %s"]("initial","","","");
+yield* b5("initial");
+yield* b6("initial","","","");
 runtime.stopForTarget(target, thread);
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b2 = getProcedure("Znon warp recursion should yield %s");
+var b3 = getProcedure("Wwarp recursion should not yield %s");
+var b4 = getProcedure("Zfib %s");
+var b5 = getProcedure("Zrecursing yields between each %s");
+var b6 = getProcedure("Zrecursing arguments eval order %s %s %s %s");
+})
 
 // Sprite1 Znon warp recursion should yield %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-return function* genXYZ_non_warp_recursion_s (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_non_warp_recursion_s (p0) {
+let t;
 if (compareGreaterThan(p0, 0)) {
-return (yield* yieldThenCallGenerator(thread.procedures["Znon warp recursion should yield %s"], (toNotNaN(+p0) - 1)));
+return (yield* yieldThenCallGenerator(b0, (((t = +p0) === t ? t : 0) - 1)));
 }
 return "";
-}; })
+});
+var b0 = getProcedure("Znon warp recursion should yield %s");
+})
 
 // Sprite1 Wwarp recursion should not yield %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-return function funXYZ_warp_recursion_shoul (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_warp_recursion_shoul (p0) {
+let t;
 if (compareGreaterThan(p0, 0)) {
-return thread.procedures["Wwarp recursion should not yield %s"]((toNotNaN(+p0) - 1));
+return b0((((t = +p0) === t ? t : 0) - 1));
 }
 return "";
-}; })
+});
+var b0 = getProcedure("Wwarp recursion should not yield %s");
+})
 
 // Sprite1 Zfib %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-return function* genXYZ_fib_ (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_fib_ (p0) {
+let t;
 if (compareLessThan(p0, 2)) {
 return p0;
 } else {
-return (toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zfib %s"], (toNotNaN(+p0) - 1)))) + toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zfib %s"], (toNotNaN(+p0) - 2)))));
+return (((t = +(yield* yieldThenCallGenerator(b0, (((t = +p0) === t ? t : 0) - 1)))) === t ? t : 0) + ((t = +(yield* yieldThenCallGenerator(b0, (((t = +p0) === t ? t : 0) - 2)))) === t ? t : 0));
 }
 return "";
-}; })
+});
+var b0 = getProcedure("Zfib %s");
+})
 
 // Sprite1 Zrecursing yields between each %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ_recursing_yields_bet (p0) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_recursing_yields_bet (p0) {
+let t;
 if ((("" + p0).toLowerCase() === "initial".toLowerCase())) {
 b0.value = 0;
-b1.value = (toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 1))) + toNotNaN((toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 1))) + toNotNaN((toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 2))) + toNotNaN((toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 2))) + toNotNaN((toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 3))) + toNotNaN(+(yield* yieldThenCallGenerator(thread.procedures["Zrecursing yields between each %s"], 3))))))))))));
-if ((toNotNaN(+b0.value) === 3)) {
+b1.value = (((t = +(yield* yieldThenCallGenerator(b2, 1))) === t ? t : 0) + ((t = (((t = +(yield* yieldThenCallGenerator(b2, 1))) === t ? t : 0) + ((t = (((t = +(yield* yieldThenCallGenerator(b2, 2))) === t ? t : 0) + ((t = (((t = +(yield* yieldThenCallGenerator(b2, 2))) === t ? t : 0) + ((t = (((t = +(yield* yieldThenCallGenerator(b2, 3))) === t ? t : 0) + ((t = +(yield* yieldThenCallGenerator(b2, 3))) === t ? t : 0))) === t ? t : 0))) === t ? t : 0))) === t ? t : 0))) === t ? t : 0));
+if ((((t = +b0.value) === t ? t : 0) === 3)) {
 runtime.ext_scratch3_looks._say("pass recursing between calls yields final", target);
 } else {
 runtime.ext_scratch3_looks._say("fail recursing between calls yields final", target);
@@ -79,18 +95,19 @@ runtime.ext_scratch3_looks._say(("fail recursing between calls yields " + ("" + 
 }
 }
 return "";
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b1 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b2 = getProcedure("Zrecursing yields between each %s");
+})
 
 // Sprite1 Zrecursing arguments eval order %s %s %s %s
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["4HH82mPlVMOONdl(Ot*7"];
-const b1 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-const b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
-return function* genXYZ_recursing_arguments_ (p0,p1,p2,p3) {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_recursing_arguments_ (p0,p1,p2,p3) {
 if ((("" + p0).toLowerCase() === "initial".toLowerCase())) {
 b0.value = [];
 b1.value = 0;
-b2.value = (yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 1",(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 2",(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 3",(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 4","","","")),(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 5","","","")),(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 6","","","")))),"","")),"",(yield* yieldThenCallGenerator(thread.procedures["Zrecursing arguments eval order %s %s %s %s"], "child 7","","",""))));
+b2.value = (yield* yieldThenCallGenerator(b3, "child 1",(yield* yieldThenCallGenerator(b3, "child 2",(yield* yieldThenCallGenerator(b3, "child 3",(yield* yieldThenCallGenerator(b3, "child 4","","","")),(yield* yieldThenCallGenerator(b3, "child 5","","","")),(yield* yieldThenCallGenerator(b3, "child 6","","","")))),"","")),"",(yield* yieldThenCallGenerator(b3, "child 7","","",""))));
 if ((("" + (b0.value[1 - 1] ?? "")).toLowerCase() === "1/child 4".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass recurse arg order - 1", target);
 }
@@ -117,18 +134,23 @@ runtime.ext_scratch3_looks._say("pass recurse arg order - length is correct", ta
 }
 } else {
 b0.value.push((("" + b1.value) + ("/" + ("" + p0))));
-b0._monitorUpToDate = false;
 }
 return "";
-}; })
+});
+var b0 = stage.variables["4HH82mPlVMOONdl(Ot*7"];
+var b1 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+var b2 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b3 = getProcedure("Zrecursing arguments eval order %s %s %s %s");
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+const thread = globalState.thread;
 b0.value = 0;
 while (true) {
-b0.value = (toNotNaN(+b0.value) + 1);
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
 thread.timer = timer();
 var a0 = Math.max(0, 1000 * -1);
 runtime.requestRedraw();
@@ -140,4 +162,6 @@ thread.timer = null;
 yield;
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["Go=PJS7BFXYo_qi2S:kQ"];
+})

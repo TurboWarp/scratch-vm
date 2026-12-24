@@ -40,7 +40,7 @@ const mutationAdpater = function (mutation) {
     if (typeof mutation === 'object') {
         mutationParsed = mutation;
     } else {
-        mutationParsed = html.parseDOM(mutation)[0];
+        mutationParsed = html.parseDocument(mutation, {decodeEntities: false}).children[0];
     }
     return mutatorTagToObject(mutationParsed);
 };

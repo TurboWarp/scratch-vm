@@ -55,8 +55,8 @@ const InputType = {
     NUMBER_WHOLE: 0x00A,
     /** Any integer. Equal to NUMBER_POS_INT | NUMBER_ANY_ZERO | NUMBER_NEG_INT */
     NUMBER_INT: 0x03A,
-    /** Any number that works as an array index. Equal to NUMBER_INT | NUMBER_INF | NUMBER_NAN */
-    NUMBER_INDEX: 0x1BB,
+    /** Any number that can be used to index a list or string without rounding. Equal to NUMBER_INT | NUMBER_INF */
+    NUMBER_INDEX: 0x0BB,
     /** Any fractional non-integer numbers. Equal to NUMBER_POS_FRACT | NUMBER_NEG_FRACT */
     NUMBER_FRACT: 0x44,
     /** Any real number. Equal to NUMBER_POS_REAL | NUMBER_ANY_ZERO | NUMBER_NEG_REAL */

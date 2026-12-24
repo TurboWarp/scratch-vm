@@ -7,7 +7,6 @@ const oldRequire = Module.prototype.require;
 Module.prototype.require = function (target) {
     if (target.indexOf('/') === -1 || target.startsWith('@')) {
         // we really do just want to forward the arguments here
-        // eslint-disable-next-line prefer-rest-params
         return oldRequire.apply(this, arguments);
     }
 

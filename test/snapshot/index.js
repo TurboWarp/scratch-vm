@@ -5,8 +5,6 @@ const Snapshot = require('./lib.js');
  * CLI for testing and generating snapshot tests.
  */
 
-/* eslint-disable no-console */
-
 const RESET = `\u001b[0m`;
 const BOLD = '\u001b[1m';
 const RED = '\u001b[31m';

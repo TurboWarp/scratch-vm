@@ -1,5 +1,4 @@
 // @ts-check
-/* eslint-disable no-eval */
 
 /**
  * @returns {boolean} true if the nullish coalescing operator (x ?? y) is supported.

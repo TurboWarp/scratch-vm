@@ -2,18 +2,19 @@
 // Input SHA-256: 2ae215411916e72c845c0f613d5b93f017b16af3010c6f4b0bbb3d1087eec301
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
 runtime.ext_scratch3_looks._say("plan 1", target);
-yield* thread.procedures["Wrun without screen refresh"]();
+yield* b0();
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = getProcedure("Wrun without screen refresh");
+})
 
 // Sprite1 Wrun without screen refresh
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["F?*}X,`9XBpN_[piGRrz"];
-return function* genXYZ_run_without_screen_r () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ_run_without_screen_r () {
 b0.value = ((daysSince2000() * 86400) + 3);
 runtime.ioDevices.clock.resetProjectTimer();
 while (!((runtime.ioDevices.clock.projectTimer() > 0.1) || compareGreaterThan((daysSince2000() * 86400), b0.value))) {
@@ -23,4 +24,6 @@ if (compareLessThan((daysSince2000() * 86400), b0.value)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 return "";
-}; })
+});
+var b0 = stage.variables["F?*}X,`9XBpN_[piGRrz"];
+})

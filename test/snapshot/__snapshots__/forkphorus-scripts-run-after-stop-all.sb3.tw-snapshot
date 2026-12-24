@@ -1,0 +1,103 @@
+// TW Snapshot
+// Input SHA-256: 53f9471a2e476b366db519bae1d739833c0210dd92ca501a29a3dfce9a1f960d
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "3loop" });
+retire(); return;
+});
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+while (!compareGreaterThan(b0.value, 2)) {
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
+yield;
+}
+if ((((t = +b1.value) === t ? t : 0) === 1)) {
+b2("");
+} else {
+if (compareEqual(b1.value, 0)) {
+b3("variable 1 haven't been incremented");
+} else {
+b3("variable 1 got incremented multiple times");
+}
+}
+retire(); return;
+});
+var b0 = stage.variables["5*)/o6gQzEw)31Ah!j:j"];
+var b1 = stage.variables["sYUvu8`..xuGcWX3!B1k"];
+var b2 = getProcedure("ZOK %s");
+var b3 = getProcedure("ZFAIL %s");
+})
+
+// Sprite1 ZOK %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 ZFAIL %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+b0.value = 0;
+b1.value = 0;
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "1" });
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "2" });
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "3" });
+retire(); return;
+});
+var b0 = stage.variables["sYUvu8`..xuGcWX3!B1k"];
+var b1 = stage.variables["5*)/o6gQzEw)31Ah!j:j"];
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+runtime.stopAll();
+retire(); return;
+retire(); return;
+});
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "1loop" });
+retire(); return;
+});
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+while (true) {
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
+yield;
+}
+retire(); return;
+});
+var b0 = stage.variables["sYUvu8`..xuGcWX3!B1k"];
+})

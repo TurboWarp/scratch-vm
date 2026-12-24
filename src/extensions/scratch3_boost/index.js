@@ -18,7 +18,6 @@ const log = require('../../util/log');
  * Icon svg to be displayed at the left edge of each extension block, encoded as a data URI.
  * @type {string}
  */
-// eslint-disable-next-line max-len
 const iconURI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAMAAAC5zwKfAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAACpQTFRF////6+zskJmy3+Hk6N/b+YZO/2Ya6dfO9/j5vsPSlZ62////fIel5ufo1AuBvgAAAAF0Uk5TAEDm2GYAAADNSURBVHja7dfRDoMgDIXhuQmbpbz/645JsspKOiM1u9j5E7gw8YtCSPSCEEII/VlE/aEjskeJ2LEXya6tYDLK79KOfgWm5AhOOU91HgftbJCoN46C+yJvkJ3XEKAJ6ujhBYo4BOaPblcRh0ERvUARh8A5xBhmQ2TW51uffQFDLIXciM0p1meaWCdgXLv3xfZ2eebvYO5VCWGMVVWvbIML89KA9cpmVptig1xqwHplMwso+YJuryy5bIpjZ4HZrZNA19w/OPE3gBBCCB3vCQkmeCf31OYLAAAAAElFTkSuQmCC';
 
 /**
@@ -1153,7 +1152,7 @@ class Boost {
         }
 
         // Set input format for tilt or distance sensor
-        let mode = null;
+        let mode;
         let delta = 1;
 
         switch (type) {
@@ -1915,7 +1914,7 @@ class Scratch3BoostBlocks {
      * @return {number} - returns the motor's position.
      */
     getMotorPosition (args) {
-        let portID = null;
+        let portID;
         switch (args.MOTOR_REPORTER_ID) {
 
         case BoostMotorLabel.A:

@@ -1,0 +1,53 @@
+// TW Snapshot
+// Input SHA-256: 930b81005746fcf09490be69206cf92f6b882a8d4d66ef9cfa19139090131aad
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
+b0(((5 + ((t = +("" + "+")) === t ? t : 0)) === 5),1);
+b0(((5 + ((t = +("" + "-")) === t ? t : 0)) === 5),2);
+b0(((5 + ((t = +("" + "x")) === t ? t : 0)) === 5),3);
+b0(((5 + ((t = +("" + "-=-2398749")) === t ? t : 0)) === 5),4);
+b0(((5 + ((t = +("" + "")) === t ? t : 0)) === 5),5);
+b1("");
+retire(); return;
+});
+var b0 = getProcedure("ZassertTrue %b %s");
+var b1 = getProcedure("ZOK %s");
+})
+
+// Sprite1 ZassertTrue %b %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_assertTrue__ (p0,p1) {
+if (!toBoolean(p0)) {
+b0(p1);
+}
+return "";
+});
+var b0 = getProcedure("ZFAIL %s");
+})
+
+// Sprite1 ZOK %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 ZFAIL %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})

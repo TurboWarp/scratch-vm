@@ -7,6 +7,7 @@ const jsexecute = require('./jsexecute');
 const environment = require('./environment');
 const {StackOpcode, InputOpcode, InputType} = require('./enums.js');
 const oldCompilerCompatibility = require('./old-compiler-compatibility.js');
+const Sampler = require('../engine/tw-sampler.js');
 
 // These imports are used by jsdoc comments but eslint doesn't know that
 /* eslint-disable no-unused-vars */
@@ -22,9 +23,6 @@ const {
 /**
  * @fileoverview Convert intermediate representations to JavaScript functions.
  */
-
-/* eslint-disable max-len */
-/* eslint-disable prefer-template */
 
 const sanitize = string => {
     if (typeof string !== 'string') {
@@ -58,6 +56,11 @@ const isSafeInputForEqualsOptimization = (input, other) => {
     if (input.opcode !== InputOpcode.CONSTANT) return false;
     // Only optimize when the constant can always be thought of as a number
     if (input.isAlwaysType(InputType.NUMBER) || input.isAlwaysType(InputType.STRING_NUM)) {
+        if (!Number.isFinite(+input.inputs.value) && other.isSometimesType(InputType.STRING_NAN)) {
+            // Never optimize Infinity or -Infinity if the other input can be a non-numeric string.
+            // eg. "infinity" is NaN as a number, but '< "infinity" = Infinity >' is true.
+            return false;
+        }
         if (other.isSometimesType(InputType.NUMBER_NAN | InputType.STRING_NAN | InputType.BOOLEAN_INTERPRETABLE)) {
             // Never optimize 0 if the other input can be NaN, '' or a boolean.
             // eg. if '< 0 = "" >' was optimized it would turn into `0 === +""`,
@@ -118,13 +121,33 @@ class JSGenerator {
         this.currentFrame = null;
 
         this.localVariables = new VariablePool('a');
+        this._inlinedVariablesPool = new VariablePool('v');
         this._setupVariablesPool = new VariablePool('b');
         this._setupVariables = {};
+        this.usesTemporaryLocal = false;
+        this.usesThread = false;
+
+        /**
+         * Scalar variables that the current loop keeps in JS variables. Maps variable ID to JS variable name.
+         * @type {Map<string, string>|null}
+         */
+        this.inlinedVariables = null;
 
         this.descendedIntoModulo = false;
         this.isInHat = false;
 
         this.debug = this.target.runtime.debug;
+
+        const sampler = this.target.runtime.sampler;
+        /**
+         * The current sampler, iff sampling is enabled.
+         * @type {import('../engine/tw-sampler.js')|null}
+         */
+        this.sampler = sampler.enableCommands ? sampler : null;
+        /**
+         * ID of the current command block being sampled.
+         */
+        this.currentSamplerLocation = -1;
 
         this.oldCompilerStub = new oldCompilerCompatibility.JSGeneratorStub(this);
     }
@@ -181,16 +204,20 @@ class JSGenerator {
         case InputOpcode.CAST_BOOLEAN:
             return `toBoolean(${this.descendInput(node.target)})`;
         case InputOpcode.CAST_NUMBER:
-            if (node.target.isAlwaysType(InputType.BOOLEAN_INTERPRETABLE)) {
-                return `(+${this.descendInput(node.target.toType(InputType.BOOLEAN))})`;
+            if (node.target.isAlwaysType(InputType.BOOLEAN)) {
+                return `(+${this.descendInput(node.target)})`;
             }
+            this.usesTemporaryLocal = true;
             if (node.target.isAlwaysType(InputType.NUMBER_OR_NAN)) {
-                return `toNotNaN(${this.descendInput(node.target)})`;
+                return `((t = ${this.descendInput(node.target)}) === t ? t : 0)`;
             }
-            return `toNotNaN(+${this.descendInput(node.target)})`;
+            return `((t = +${this.descendInput(node.target)}) === t ? t : 0)`;
         case InputOpcode.CAST_NUMBER_OR_NAN:
             return `(+${this.descendInput(node.target)})`;
         case InputOpcode.CAST_NUMBER_INDEX:
+            if (node.target.isAlwaysType(InputType.NUMBER_INDEX | InputType.NUMBER_NAN)) {
+                return `(${this.descendInput(node.target)} || 0)`;
+            }
             return `(${this.descendInput(node.target.toType(InputType.NUMBER_OR_NAN))} | 0)`;
         case InputOpcode.CAST_STRING:
             return `("" + ${this.descendInput(node.target)})`;
@@ -202,6 +229,7 @@ class JSGenerator {
             return `(${this.generateCompatibilityLayerCall(node, false)})`;
 
         case InputOpcode.OLD_COMPILER_COMPATIBILITY_LAYER:
+            this.usesThread = true;
             return this.oldCompilerStub.descendInputFromNewCompiler(block);
 
         case InputOpcode.CONSTANT:
@@ -234,6 +262,9 @@ class JSGenerator {
             return `listContents(${this.referenceVariable(node.list)})`;
         case InputOpcode.LIST_GET: {
             if (environment.supportsNullishCoalescing) {
+                if (node.index.isAlwaysType(InputType.NUMBER_INDEX | InputType.NUMBER_NAN)) {
+                    return `(${this.referenceVariable(node.list)}.value[${this.descendInput(node.index)} - 1] ?? "")`;
+                }
                 if (node.index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN)) {
                     return `(${this.referenceVariable(node.list)}.value[${this.descendInput(node.index.toType(InputType.NUMBER_INDEX))} - 1] ?? "")`;
                 }
@@ -244,7 +275,7 @@ class JSGenerator {
             return `listGet(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.index)})`;
         }
         case InputOpcode.LIST_INDEX_OF:
-            return `listIndexOf(${this.referenceVariable(node.list)}, ${this.descendInput(node.item)})`;
+            return `(listFind(${this.referenceVariable(node.list)}.value, ${this.descendInput(node.item)}) + 1)`;
         case InputOpcode.LIST_LENGTH:
             return `${this.referenceVariable(node.list)}.value.length`;
 
@@ -290,7 +321,7 @@ class JSGenerator {
         case InputOpcode.OP_CONTAINS:
             return `(${this.descendInput(node.string)}.toLowerCase().indexOf(${this.descendInput(node.contains)}.toLowerCase()) !== -1)`;
         case InputOpcode.OP_COS:
-            return `(Math.round(Math.cos((Math.PI * ${this.descendInput(node.value)}) / 180) * 1e10) / 1e10)`;
+            return `cos(${this.descendInput(node.value)})`;
         case InputOpcode.OP_DIVIDE:
             return `(${this.descendInput(node.left)} / ${this.descendInput(node.right)})`;
         case InputOpcode.OP_EQUALS: {
@@ -357,14 +388,28 @@ class JSGenerator {
             return `compareLessThan(${this.descendInput(left)}, ${this.descendInput(right)})`;
         }
         case InputOpcode.OP_LETTER_OF:
-            return `((${this.descendInput(node.string)})[${this.descendInput(node.letter)} - 1] || "")`;
+            return `(${this.descendInput(node.string)}).charAt(${this.descendInput(node.letter)} - 1)`;
         case InputOpcode.OP_LOG_E:
             return `Math.log(${this.descendInput(node.value)})`;
         case InputOpcode.OP_LOG_10:
             return `(Math.log(${this.descendInput(node.value)}) / Math.LN10)`;
-        case InputOpcode.OP_MOD:
+        case InputOpcode.OP_MOD: {
             this.descendedIntoModulo = true;
-            return `mod(${this.descendInput(node.left)}, ${this.descendInput(node.right)})`;
+            const left = this.descendInput(node.left);
+            if (node.right.opcode === InputOpcode.CONSTANT) {
+                const modulus = node.right.inputs.value;
+                if (modulus >= 1 && modulus <= 2 ** 53 && 2 ** Math.round(Math.log2(modulus)) === modulus) {
+                    // Powers of 2 up to 2^31 can be optimized via bitwise operations.
+                    if (modulus <= 2 ** 31 && !node.left.isSometimesType(InputType.NUMBER_FRACT)) {
+                        this.usesTemporaryLocal = true;
+                        return `((t = ${left}) & ${modulus - 1} || t * 0)`;
+                    }
+                    // Powers of 2 up to 2^53 can be optimized via targeted float operations.
+                    return `modPowerOfTwo(${left}, ${modulus})`;
+                }
+            }
+            return `mod(${left}, ${this.descendInput(node.right)})`;
+        }
         case InputOpcode.OP_MULTIPLY:
             return `(${this.descendInput(node.left)} * ${this.descendInput(node.right)})`;
         case InputOpcode.OP_NOT:
@@ -382,7 +427,7 @@ class JSGenerator {
         case InputOpcode.OP_ROUND:
             return `Math.round(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SIN:
-            return `(Math.round(Math.sin((Math.PI * ${this.descendInput(node.value)}) / 180) * 1e10) / 1e10)`;
+            return `sin(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SQRT:
             return `Math.sqrt(${this.descendInput(node.value)})`;
         case InputOpcode.OP_SUBTRACT:
@@ -397,15 +442,19 @@ class JSGenerator {
             const procedureVariant = node.variant;
             const procedureData = this.ir.procedures[procedureVariant];
             if (procedureData.stack === null) {
-                // TODO still need to evaluate arguments for side effects
-                return '""';
+                // Still need to evaluate arguments for side effects.
+                if (node.arguments.length === 0) {
+                    return '""';
+                }
+                const args = node.arguments.map(input => `void (${this.descendInput(input)})`);
+                return `(${args.join(', ')}, "")`;
             }
 
             // Recursion makes this complicated because:
             //  - We need to yield *between* each call in the same command block
             //  - We need to evaluate arguments *before* that yield happens
 
-            const procedureReference = `thread.procedures["${sanitize(procedureVariant)}"]`;
+            const procedureReference = this.evaluateOnce(`getProcedure("${sanitize(procedureVariant)}")`);
             const args = [];
             for (const input of node.arguments) {
                 args.push(this.descendInput(input));
@@ -494,7 +543,7 @@ class JSGenerator {
             return 'runtime.ioDevices.keyboard.getLastKeyPressed()';
 
         case InputOpcode.VAR_GET:
-            return `${this.referenceVariable(node.variable)}.value`;
+            return this.referenceScalar(node.variable);
 
         default:
             log.warn(`JS: Unknown input: ${block.opcode}`, node);
@@ -547,6 +596,7 @@ class JSGenerator {
         }
 
         case InputOpcode.OLD_COMPILER_COMPATIBILITY_LAYER:
+            this.usesThread = true;
             return this.oldCompilerStub.descendStackedBlockFromNewCompiler(block);
 
         case StackOpcode.HAT_EDGE:
@@ -591,7 +641,7 @@ class JSGenerator {
             this.source += `var ${index} = 0; `;
             this.source += `while (${index} < ${this.descendInput(node.count)}) { `;
             this.source += `${index}++; `;
-            this.source += `${this.referenceVariable(node.variable)}.value = ${index};\n`;
+            this.source += `${this.referenceScalar(node.variable)} = ${index};\n`;
             this.descendStack(node.do, new Frame(true));
             this.yieldLoop();
             this.source += '}\n';
@@ -613,7 +663,7 @@ class JSGenerator {
             if (node.times.isAlwaysType(InputType.NUMBER_INT | InputType.NUMBER_INF)) {
                 this.source += `for (var ${i} = ${this.descendInput(node.times)}; ${i} > 0; ${i}--) {\n`;
             } else {
-                this.source += `for (var ${i} = ${this.descendInput(node.times)}; ${i} >= 0.5; ${i}--) {\n`;
+                this.source += `for (var ${i} = Math.round(${this.descendInput(node.times)}); ${i} > 0; ${i}--) {\n`;
             }
             this.descendStack(node.do, new Frame(true));
             this.yieldLoop();
@@ -625,6 +675,7 @@ class JSGenerator {
             this.retire();
             break;
         case StackOpcode.CONTROL_STOP_OTHERS:
+            this.usesThread = true;
             this.source += 'runtime.stopForTarget(target, thread);\n';
             break;
         case StackOpcode.CONTROL_STOP_SCRIPT:
@@ -632,6 +683,7 @@ class JSGenerator {
             break;
         case StackOpcode.CONTROL_WAIT: {
             const duration = this.localVariables.next();
+            this.usesThread = true;
             this.source += `thread.timer = timer();\n`;
             this.source += `var ${duration} = Math.max(0, 1000 * ${this.descendInput(node.seconds)});\n`;
             this.requestRedraw();
@@ -677,19 +729,16 @@ class JSGenerator {
         case StackOpcode.LIST_ADD: {
             const list = this.referenceVariable(node.list);
             this.source += `${list}.value.push(${this.descendInput(node.item)});\n`;
-            this.source += `${list}._monitorUpToDate = false;\n`;
             break;
         }
         case StackOpcode.LIST_DELETE: {
             const list = this.referenceVariable(node.list);
             if (node.index.isConstant('last')) {
                 this.source += `${list}.value.pop();\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             if (node.index.isConstant(1)) {
                 this.source += `${list}.value.shift();\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             // do not need a special case for all as that is handled in IR generation (list.deleteAll)
@@ -707,7 +756,6 @@ class JSGenerator {
             const item = this.descendInput(node.item);
             if (node.index.isConstant(1)) {
                 this.source += `${list}.value.unshift(${item});\n`;
-                this.source += `${list}._monitorUpToDate = false;\n`;
                 break;
             }
             this.source += `listInsert(${list}, ${this.descendInput(node.index)}, ${item});\n`;
@@ -864,28 +912,34 @@ class JSGenerator {
             const procedureCode = node.code;
             const procedureVariant = node.variant;
             const procedureData = this.ir.procedures[procedureVariant];
-            if (procedureData.stack === null) {
-                // TODO still need to evaluate arguments
-                break;
-            }
-            const yieldForRecursion = !this.isWarp && procedureCode === this.script.procedureCode;
-            if (yieldForRecursion) {
-                // Direct yields.
-                this.yieldNotWarp();
-            }
-            if (procedureData.yields) {
-                this.source += 'yield* ';
-                if (!this.script.yields) {
-                    throw new Error('Script uses yielding procedure but is not marked as yielding.');
-                }
-            }
-            this.source += `thread.procedures["${sanitize(procedureVariant)}"](`;
             const args = [];
             for (const input of node.arguments) {
                 args.push(this.descendInput(input));
             }
-            this.source += args.join(',');
-            this.source += `);\n`;
+            if (procedureData.stack === null) {
+                // Still need to evaluate arguments for side effects.
+                for (const arg of args) {
+                    this.source += `void (${arg});\n`;
+                }
+                break;
+            }
+            if (procedureData.yields && !this.script.yields) {
+                throw new Error('Script uses yielding procedure but is not marked as yielding.');
+            }
+            const procedureReference = this.evaluateOnce(`getProcedure("${sanitize(procedureVariant)}")`);
+            const joinedArgs = args.join(',');
+            const yieldForRecursion = !this.isWarp && procedureCode === this.script.procedureCode;
+            if (yieldForRecursion) {
+                // Arguments must be evaluated *before* the yield, like the interpreter does.
+                const runtimeFunction = procedureData.yields ? 'yieldThenCallGenerator' : 'yieldThenCall';
+                this.source += `yield* ${runtimeFunction}(${procedureReference}, ${joinedArgs});\n`;
+                this.yielded();
+                break;
+            }
+            if (procedureData.yields) {
+                this.source += 'yield* ';
+            }
+            this.source += `${procedureReference}(${joinedArgs});\n`;
             break;
         }
         case StackOpcode.PROCEDURE_RETURN:
@@ -904,10 +958,10 @@ class JSGenerator {
             this.source += `runtime.monitorBlocks.changeBlock({ id: "${sanitize(node.variable.id)}", element: "checkbox", value: false }, runtime);\n`;
             break;
         case StackOpcode.VAR_SET: {
-            const varReference = this.referenceVariable(node.variable);
-            this.source += `${varReference}.value = ${this.descendInput(node.value)};\n`;
+            const varReference = this.referenceScalar(node.variable);
+            this.source += `${varReference} = ${this.descendInput(node.value)};\n`;
             if (node.variable.isCloud) {
-                this.source += `runtime.ioDevices.cloud.requestUpdateVariable("${sanitize(node.variable.name)}", ${varReference}.value);\n`;
+                this.source += `runtime.ioDevices.cloud.requestUpdateVariable("${sanitize(node.variable.name)}", ${varReference});\n`;
             }
             break;
         }
@@ -966,14 +1020,57 @@ class JSGenerator {
         // TODO: allow if/else to inherit values
         this.pushFrame(frame);
 
+        const parentSamplerLocation = this.currentSamplerLocation;
+
         for (let i = 0; i < stack.blocks.length; i++) {
             frame.isLastBlock = i === stack.blocks.length - 1;
-            this.descendStackedBlock(stack.blocks[i]);
+            const block = stack.blocks[i];
+
+            if (this.sampler && block.blockId) {
+                const originalTargetId = this.target.sprite.clones[0].id;
+                this.currentSamplerLocation = this.sampler.blockToLocation(originalTargetId, block.blockId);
+                this.source += `pc[0] = ${this.currentSamplerLocation};\n`;
+            }
+
+            if (block.variablesToInline) {
+                this.descendStackedWithInlinedVariables(block);
+            } else {
+                this.descendStackedBlock(block);
+            }
         }
+
+        // Attribute the loop condition and yield back to the loop block itself.
+        if (this.sampler && frame.isLoop) {
+            this.source += `pc[0] = ${parentSamplerLocation};\n`;
+        }
+        this.currentSamplerLocation = parentSamplerLocation;
 
         // Leaving a stack -- any assumptions made in the current stack do not apply outside of it
         // TODO: in if/else this might create an extra unused object
         this.popFrame();
+    }
+
+    /**
+     * Compile stacked block, reading inline variables, and writing back.
+     * @param {IntermediateStackBlock} block
+     */
+    descendStackedWithInlinedVariables (block) {
+        this.inlinedVariables = new Map();
+        for (const {variable} of block.variablesToInline) {
+            const local = this._inlinedVariablesPool.next();
+            this.source += `var ${local} = ${this.referenceVariable(variable)}.value;\n`;
+            this.inlinedVariables.set(variable.id, local);
+        }
+
+        this.descendStackedBlock(block);
+
+        for (const {variable, written} of block.variablesToInline) {
+            if (written) {
+                this.source += `${this.referenceVariable(variable)}.value = ${this.referenceScalar(variable)};\n`;
+            }
+        }
+
+        this.inlinedVariables = null;
     }
 
     /**
@@ -999,6 +1096,17 @@ class JSGenerator {
     }
 
     /**
+     * @param {*} variable
+     * @returns {string}
+     */
+    referenceScalar (variable) {
+        if (this.inlinedVariables && this.inlinedVariables.has(variable.id)) {
+            return this.inlinedVariables.get(variable.id);
+        }
+        return `${this.referenceVariable(variable)}.value`;
+    }
+
+    /**
      * @param {string} source
      * @returns {string}
      */
@@ -1013,10 +1121,10 @@ class JSGenerator {
 
     retire () {
         // After running retire() (sets thread status and cleans up some unused data), we need to return to the event loop.
-        // When in a procedure, return will only send us back to the previous procedure, so instead we yield back to the sequencer.
-        // Outside of a procedure, return will correctly bring us back to the sequencer.
+        // In procedures return just goes back 1 layer of the stack, so instead we throw a magic value that the runtime will
+        // know to ignore.
         if (this.isProcedure) {
-            this.source += 'retire(); yield;\n';
+            this.source += `retire(); throw ${jsexecute.RETIRE_MAGIC};\n`;
         } else {
             this.source += 'retire(); return;\n';
         }
@@ -1037,6 +1145,9 @@ class JSGenerator {
         if (!this.isWarp) {
             this.source += 'yield;\n';
             this.yielded();
+            if (this.sampler) {
+                this.source += `pc[0] = ${this.currentSamplerLocation};\n`;
+            }
         }
     }
 
@@ -1045,11 +1156,17 @@ class JSGenerator {
      */
     yieldStuckOrNotWarp () {
         if (this.isWarp) {
+            if (this.sampler) {
+                this.source += `pc[0] = ${Sampler.WARP_TIMER};\n`;
+            }
             this.source += 'if (isStuck()) yield;\n';
         } else {
             this.source += 'yield;\n';
         }
         this.yielded();
+        if (this.sampler) {
+            this.source += `pc[0] = ${this.currentSamplerLocation};\n`;
+        }
     }
 
     yielded () {
@@ -1138,17 +1255,15 @@ class JSGenerator {
         let script = '';
 
         // Setup the factory
-        script += `(function ${this.getScriptFactoryName()}(thread) { `;
-        script += 'const target = thread.target; ';
-        script += 'const runtime = target.runtime; ';
-        script += 'const stage = runtime.getTargetForStage();\n';
-        for (const varValue of Object.keys(this._setupVariables)) {
-            const varName = this._setupVariables[varValue];
-            script += `const ${varName} = ${varValue};\n`;
+        script += `(function ${this.getScriptFactoryName()}(target, getProcedure, setFunction) { `;
+        script += 'var runtime = target.runtime; ';
+        script += 'var stage = runtime.getTargetForStage();\n';
+        if (this.sampler) {
+            script += 'var pc = runtime.sampler.pc;\n';
         }
 
         // Generated script
-        script += 'return ';
+        script += 'setFunction(';
         if (this.script.yields) {
             script += `function* `;
         } else {
@@ -1165,9 +1280,23 @@ class JSGenerator {
         }
         script += ') {\n';
 
+        if (this.usesTemporaryLocal) {
+            script += 'let t;\n';
+        }
+        if (this.usesThread) {
+            script += 'const thread = globalState.thread;\n';
+        }
+
         script += this.source;
 
-        script += '}; })';
+        script += '});\n';
+
+        for (const varValue of Object.keys(this._setupVariables)) {
+            const varName = this._setupVariables[varValue];
+            script += `var ${varName} = ${varValue};\n`;
+        }
+
+        script += '})';
 
         return script;
     }

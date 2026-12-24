@@ -94,14 +94,9 @@ class Scratch3DataBlocks {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
 
-        // If block is running for monitors, return copy of list as an array if changed.
+        // If block is running for monitors, return the list array directly.
         if (util.thread.updateMonitor) {
-            // Return original list value if up-to-date, which doesn't trigger monitor update.
-            if (list._monitorUpToDate) return list.value;
-            // If value changed, reset the flag and return a copy to trigger monitor update.
-            // MonitorState only detects updates when the object changes.
-            list._monitorUpToDate = true;
-            return list.value.slice();
+            return list.value;
         }
 
         // Determine if the list is all single letters.
@@ -127,7 +122,6 @@ class Scratch3DataBlocks {
         const list = util.target.lookupOrCreateList(
             args.LIST.id, args.LIST.name);
         list.value.push(args.ITEM);
-        list._monitorUpToDate = false;
     }
 
     deleteOfList (args, util) {
@@ -141,7 +135,6 @@ class Scratch3DataBlocks {
             return;
         }
         list.value.splice(index - 1, 1);
-        list._monitorUpToDate = false;
     }
 
     deleteAllOfList (args, util) {
@@ -160,7 +153,6 @@ class Scratch3DataBlocks {
             return;
         }
         list.value.splice(index - 1, 0, item);
-        list._monitorUpToDate = false;
     }
 
     replaceItemOfList (args, util) {
@@ -172,7 +164,6 @@ class Scratch3DataBlocks {
             return;
         }
         list.value[index - 1] = item;
-        list._monitorUpToDate = false;
     }
 
     getItemOfList (args, util) {

@@ -79,8 +79,8 @@ class Scratch3MotionBlocks {
     }
 
     getTargetXY (targetName, util) {
-        let targetX = 0;
-        let targetY = 0;
+        let targetX;
+        let targetY;
         if (targetName === '_mouse_') {
             targetX = util.ioQuery('mouse', 'getScratchX');
             targetY = util.ioQuery('mouse', 'getScratchY');
@@ -122,8 +122,8 @@ class Scratch3MotionBlocks {
     }
 
     pointTowards (args, util) {
-        let targetX = 0;
-        let targetY = 0;
+        let targetX;
+        let targetY;
         if (args.TOWARDS === '_mouse_') {
             targetX = util.ioQuery('mouse', 'getScratchX');
             targetY = util.ioQuery('mouse', 'getScratchY');

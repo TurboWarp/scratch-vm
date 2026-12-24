@@ -77,7 +77,7 @@ class ScriptTreeGeneratorStub {
      * @param {{opcode: string}} block VM block
      * @returns {{kind: string}} Node object from old compiler.
      */
-    descendInput (block) { // eslint-disable-line no-unused-vars
+    descendInput (block) {
         return null;
     }
 
@@ -87,7 +87,7 @@ class ScriptTreeGeneratorStub {
      * @param {{opcode: string}} block VM block
      * @returns {{kind: string}} Node object from old compiler.
      */
-    descendStackedBlock (block) { // eslint-disable-line no-unused-vars
+    descendStackedBlock (block) {
         return null;
     }
 

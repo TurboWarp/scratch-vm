@@ -1,0 +1,66 @@
+// TW Snapshot
+// Input SHA-256: a018442bac20400dc82b159894be4f188118b41c2f85528416cdbe2eb221b01f
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+b0.value = 0;
+b1.value = 0;
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "message1" });
+while (true) {
+b1.value = 0;
+yield;
+}
+retire(); return;
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = stage.variables["XpJYYJ:ZH%1jU!x!l(ZP"];
+})
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
+if (compareGreaterThan(b0.value, 3)) {
+if (compareLessThan(b1.value, b0.value)) {
+b2("");
+} else {
+b3("");
+}
+} else {
+target.setCostume(target.currentCostume + 1);
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
+b1.value = (((t = +b1.value) === t ? t : 0) + 1);
+startHats("event_whenbroadcastreceived", { BROADCAST_OPTION: "message1" });
+}
+retire(); return;
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+var b1 = stage.variables["XpJYYJ:ZH%1jU!x!l(ZP"];
+var b2 = getProcedure("ZOK %s");
+var b3 = getProcedure("ZFAIL %s");
+})
+
+// Sprite1 ZOK %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 ZFAIL %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})

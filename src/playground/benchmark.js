@@ -43,13 +43,14 @@ const importLoadSound = require('../import/load-sound');
 const soundMiddleware = new LoadingMiddleware();
 importLoadSound.loadSound = soundMiddleware.install(importLoadSound, importLoadSound.loadSound);
 
-const ScratchStorage = require('scratch-storage');
+const ScratchStorage = require('@turbowarp/scratch-storage');
 const VirtualMachine = require('..');
 const Runtime = require('../engine/runtime');
 
 const ScratchRender = require('scratch-render');
 const AudioEngine = require('scratch-audio');
 const ScratchSVGRenderer = require('@turbowarp/scratch-svg-renderer');
+const {loadFonts} = require('@turbowarp/scratch-render-fonts');
 
 const Scratch = window.Scratch = window.Scratch || {};
 
@@ -109,7 +110,9 @@ const loadProject = function () {
     if (id.length < 1 || !isFinite(id)) {
         id = projectInput.value;
     }
-    getProjectData(id).then(data => Scratch.vm.loadProject(data));
+    loadFonts()
+        .then(() => getProjectData(id))
+        .then(data => Scratch.vm.loadProject(data));
     return id;
 };
 

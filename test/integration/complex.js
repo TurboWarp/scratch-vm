@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const test = require('tap').test;
+const {test} = require('node:test');
+const assert = require('node:assert');
 const makeTestStorage = require('../fixtures/make-test-storage');
 const readFileToBuffer = require('../fixtures/readProjectFile').readFileToBuffer;
 const VirtualMachine = require('../../src/index');
@@ -11,16 +12,16 @@ const project = readFileToBuffer(projectUri);
 const spriteUri = path.resolve(__dirname, '../fixtures/sprite.json');
 const sprite = fs.readFileSync(spriteUri, 'utf8');
 
-test('complex', t => {
+test('complex', (t, done) => {
     const vm = new VirtualMachine();
     vm.attachStorage(makeTestStorage());
 
     // Evaluate playground data and exit
     vm.on('playgroundData', e => {
         const threads = JSON.parse(e.threads);
-        t.ok(threads.length === 0);
+        assert.ok(threads.length === 0);
         vm.quit();
-        t.end();
+        done();
     });
 
     // Manipulate each target
@@ -55,7 +56,7 @@ test('complex', t => {
     });
 
     // Start VM, load project, and run
-    t.doesNotThrow(() => {
+    assert.doesNotThrow(() => {
         vm.start();
         vm.clear();
         vm.setCompatibilityMode(false);
@@ -77,11 +78,11 @@ test('complex', t => {
 
             // Add backdrop
             vm.addBackdrop(
-                '6b3d87ba2a7f89be703163b6c1d4c964.png',
+                'c332957c0cf1566ad7f6e6ec96232db6.png',
                 {
                     name: 'baseball-field',
                     baseLayerID: 26,
-                    baseLayerMD5: '6b3d87ba2a7f89be703163b6c1d4c964.png',
+                    baseLayerMD5: 'c332957c0cf1566ad7f6e6ec96232db6.png',
                     bitmapResolution: 2,
                     rotationCenterX: 480,
                     rotationCenterY: 360

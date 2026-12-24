@@ -14,9 +14,5 @@ npm-*
 /.vscode
 
 # Build
-/dist
 /playground
 /benchmark
-
-# Localization
-/translations

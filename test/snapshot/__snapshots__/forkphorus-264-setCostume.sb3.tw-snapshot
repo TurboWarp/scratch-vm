@@ -1,0 +1,81 @@
+// TW Snapshot
+// Input SHA-256: 801a8e9ac5e607f022601f2eda4bddf37b29c30627f0e24864c7b0f9cf7b65f9
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
+b0.value = "4";
+runtime.ext_scratch3_looks._setCostume(target, b0.value);
+b1((((t = +target.getCostumes()[target.currentCostume].name) === t ? t : 0) === 4),"cn=4");
+b1(((target.currentCostume + 1) === 2),"c#=2");
+b0.value = 3;
+runtime.ext_scratch3_looks._setCostume(target, b0.value);
+b1((target.getCostumes()[target.currentCostume].name.toLowerCase() === "costume3".toLowerCase()),"cn=costume3");
+b1(((target.currentCostume + 1) === 3),"c#=3");
+b0.value = ("" + "4");
+runtime.ext_scratch3_looks._setCostume(target, b0.value);
+b1((((t = +target.getCostumes()[target.currentCostume].name) === t ? t : 0) === 4),"cn=4");
+b1(((target.currentCostume + 1) === 2),"c#=2");
+b0.value = (4 * 1);
+runtime.ext_scratch3_looks._setCostume(target, b0.value);
+b1((target.getCostumes()[target.currentCostume].name.toLowerCase() === "costume4".toLowerCase()),"cn=costume4");
+b1(((target.currentCostume + 1) === 4),"c#=4");
+b0.value = "4";
+runtime.ext_scratch3_looks._setBackdrop(stage, b0.value);
+b1((((t = +stage.getCostumes()[stage.currentCostume].name) === t ? t : 0) === 4),"bn=4");
+b1(((stage.currentCostume + 1) === 2),"b#=2");
+b0.value = 3;
+runtime.ext_scratch3_looks._setBackdrop(stage, b0.value);
+b1((stage.getCostumes()[stage.currentCostume].name.toLowerCase() === "backdrop3".toLowerCase()),"cn=backdrop3");
+b1(((stage.currentCostume + 1) === 3),"c#=3");
+b0.value = ("" + "4");
+runtime.ext_scratch3_looks._setBackdrop(stage, b0.value);
+b1((((t = +stage.getCostumes()[stage.currentCostume].name) === t ? t : 0) === 4),"bn=4");
+b1(((stage.currentCostume + 1) === 2),"b#=2");
+b0.value = (4 * 1);
+runtime.ext_scratch3_looks._setBackdrop(stage, b0.value);
+b1((stage.getCostumes()[stage.currentCostume].name.toLowerCase() === "backdrop4".toLowerCase()),"bn=backdrop4");
+b1(((stage.currentCostume + 1) === 4),"b#=4");
+b2("");
+retire(); return;
+});
+var b0 = stage.variables["G3sNM{+Wa29PviNsXl~;"];
+var b1 = getProcedure("ZassertTrue %b %s");
+var b2 = getProcedure("ZOK %s");
+})
+
+// Sprite1 ZassertTrue %b %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_assertTrue__ (p0,p1) {
+if (!toBoolean(p0)) {
+b0(p1);
+}
+return "";
+});
+var b0 = getProcedure("ZFAIL %s");
+})
+
+// Sprite1 ZOK %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_OK_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("pass " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})
+
+// Sprite1 ZFAIL %s
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ_FAIL_ (p0) {
+runtime.ext_scratch3_looks._say("plan 1", target);
+runtime.ext_scratch3_looks._say(("fail " + ("" + p0)), target);
+runtime.ext_scratch3_looks._say("end", target);
+runtime.stopAll();
+retire(); throw 1;
+return "";
+});
+})

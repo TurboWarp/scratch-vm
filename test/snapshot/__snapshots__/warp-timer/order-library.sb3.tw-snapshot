@@ -2,12 +2,13 @@
 // Input SHA-256: 7f0df1e9c4a6b87f8bbea53b22d5a1201ebe774e535661cef5da3bd75af45c11
 
 // Sprite3 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+const thread = globalState.thread;
 runtime.ext_scratch3_looks._say("plan 2", target);
 thread.timer = timer();
-var a0 = Math.max(0, 1000 * toNotNaN(+b0.value));
+var a0 = Math.max(0, 1000 * ((t = +b0.value) === t ? t : 0));
 runtime.requestRedraw();
 yield;
 while (thread.timer.timeElapsed() < a0) {
@@ -15,7 +16,7 @@ yield;
 }
 thread.timer = null;
 thread.timer = timer();
-var a1 = Math.max(0, 1000 * toNotNaN(+b0.value));
+var a1 = Math.max(0, 1000 * ((t = +b0.value) === t ? t : 0));
 runtime.requestRedraw();
 yield;
 while (thread.timer.timeElapsed() < a1) {
@@ -23,7 +24,7 @@ yield;
 }
 thread.timer = null;
 thread.timer = timer();
-var a2 = Math.max(0, 1000 * toNotNaN(+b0.value));
+var a2 = Math.max(0, 1000 * ((t = +b0.value) === t ? t : 0));
 runtime.requestRedraw();
 yield;
 while (thread.timer.timeElapsed() < a2) {
@@ -32,50 +33,58 @@ yield;
 thread.timer = null;
 runtime.ext_scratch3_looks._say("end", target);
 retire(); return;
-}; })
+});
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+})
 
 // Sprite1 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
-const b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+const thread = globalState.thread;
 b0.value = 0;
 thread.timer = timer();
-var a0 = Math.max(0, 1000 * toNotNaN(+b1.value));
+var a0 = Math.max(0, 1000 * ((t = +b1.value) === t ? t : 0));
 runtime.requestRedraw();
 yield;
 while (thread.timer.timeElapsed() < a0) {
 yield;
 }
 thread.timer = null;
-b0.value = (toNotNaN(+b0.value) + 1);
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
 if ((b0.value === 1)) {
 runtime.ext_scratch3_looks._say("pass order is correct (1)", target);
 } else {
 runtime.ext_scratch3_looks._say(("fail order is incorrect 1 != " + ("" + b0.value)), target);
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
+var b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+})
 
 // Sprite2 script
-(function factoryXYZ(thread) { const target = thread.target; const runtime = target.runtime; const stage = runtime.getTargetForStage();
-const b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
-const b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
-return function* genXYZ () {
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function* genXYZ () {
+let t;
+const thread = globalState.thread;
 b0.value = 0;
 thread.timer = timer();
-var a0 = Math.max(0, 1000 * toNotNaN(+b1.value));
+var a0 = Math.max(0, 1000 * ((t = +b1.value) === t ? t : 0));
 runtime.requestRedraw();
 yield;
 while (thread.timer.timeElapsed() < a0) {
 yield;
 }
 thread.timer = null;
-b0.value = (toNotNaN(+b0.value) + 1);
+b0.value = (((t = +b0.value) === t ? t : 0) + 1);
 if ((b0.value === 2)) {
 runtime.ext_scratch3_looks._say("pass order is correct (2)", target);
 } else {
 runtime.ext_scratch3_looks._say(("fail order is incorrect 2 != " + ("" + b0.value)), target);
 }
 retire(); return;
-}; })
+});
+var b0 = stage.variables["):/PVGTvoVRvq(ikGwRE-order"];
+var b1 = stage.variables["):/PVGTvoVRvq(ikGwRE-wait"];
+})

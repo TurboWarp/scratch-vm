@@ -1,5 +1,5 @@
 const Cast = require('../util/cast.js');
-const MathUtil = require('../util/math-util.js');
+const Trig = require('../util/tw-trig.js');
 
 class Scratch3OperatorsBlocks {
     constructor (runtime) {
@@ -139,9 +139,9 @@ class Scratch3OperatorsBlocks {
         case 'floor': return Math.floor(n);
         case 'ceiling': return Math.ceil(n);
         case 'sqrt': return Math.sqrt(n);
-        case 'sin': return Math.round(Math.sin((Math.PI * n) / 180) * 1e10) / 1e10;
-        case 'cos': return Math.round(Math.cos((Math.PI * n) / 180) * 1e10) / 1e10;
-        case 'tan': return MathUtil.tan(n);
+        case 'sin': return Trig.sin(n);
+        case 'cos': return Trig.cos(n);
+        case 'tan': return Trig.tan(n);
         case 'asin': return (Math.asin(n) * 180) / Math.PI;
         case 'acos': return (Math.acos(n) * 180) / Math.PI;
         case 'atan': return (Math.atan(n) * 180) / Math.PI;
