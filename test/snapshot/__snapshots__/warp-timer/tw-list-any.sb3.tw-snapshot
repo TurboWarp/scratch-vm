@@ -21,14 +21,14 @@ runtime.ext_scratch3_looks._say("pass", target);
 if (listContains(b0, "c")) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (listContains(b0, listGet(b0.value, "any"))) {
+if (listContains(b0, listGet_b0(b0.value, "any"))) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 listDelete(b0, "any");
 if ((b0.value.length === 2)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if ((("" + listGet(b0.value, "*")).toLowerCase() === "".toLowerCase())) {
+if ((("" + listGet_b0(b0.value, "*")).toLowerCase() === "".toLowerCase())) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 runtime.ext_scratch3_looks._say("end", target);

@@ -18,6 +18,7 @@
  */
 
 const {InputOpcode, InputType} = require('./enums');
+const jsexecute = require('./jsexecute');
 // eslint-disable-next-line no-unused-vars
 const {IntermediateInput, IntermediateStackBlock, IntermediateStack} = require('./intermediate');
 
@@ -311,7 +312,9 @@ class JSGeneratorStub {
     descendInputFromNewCompiler (intermediate) {
         const oldNode = intermediate.inputs.oldNode;
         const typedInput = this.descendInput.call(this.fakeThis, oldNode);
-        return typedInput.asSafe();
+        const js = typedInput.asSafe();
+        this.useRuntimeFunctions(js);
+        return js;
     }
 
     /**
@@ -321,6 +324,19 @@ class JSGeneratorStub {
     descendStackedBlockFromNewCompiler (intermediate) {
         const oldNode = intermediate.inputs.oldNode;
         this.descendStackedBlock.call(this.fakeThis, oldNode);
+        this.useRuntimeFunctions(this.real.source);
+    }
+
+    /**
+     * Simple backwards-compatibility for extensions that want to use runtime functions.
+     * @param {string} js JavaScript that contains extension-generated code.
+     */
+    useRuntimeFunctions (js) {
+        for (const name of Object.keys(jsexecute.runtimeFunctions)) {
+            if (js.includes(name)) {
+                this.real.use(name);
+            }
+        }
     }
 }
 

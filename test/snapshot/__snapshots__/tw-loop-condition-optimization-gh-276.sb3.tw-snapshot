@@ -22,7 +22,7 @@ setFunction(function funXYZ_test_ (p0) {
 let t;
 b0.value = p0;
 var v0 = b0.value;
-while (!(("" + listGet(b1.value, v0)).toLowerCase() === "something".toLowerCase())) {
+while (!(("" + listGet_b1(b1.value, v0)).toLowerCase() === "something".toLowerCase())) {
 v0 = (((t = +v0) === t ? t : 0) + 1);
 }
 b0.value = v0;

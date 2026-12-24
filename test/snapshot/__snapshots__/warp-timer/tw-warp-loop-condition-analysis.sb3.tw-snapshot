@@ -29,7 +29,7 @@ let t;
 b0.value = "";
 b1.value = 1;
 while (!(("" + b0.value).toLowerCase() === "final".toLowerCase())) {
-b0.value = listGet(b2.value, b1.value);
+b0.value = listGet_b2(b2.value, b1.value);
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
 if (isStuck()) yield;
 }

@@ -25,16 +25,16 @@ b4.value = 0;
 for (var a1 = b3.value.length; a1 > 0; a1--) {
 b4.value = (((t = +b4.value) === t ? t : 0) + 1);
 b1.value = (((t = +b1.value) === t ? t : 0) + 1);
-if (!compareEqual(compareGreaterThan(listGet(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b3.value, b2.value)) + (" should be > " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareGreaterThan(listGet_b3(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet_b3(b3.value, b2.value)) + (" should be > " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
 }
 b1.value = (b1.value + 1);
-if (!compareEqual(compareEqual(listGet(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b3.value, b2.value)) + (" should be = " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareEqual(listGet_b3(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet_b3(b3.value, b2.value)) + (" should be = " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
 }
 b1.value = (b1.value + 1);
-if (!compareEqual(compareLessThan(listGet(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
-runtime.ext_scratch3_looks._say(("fail " + (("" + listGet(b3.value, b2.value)) + (" should be < " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
+if (!compareEqual(compareLessThan(listGet_b3(b3.value, b2.value), (b3.value[(b4.value | 0) - 1] ?? "")), (b5.value[(b1.value | 0) - 1] ?? ""))) {
+runtime.ext_scratch3_looks._say(("fail " + (("" + listGet_b3(b3.value, b2.value)) + (" should be < " + ("" + (b3.value[(b4.value | 0) - 1] ?? ""))))), target);
 }
 if (isStuck()) yield;
 }
