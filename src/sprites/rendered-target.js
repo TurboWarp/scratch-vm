@@ -38,6 +38,12 @@ class RenderedTarget extends Target {
         this.drawableID = null;
 
         /**
+         * The renderer's Drawable for drawableID.
+         * @type {Drawable|null}
+         */
+        this._drawable = null;
+
+        /**
          * Drag state of this rendered target. If true, x/y position can't be
          * changed by blocks.
          * @type {boolean}
@@ -177,6 +183,7 @@ class RenderedTarget extends Target {
     initDrawable (layerGroup) {
         if (this.renderer) {
             this.drawableID = this.renderer.createDrawable(layerGroup);
+            this._drawable = this.renderer._allDrawables[this.drawableID] || null;
         }
         // If we're a clone, start the hats.
         if (!this.isOriginal) {
@@ -263,14 +270,17 @@ class RenderedTarget extends Target {
         if (this.dragging && !force) return;
         const oldX = this.x;
         const oldY = this.y;
-        if (this.renderer) {
-            const position = this.runtime.runtimeOptions.fencing ?
-                this.renderer.getFencedPositionOfDrawable(this.drawableID, [x, y]) :
-                [x, y];
-            this.x = position[0];
-            this.y = position[1];
-
-            this.renderer.updateDrawablePosition(this.drawableID, position);
+        const drawable = this._drawable;
+        if (drawable) {
+            if (!this.runtime.runtimeOptions.fencing || drawable.isProvablyUnfenced(x, y)) {
+                this.x = x;
+                this.y = y;
+            } else {
+                const position = this.renderer.getFencedPositionOfDrawable(this.drawableID, [x, y]);
+                this.x = position[0];
+                this.y = position[1];
+            }
+            drawable.setPosition(this.x, this.y);
             if (this.visible) {
                 this.emitVisualChange();
                 this.runtime.requestRedraw();
@@ -1095,6 +1105,7 @@ class RenderedTarget extends Target {
             this.renderer.destroyDrawable(this.drawableID, this.isStage ?
                 StageLayering.BACKGROUND_LAYER :
                 StageLayering.SPRITE_LAYER);
+            this._drawable = null;
             if (this.visible) {
                 this.emitVisualChange();
                 this.runtime.requestRedraw();
