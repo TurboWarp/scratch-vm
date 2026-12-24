@@ -8,12 +8,10 @@ const hasNonFiniteNumber = value => {
         return false;
     }
     if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-            if (hasNonFiniteNumber(value[i])) {
-                return true;
-            }
-        }
-        return false;
+        // A typical for (var i = 0; ...) kind of loop looks appealing here, but doing that
+        // causes V8 to deoptimize every list variable that flows through here (all of them
+        // whenever someone saves), but this some construction avoids that for some reason.
+        return value.some(hasNonFiniteNumber);
     }
     for (const key of Object.keys(value)) {
         if (hasNonFiniteNumber(value[key])) {
