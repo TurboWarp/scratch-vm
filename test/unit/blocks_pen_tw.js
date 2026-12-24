@@ -90,3 +90,30 @@ test('setting transparency does not change the rest of the color', () => {
     assert.deepStrictEqual(after.penAttributes.color4f.slice(0, 3), before.penAttributes.color4f.slice(0, 3));
     assert.strictEqual(after.color, before.color);
 });
+
+test('_setPenColorToColor with the same color after something else changed the color', () => {
+    const pen = new Scratch3PenBlocks(new Runtime());
+    const target = new Target(pen.runtime);
+    const otherTarget = new Target(pen.runtime);
+
+    pen._setPenColorToColor(0x123456, target);
+    const expected = structuredClone(pen._getPenState(target));
+
+    const changes = [
+        () => pen._setOrChangeColorParam('color', 10, pen._getPenState(target), true),
+        () => pen._setOrChangeColorParam('saturation', 10, pen._getPenState(target), true),
+        () => pen._setOrChangeColorParam('brightness', 10, pen._getPenState(target), true),
+        () => pen._setOrChangeColorParam('transparency', 10, pen._getPenState(target), true),
+        () => pen._setPenHueToNumber(10, target),
+        () => pen._changePenHueBy(10, target),
+        () => pen._setPenShadeToNumber(10, target),
+        () => pen._changePenShadeBy(10, target),
+        () => pen._setPenColorToColor(0x123456, otherTarget)
+    ];
+    for (const change of changes) {
+        change();
+        pen._setPenColorToColor(0x123456, target);
+        assert.deepStrictEqual(pen._getPenState(target), expected);
+    }
+    assert.deepStrictEqual(pen._getPenState(otherTarget), expected);
+});

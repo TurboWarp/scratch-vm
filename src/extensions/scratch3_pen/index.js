@@ -123,6 +123,20 @@ class Scratch3PenBlocks {
          */
         this._penSkinId = -1;
 
+        /**
+         * The previous input given to _setPenColorToColor.
+         * @type {unknown}
+         * @private
+         */
+        this._lastColor = null;
+
+        /**
+         * The pen state object that _lastColor applies to.
+         * @type {PenState|null}
+         * @private
+         */
+        this._lastColorPenState = null;
+
         this._onTargetCreated = this._onTargetCreated.bind(this);
         this._onTargetMoved = this._onTargetMoved.bind(this);
 
@@ -655,6 +669,15 @@ class Scratch3PenBlocks {
     _setPenColorToColor (color, target) { // used by compiler
         const penState = this._getPenState(target);
 
+        // Projects applying the same color repeatedly is common enough that fast pathing
+        // this does help real projects.
+        if (color === this._lastColor && penState === this._lastColorPenState) {
+            return;
+        }
+
+        this._lastColor = color;
+        this._lastColorPenState = penState;
+
         let decimal;
         if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
             const hexColor = Color.hexToRgb(color);
@@ -716,6 +739,8 @@ class Scratch3PenBlocks {
      * @private
      */
     _setOrChangeColorParam (param, value, penState, change) { // used by compiler
+        this._lastColorPenState = null;
+
         switch (param) {
         case ColorParam.COLOR:
             penState.color = this._wrapColor(value + (change ? penState.color : 0));
@@ -874,6 +899,8 @@ class Scratch3PenBlocks {
      * @private
      */
     _legacyUpdatePenColor (penState) {
+        this._lastColorPenState = null;
+
         // Create the new color in RGB using the scratch 2 "shade" model
         let rgb = Color.hsvToRgb({h: penState.color * 360 / 100, s: 1, v: 1});
         const shade = (penState._shade > 100) ? 200 - penState._shade : penState._shade;
