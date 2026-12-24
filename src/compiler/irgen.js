@@ -411,8 +411,8 @@ class ScriptTreeGenerator {
                 }
                 // If both are ints, hint this to the compiler
                 if (Cast.isInt(sFrom) && Cast.isInt(sTo)) {
-                    // Both inputs are ints, so we know neither are NaN
-                    return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER, {
+                    const type = (Number.isFinite(nFrom) && Number.isFinite(nTo)) ? InputType.NUMBER : InputType.NUMBER_OR_NAN;
+                    return new IntermediateInput(InputOpcode.OP_RANDOM, type, {
                         low: (nFrom <= nTo ? from : to).toType(InputType.NUMBER),
                         high: (nFrom <= nTo ? to : from).toType(InputType.NUMBER),
                         useInts: true,
@@ -428,7 +428,7 @@ class ScriptTreeGenerator {
                 });
             } else if (from.opcode === InputOpcode.CONSTANT) {
                 // If only one value is known at compile-time, we can still attempt some optimizations.
-                if (!Cast.isInt(Cast.toNumber(from.inputs.value))) {
+                if (!Cast.isInt(from.inputs.value)) {
                     return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER_OR_NAN, {
                         low: from.toType(InputType.NUMBER),
                         high: to.toType(InputType.NUMBER),
@@ -437,7 +437,7 @@ class ScriptTreeGenerator {
                     });
                 }
             } else if (to.opcode === InputOpcode.CONSTANT) {
-                if (!Cast.isInt(Cast.toNumber(from.inputs.value))) {
+                if (!Cast.isInt(to.inputs.value)) {
                     return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER_OR_NAN, {
                         low: from.toType(InputType.NUMBER),
                         high: to.toType(InputType.NUMBER),

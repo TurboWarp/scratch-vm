@@ -404,11 +404,11 @@ runtimeFunctions.randomInt = `var randomInt = (low, high) => low + Math.floor(Ma
 
 /**
  * Generate a random float.
- * @param {number} low Lower bound
- * @param {number} high Upper bound
- * @returns {number} A random floating point number between low and high.
+ * @param {number} from One bound
+ * @param {number} to The other bound
+ * @returns {number} A random floating point number between from and to.
  */
-runtimeFunctions.randomFloat = `var randomFloat = (low, high) => (Math.random() * (high - low)) + low`;
+runtimeFunctions.randomFloat = `var randomFloat = (from, to) => from <= to ? (Math.random() * (to - from)) + from : (Math.random() * (from - to)) + to`;
 
 /**
  * Create and start a timer.

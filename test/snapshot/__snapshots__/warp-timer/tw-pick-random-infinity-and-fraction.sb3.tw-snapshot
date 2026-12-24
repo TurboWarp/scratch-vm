@@ -1,0 +1,35 @@
+// TW Snapshot
+// Input SHA-256: 2f20b06b9e6d98d286964193a0ace57896510e52f472ee02d00ab86220eefd2d
+
+// Sprite1 script
+(function factoryXYZ(target, getProcedure, setFunction) { var runtime = target.runtime; var stage = runtime.getTargetForStage();
+setFunction(function funXYZ () {
+let t;
+runtime.ext_scratch3_looks._say("plan 4", target);
+b0.value = Infinity;
+if (((((t = randomFloat(1.5, b0.value)) === t ? t : 0) + 0) === Infinity)) {
+runtime.ext_scratch3_looks._say("pass 1.5 to Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1.5 to Infinity", target);
+}
+if (((((t = randomFloat(b0.value, 1.5)) === t ? t : 0) + 0) === Infinity)) {
+runtime.ext_scratch3_looks._say("pass Infinity to 1.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail Infinity to 1.5", target);
+}
+b0.value = -Infinity;
+if (((((t = randomFloat(1.5, b0.value)) === t ? t : 0) + 0) === 0)) {
+runtime.ext_scratch3_looks._say("pass 1.5 to -Infinity", target);
+} else {
+runtime.ext_scratch3_looks._say("fail 1.5 to -Infinity", target);
+}
+if (((((t = randomFloat(b0.value, 1.5)) === t ? t : 0) + 0) === 0)) {
+runtime.ext_scratch3_looks._say("pass -Infinity to 1.5", target);
+} else {
+runtime.ext_scratch3_looks._say("fail -Infinity to 1.5", target);
+}
+runtime.ext_scratch3_looks._say("end", target);
+retire(); return;
+});
+var b0 = stage.variables["`jEk@4|i[#Fk?(8x)AV.-my variable"];
+})
