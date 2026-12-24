@@ -4,17 +4,18 @@
  * The key observation is that Scratch only requires us to provide 10 digits of precision.
  * That lets us do some tricks that the browser's trig functions cannot do.
  * 
- * First, we compute a LUT of sin values. We only need 1024 evenly spaced angles around the
- * circle for this, so it's pretty small.
+ * First, we compute a LUT of angles around a circle. We only need 1024 evenly spaced angles
+ * for this.
  * 
  * For a given angle a, we find the nearest LUT entry and calculate the error x between them.
  * We then want to solve for sin(a + x) which is equivalent to sin(a) * cos(x) + cos(a) * sin(x)
- * We have enough spaces entries in the LUT that x is small. Two Taylor series terms are enough
- * to compute the value and error terms with sufficient precision.
+ * (or similar formulas for the other trig functions). We have enough entries in the LUT that x
+ * is small. Two Taylor series terms are enough to compute the value and error terms.
  * 
  * We use the error term to check whether this value is near a rounding boundary. In such cases,
  * we fall back to using the real Math.sin and Math.cos matching Scratch because the expansion
- * alone couldn't figure it out with enough precision.
+ * alone couldn't figure it out with enough precision. For sin/cos, this happens for about 0.1%
+ * of random floats from 0 to 360.
  */
 
 const TABLE_SIZE = 1024;
