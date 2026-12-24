@@ -428,7 +428,7 @@ class ScriptTreeGenerator {
                 });
             } else if (from.opcode === InputOpcode.CONSTANT) {
                 // If only one value is known at compile-time, we can still attempt some optimizations.
-                if (!Cast.isInt(Cast.toNumber(from.inputs.value))) {
+                if (!Cast.isInt(from.inputs.value)) {
                     return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER_OR_NAN, {
                         low: from.toType(InputType.NUMBER),
                         high: to.toType(InputType.NUMBER),
@@ -437,7 +437,7 @@ class ScriptTreeGenerator {
                     });
                 }
             } else if (to.opcode === InputOpcode.CONSTANT) {
-                if (!Cast.isInt(Cast.toNumber(to.inputs.value))) {
+                if (!Cast.isInt(to.inputs.value)) {
                     return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER_OR_NAN, {
                         low: from.toType(InputType.NUMBER),
                         high: to.toType(InputType.NUMBER),
