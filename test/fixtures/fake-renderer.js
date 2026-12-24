@@ -5,6 +5,7 @@ const FakeRenderer = function () {
     this.order = 0;
     this.spriteCount = 5;
     this._nextSkinId = -1;
+    this._allDrawables = [];
 };
 
 FakeRenderer.prototype.createSVGSkin = function () {
@@ -24,7 +25,12 @@ FakeRenderer.prototype.getSkinRotationCenter = function (d) {
 };
 
 FakeRenderer.prototype.createDrawable = function () {
-    return true;
+    const id = this._allDrawables.length;
+    this._allDrawables.push({
+        isProvablyUnfenced: () => false,
+        setPosition: (x, y) => this.updateDrawablePosition(id, [x, y])
+    });
+    return id;
 };
 
 FakeRenderer.prototype.getFencedPositionOfDrawable = function (d, p) {

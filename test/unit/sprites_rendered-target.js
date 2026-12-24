@@ -21,6 +21,7 @@ test('setxy', () => {
     const a = new RenderedTarget(s, r);
     const renderer = new FakeRenderer();
     a.renderer = renderer;
+    a.initDrawable();
     a.setXY(123, 321, true);
     assert.strictEqual(a.x, 123);
     assert.strictEqual(a.y, 321);
@@ -259,6 +260,7 @@ test('getBounds', () => {
     r.attachRenderer(renderer);
     const a = new RenderedTarget(s, r);
     a.renderer = renderer;
+    a.initDrawable();
     assert.strictEqual(a.getBounds().top, 0);
     a.setXY(241, 241);
     assert.strictEqual(a.getBounds().top, 241);
@@ -281,6 +283,7 @@ test('isTouchingEdge', () => {
     r.attachRenderer(renderer);
     const a = new RenderedTarget(s, r);
     a.renderer = renderer;
+    a.initDrawable();
     assert.strictEqual(a.isTouchingEdge(), false);
     a.setXY(1000, 1000);
     assert.strictEqual(a.isTouchingEdge(), true);
@@ -549,4 +552,78 @@ test('#reorderSound', () => {
     resetSounds();
     assert.strictEqual(a.reorderSound(2, -1000), true);
     assert.deepEqual(soundIds(), [2, 0, 1, 3, 4]);
+});
+
+const setupSetXY = () => {
+    const runtime = new Runtime();
+    const renderer = new FakeRenderer();
+    runtime.attachRenderer(renderer);
+    const target = new RenderedTarget(new Sprite(null, runtime), runtime);
+    target.initDrawable();
+    return {runtime, renderer, target};
+};
+
+test('setXY only fences when needed', () => {
+    const {renderer, target} = setupSetXY();
+    renderer.getFencedPositionOfDrawable = () => [50, 60];
+
+    target.setXY(100, 200);
+    assert.deepStrictEqual([target.x, target.y], [50, 60]);
+    assert.deepStrictEqual([renderer.x, renderer.y], [50, 60]);
+
+    renderer._allDrawables[target.drawableID].isProvablyUnfenced = () => true;
+    target.setXY(100, 200);
+    assert.deepStrictEqual([target.x, target.y], [100, 200]);
+    assert.deepStrictEqual([renderer.x, renderer.y], [100, 200]);
+});
+
+test('setXY does not move the stage', () => {
+    const {renderer, target} = setupSetXY();
+    renderer._allDrawables[target.drawableID].isProvablyUnfenced = () => true;
+    target.isStage = true;
+    target.setXY(1, 2);
+    assert.deepStrictEqual([target.x, target.y], [0, 0]);
+    assert.deepStrictEqual([renderer.x, renderer.y], [0, 0]);
+});
+
+test('setXY must be forced while dragging', () => {
+    const {renderer, target} = setupSetXY();
+    renderer._allDrawables[target.drawableID].isProvablyUnfenced = () => true;
+    target.startDrag();
+    target.setXY(1, 2);
+    assert.deepStrictEqual([target.x, target.y], [0, 0]);
+    target.setXY(1, 2, true);
+    assert.deepStrictEqual([target.x, target.y], [1, 2]);
+    target.stopDrag();
+    target.setXY(3, 4);
+    assert.deepStrictEqual([target.x, target.y], [3, 4]);
+});
+
+test('setXY calls onTargetMoved', () => {
+    const {target} = setupSetXY();
+    target.setXY(1, 2);
+    const calls = [];
+    target.onTargetMoved = (...args) => calls.push(args);
+    target.setXY(3, 4, true);
+    assert.deepStrictEqual(calls, [[target, 1, 2, true]]);
+});
+
+test('setXY only requests redraw when visible', () => {
+    const {runtime, target} = setupSetXY();
+    target.setVisible(false);
+    runtime.redrawRequested = false;
+    target.setXY(1, 2);
+    assert.strictEqual(runtime.redrawRequested, false);
+    target.setVisible(true);
+    runtime.redrawRequested = false;
+    target.setXY(3, 4);
+    assert.strictEqual(runtime.redrawRequested, true);
+});
+
+test('setXY after dispose does not move the drawable', () => {
+    const {renderer, target} = setupSetXY();
+    target.dispose();
+    target.setXY(1, 2);
+    assert.deepStrictEqual([target.x, target.y], [1, 2]);
+    assert.deepStrictEqual([renderer.x, renderer.y], [0, 0]);
 });
