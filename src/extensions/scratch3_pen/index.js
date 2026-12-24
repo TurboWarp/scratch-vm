@@ -24,6 +24,58 @@ for (let i = 0; i < 256; i++) {
     DIVIDE_255_LUT[i] = i / 255;
 }
 
+const COLOR_CACHE_SIZE = 1024; // # of colors
+const COLOR_CACHE_STRIDE = 6;  // cache items per color
+const colorCacheKeys = new Int32Array(COLOR_CACHE_SIZE).fill(-1);
+const colorCacheValues = new Float64Array(COLOR_CACHE_SIZE * COLOR_CACHE_STRIDE);
+
+/**
+ * @param {number} rgb 24-bit pen color
+ * @returns {number} Cache index, within COLOR_CACHE_SIZE.
+ */
+const hashColor = rgb => Math.imul(rgb, 0x9E3779B1) >>> 22;
+
+/**
+ * Convert a color to HSV and back to RGB, then store that in the cache.
+ * @param {number} rgb 24-bit pen color.
+ * @param {number} offset index based on hash * stride.
+ */
+const cacheColor = (rgb, offset) => {
+    const r = DIVIDE_255_LUT[rgb >> 16];
+    const g = DIVIDE_255_LUT[(rgb >> 8) & 0xFF];
+    const b = DIVIDE_255_LUT[rgb & 0xFF];
+
+    const x = Math.min(Math.min(r, g), b);
+    const v = Math.max(Math.max(r, g), b);
+    let h = 0;
+    let s = 0;
+    if (x !== v) {
+        const f = (r === x) ? g - b : ((g === x) ? b - r : r - g);
+        const i = (r === x) ? 3 : ((g === x) ? 5 : 1);
+        h = (i - (f / (v - x))) * 60;
+        // h is in [0, 360] here, so this is equivalent to h % 360 without the slow floating point modulo.
+        // Pure reds give exactly 360.
+        if (h === 360) h = 0;
+        s = (v - x) / v;
+    }
+
+    const color = (h / 360) * 100;
+    const saturation = s * 100;
+    const brightness = v * 100;
+    const drawnColor = Color.hsvToRgb({
+        h: color * 360 / 100,
+        s: saturation / 100,
+        v: brightness / 100
+    });
+
+    colorCacheValues[offset] = color;
+    colorCacheValues[offset + 1] = saturation;
+    colorCacheValues[offset + 2] = brightness;
+    colorCacheValues[offset + 3] = drawnColor.r / 255;
+    colorCacheValues[offset + 4] = drawnColor.g / 255;
+    colorCacheValues[offset + 5] = drawnColor.b / 255;
+};
+
 /**
  * Enum for pen color parameter values.
  * @readonly
@@ -70,6 +122,20 @@ class Scratch3PenBlocks {
          * @private
          */
         this._penSkinId = -1;
+
+        /**
+         * The previous input given to _setPenColorToColor.
+         * @type {unknown}
+         * @private
+         */
+        this._lastColor = null;
+
+        /**
+         * The pen state object that _lastColor applies to.
+         * @type {PenState|null}
+         * @private
+         */
+        this._lastColorPenState = null;
 
         this._onTargetCreated = this._onTargetCreated.bind(this);
         this._onTargetMoved = this._onTargetMoved.bind(this);
@@ -603,58 +669,47 @@ class Scratch3PenBlocks {
     _setPenColorToColor (color, target) { // used by compiler
         const penState = this._getPenState(target);
 
-        let r;
-        let g;
-        let b;
+        // Projects applying the same color repeatedly is common enough that fast pathing
+        // this does help real projects.
+        if (color === this._lastColor && penState === this._lastColorPenState) {
+            return;
+        }
+
+        this._lastColor = color;
+        this._lastColorPenState = penState;
+
+        let decimal;
         if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
-            const rgb = Color.hexToRgb(color);
-            if (rgb) {
-                r = rgb.r;
-                g = rgb.g;
-                b = rgb.b;
-            } else {
-                // Invalid hex colors are black
-                r = 0;
-                g = 0;
-                b = 0;
-            }
-            penState.transparency = 0;
+            const hexColor = Color.hexToRgb(color);
+            // Invalid hex colors are black
+            decimal = hexColor ? Color.rgbToDecimal(hexColor) : 0;
         } else {
-            const decimal = Cast.toNumber(color);
-            const a = (decimal >> 24) & 0xFF;
-            r = (decimal >> 16) & 0xFF;
-            g = (decimal >> 8) & 0xFF;
-            b = decimal & 0xFF;
-            penState.transparency = 100 * (1 - ((a > 0 ? a : 255) / 255.0));
+            decimal = Cast.toNumber(color);
         }
 
-        const rFloat = DIVIDE_255_LUT[r];
-        const gFloat = DIVIDE_255_LUT[g];
-        const bFloat = DIVIDE_255_LUT[b];
+        const rgb = decimal & 0xFFFFFF;
+        const alpha = (decimal >> 24) & 0xFF;
 
-        // Now, we convert to HSV.
-        const x = Math.min(Math.min(rFloat, gFloat), bFloat);
-        const v = Math.max(Math.max(rFloat, gFloat), bFloat);
-        let h = 0;
-        let s = 0;
-        if (x !== v) {
-            const f = (rFloat === x) ? gFloat - bFloat : ((gFloat === x) ? bFloat - rFloat : rFloat - gFloat);
-            const i = (rFloat === x) ? 3 : ((gFloat === x) ? 5 : 1);
-            h = (i - (f / (v - x))) * 60;
-            // h is in [0, 360] here, so this is equivalent to h % 360 without the slow floating point modulo.
-            // Pure reds give exactly 360.
-            if (h === 360) h = 0;
-            s = (v - x) / v;
+        const index = hashColor(rgb);
+        const offset = index * COLOR_CACHE_STRIDE;
+        if (colorCacheKeys[index] !== rgb) {
+            colorCacheKeys[index] = rgb;
+            cacheColor(rgb, offset);
         }
 
-        penState.color = (h / 360) * 100;
-        penState.saturation = s * 100;
-        penState.brightness = v * 100;
+        penState.color = colorCacheValues[offset];
+        penState.saturation = colorCacheValues[offset + 1];
+        penState.brightness = colorCacheValues[offset + 2];
+        penState.transparency = alpha === 0 ? 0 : 100 * (1 - (alpha / 255));
 
         // Set the legacy "shade" value the same way scratch 2 did.
         penState._shade = penState.brightness / 2;
 
-        this._updatePenColor(penState);
+        const color4f = penState.penAttributes.color4f;
+        color4f[0] = colorCacheValues[offset + 3];
+        color4f[1] = colorCacheValues[offset + 4];
+        color4f[2] = colorCacheValues[offset + 5];
+        color4f[3] = this._transparencyToAlpha(penState.transparency);
     }
 
     /**
@@ -684,6 +739,8 @@ class Scratch3PenBlocks {
      * @private
      */
     _setOrChangeColorParam (param, value, penState, change) { // used by compiler
+        this._lastColorPenState = null;
+
         switch (param) {
         case ColorParam.COLOR:
             penState.color = this._wrapColor(value + (change ? penState.color : 0));
@@ -696,7 +753,9 @@ class Scratch3PenBlocks {
             break;
         case ColorParam.TRANSPARENCY:
             penState.transparency = this._clampColorParam(value + (change ? penState.transparency : 0));
-            break;
+            // Transparency change doesn't need full state rebuild
+            penState.penAttributes.color4f[3] = this._transparencyToAlpha(penState.transparency);
+            return;
         default:
             log.warn(`Tried to set or change unknown color parameter: ${param}`);
         }
@@ -840,6 +899,8 @@ class Scratch3PenBlocks {
      * @private
      */
     _legacyUpdatePenColor (penState) {
+        this._lastColorPenState = null;
+
         // Create the new color in RGB using the scratch 2 "shade" model
         let rgb = Color.hsvToRgb({h: penState.color * 360 / 100, s: 1, v: 1});
         const shade = (penState._shade > 100) ? 200 - penState._shade : penState._shade;
