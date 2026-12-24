@@ -1,6 +1,7 @@
 // @ts-check
 
 const Cast = require('../util/cast');
+const Color = require('../util/color');
 const StringUtil = require('../util/string-util');
 const BlockType = require('../extension-support/block-type');
 const Variable = require('../engine/variable');
@@ -907,10 +908,16 @@ class ScriptTreeGenerator {
                 param: this.descendInputOfBlock(block, 'COLOR_PARAM').toType(InputType.STRING),
                 value: this.descendInputOfBlock(block, 'VALUE').toType(InputType.NUMBER)
             });
-        case 'pen_setPenColorToColor':
-            return new IntermediateStackBlock(StackOpcode.PEN_COLOR_SET, {
-                color: this.descendInputOfBlock(block, 'COLOR')
-            });
+        case 'pen_setPenColorToColor': {
+            const color = this.descendInputOfBlock(block, 'COLOR');
+            if (color.opcode === InputOpcode.CONSTANT && `${color.inputs.value}`.startsWith('#')) {
+                const rgb = Cast.toRgbColorObject(color.inputs.value);
+                return new IntermediateStackBlock(StackOpcode.PEN_COLOR_SET, {
+                    color: this.createConstantInput(Color.rgbToDecimal(rgb))
+                });
+            }
+            return new IntermediateStackBlock(StackOpcode.PEN_COLOR_SET, {color});
+        }
         case 'pen_setPenHueToNumber':
             return new IntermediateStackBlock(StackOpcode.PEN_COLOR_HUE_SET_LEGACY, {
                 hue: this.descendInputOfBlock(block, 'HUE').toType(InputType.NUMBER)
