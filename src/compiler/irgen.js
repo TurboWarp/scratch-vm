@@ -437,7 +437,7 @@ class ScriptTreeGenerator {
                     });
                 }
             } else if (to.opcode === InputOpcode.CONSTANT) {
-                if (!Cast.isInt(Cast.toNumber(from.inputs.value))) {
+                if (!Cast.isInt(Cast.toNumber(to.inputs.value))) {
                     return new IntermediateInput(InputOpcode.OP_RANDOM, InputType.NUMBER_OR_NAN, {
                         low: from.toType(InputType.NUMBER),
                         high: to.toType(InputType.NUMBER),
