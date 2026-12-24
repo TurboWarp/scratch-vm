@@ -13,6 +13,7 @@ const RETIRE_MAGIC = 1;
 const globalState = {
     Timer: require('../util/timer'),
     Cast: require('../util/cast'),
+    Trig: require('../util/tw-trig'),
     log: require('../util/log'),
     blockUtility: require('./compat-block-utility'),
     /** @type{import("../engine/thread")?} */
@@ -624,18 +625,25 @@ runtimeFunctions.mod = `var mod = (n, modulus) => {
 runtimeFunctions.modPowerOfTwo = `var modPowerOfTwo = (n, modulus) => (n - Math.floor(n / modulus) * modulus) || n * 0`;
 
 /**
+ * Implements Scratch sine.
+ * @param {number} angle Angle in degrees.
+ * @returns {number} Scratch sine value
+ */
+runtimeFunctions.sin = `var sin = globalState.Trig.sin`;
+
+/**
+ * Implements Scratch cosine.
+ * @param {number} angle Angle in degrees.
+ * @returns {number} Scratch cosine value
+ */
+runtimeFunctions.cos = `var cos = globalState.Trig.cos`;
+
+/**
  * Implements Scratch tangent.
  * @param {number} angle Angle in degrees.
  * @returns {number} value of tangent or Infinity or -Infinity
  */
-runtimeFunctions.tan = `var tan = (angle) => {
-    angle = angle % 360;
-    switch (angle) {
-    case -270: case 90: return Infinity;
-    case -90: case 270: return -Infinity;
-    }
-    return Math.round(Math.tan((Math.PI * angle) / 180) * 1e10) / 1e10;
-}`;
+runtimeFunctions.tan = `var tan = globalState.Trig.tan`;
 
 /**
  * @param {function} callback The function to run

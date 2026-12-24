@@ -10,10 +10,10 @@ b0.value = (1 / 0);
 if (((10 + ((t = Math.sqrt(-1)) === t ? t : 0)) === 10)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (((10 + ((t = (Math.round(Math.sin((Math.PI * b0.value) / 180) * 1e10) / 1e10)) === t ? t : 0)) === 10)) {
+if (((10 + ((t = sin(b0.value)) === t ? t : 0)) === 10)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
-if (((10 + ((t = (Math.round(Math.cos((Math.PI * b0.value) / 180) * 1e10) / 1e10)) === t ? t : 0)) === 10)) {
+if (((10 + ((t = cos(b0.value)) === t ? t : 0)) === 10)) {
 runtime.ext_scratch3_looks._say("pass", target);
 }
 if (((10 + ((t = tan(b0.value)) === t ? t : 0)) === 10)) {
