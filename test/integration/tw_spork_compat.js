@@ -60,3 +60,30 @@ test('spork compat: control_stop blocks get a mutation derived from STOP_OPTION'
     assert.strictEqual(all, 1);
     assert.strictEqual(thisScript, 1);
 });
+
+for (const name of [
+    'tw-spork-missing-argument-reporters.sb3',
+    'tw-spork-disconnected-argument-reporters.sb3',
+    'procedure.sb2'
+]) {
+    test(`argument reporters are connected to the prototype: ${name}`, async () => {
+        const vm = new VM();
+        await vm.loadProject(fs.readFileSync(path.join(__dirname, '../fixtures', name)));
+
+        const blocks = vm.runtime.targets.flatMap(target => Object.values(target.blocks._blocks));
+        const prototype = blocks.find(block => block.opcode === 'procedures_prototype');
+        const reporters = blocks.filter(block => block.parent === prototype.id);
+        assert.deepStrictEqual(
+            reporters.map(block => block.fields.VALUE.value),
+            JSON.parse(prototype.mutation.argumentnames)
+        );
+        assert.deepStrictEqual(
+            Object.values(prototype.inputs),
+            JSON.parse(prototype.mutation.argumentids).map((id, i) => ({
+                name: id,
+                block: reporters[i].id,
+                shadow: reporters[i].id
+            }))
+        );
+    });
+}
