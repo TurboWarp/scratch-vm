@@ -1129,16 +1129,73 @@ const fixSporkCompatibility = function (blocks) {
         switch (opcode) {
         // Custom block definition prototype blocks used to be marked as shadow: true, but spork marks as shadow: false.
         // Our scratch-blocks relies on it being shadow: true to prevent moving, so we'll force it to be that way.
-        case 'procedures_prototype':
+        case 'procedures_prototype': {
             block.shadow = true;
-            break;
 
-        // For completeness with the above, set the argument reporter generators to be shadow: true as well.
+            // The argument reporters also need to be shadow: true. scratch-blocks can generate these form the mutation,
+            // but thsoe blocks don't actually get connected to the prototype, so they build up as ghost blocks.
+            // Instead, we'll build them all ourselves.
+            try {
+                const argumentIds = JSON.parse(block.mutation.argumentids);
+                const argumentNames = JSON.parse(block.mutation.argumentnames);
+                const argumentTypes = block.mutation.proccode
+                    .split(/(?=[^\\]%[nbs])/)
+                    .map(part => part.trim())
+                    .filter(part => part.startsWith('%'))
+                    .map(part => part[1]);
+
+                if (argumentIds.length !== argumentTypes.length || argumentNames.length !== argumentTypes.length) {
+                    throw new Error('Argument count mismatch');
+                }
+
+                for (let i = 0; i < argumentTypes.length; i++) {
+                    const input = block.inputs[argumentIds[i]];
+                    const reporter = input && blocks[input.block];
+                    if (reporter) {
+                        reporter.shadow = true;
+                        continue;
+                    }
+
+                    const reporterId = uid();
+                    blocks[reporterId] = {
+                        id: reporterId,
+                        opcode: argumentTypes[i] === 'b' ?
+                            'argument_reporter_boolean' :
+                            'argument_reporter_string_number',
+                        inputs: {},
+                        fields: {
+                            VALUE: {
+                                name: 'VALUE',
+                                value: argumentNames[i]
+                            }
+                        },
+                        next: null,
+                        topLevel: false,
+                        parent: blockId,
+                        shadow: true
+                    };
+                    block.inputs[argumentIds[i]] = {
+                        name: argumentIds[i],
+                        block: reporterId,
+                        shadow: reporterId
+                    };
+                }
+            } catch (e) {
+                log.warn(`Could not fix argument reporters of ${blockId}`, e);
+            }
+            break;
+        }
+
+        // Remove the disconnected argument reporters that older versions of TurboWarp saved due to the above.
         case 'argument_reporter_string_number':
         case 'argument_reporter_boolean': {
             const parent = blocks[block.parent];
-            if (parent && parent.opcode === 'procedures_prototype') {
-                block.shadow = true;
+            if (
+                block.shadow &&
+                parent?.opcode === 'procedures_prototype' &&
+                !Object.values(parent.inputs).some(input => input.block === blockId)
+            ) {
+                delete blocks[blockId];
             }
             break;
         }
@@ -1191,7 +1248,9 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets) {
     }
     if (Object.prototype.hasOwnProperty.call(object, 'blocks')) {
         deserializeBlocks(object.blocks);
-        // Take a second pass to create objects and add extensions
+        // Fix various things that spork broke.
+        fixSporkCompatibility(object.blocks);
+        // Take another pass to create objects and add extensions
         for (const blockId in object.blocks) {
             if (!Object.prototype.hasOwnProperty.call(object.blocks, blockId)) continue;
             const blockJSON = object.blocks[blockId];
@@ -1203,8 +1262,6 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets) {
                 extensions.extensionIDs.add(extensionID);
             }
         }
-        // Take a third pass to fix various things that spork broke.
-        fixSporkCompatibility(object.blocks);
     }
     // Costumes from JSON.
     const {costumePromises} = assets;
