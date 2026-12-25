@@ -627,3 +627,41 @@ test('setXY after dispose does not move the drawable', () => {
     assert.deepStrictEqual([target.x, target.y], [1, 2]);
     assert.deepStrictEqual([renderer.x, renderer.y], [0, 0]);
 });
+
+test('getCostumeIndexByName stays correct as costumes change', () => {
+    for (const count of [3, 300]) {
+        const r = new Runtime();
+        const s = new Sprite(null, r);
+        const a = new RenderedTarget(s, r);
+        const specialNames = ['a', 'A', '1', 'é', '漢', '__proto__', 'constructor'];
+        s.costumes = Array.from({length: count}, (_, i) => ({name: specialNames[i] || `costume_${i}`}));
+
+        const check = () => {
+            const names = s.costumes.map(i => i.name);
+            for (const name of [...names, ...specialNames, 'costume_10', 'renamed', 'B', 'ü', '', 'toString', null]) {
+                assert.strictEqual(a.getCostumeIndexByName(name), names.indexOf(name), `${count} costumes, ${name}`);
+            }
+        };
+
+        check();
+        a.renameCostume(1, 'renamed');
+        check();
+        a.renameCostume(0, 'B');
+        check();
+        a.reorderCostume(1, 2);
+        check();
+        a.deleteCostume(0);
+        check();
+        a.addCostume({name: 'a'}, 1);
+        check();
+
+        s.costumes[0] = s.costumes[1];
+        s.deleteCostumeAt(1);
+        check();
+
+        s.costumes = [{name: 'x'}];
+        check();
+        s.dispose();
+        assert.strictEqual(a.getCostumeIndexByName('x'), -1);
+    }
+});

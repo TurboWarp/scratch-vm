@@ -491,6 +491,7 @@ class RenderedTarget extends Target {
         const oldName = this.getCostumes()[costumeIndex].name;
         const newUnusedName = StringUtil.unusedName(newName, usedNames);
         this.getCostumes()[costumeIndex].name = newUnusedName;
+        this.sprite.costumeIndex_ = null;
 
         if (this.isStage) {
             // Since this is a backdrop, go through all targets and
@@ -593,13 +594,7 @@ class RenderedTarget extends Target {
      * @return {number} Index of the named costume, or -1 if not present.
      */
     getCostumeIndexByName (costumeName) {
-        const costumes = this.getCostumes();
-        for (let i = 0; i < costumes.length; i++) {
-            if (costumes[i].name === costumeName) {
-                return i;
-            }
-        }
-        return -1;
+        return this.sprite.getCostumeIndexByName(costumeName);
     }
 
     /**
