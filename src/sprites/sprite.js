@@ -41,6 +41,11 @@ class Sprite {
          */
         this.costumes_ = [];
         /**
+         * Map of costume names to index. null when rebuild is needed.
+         * @type {Map<string, number>|null}
+         */
+        this.costumeIndex_ = null;
+        /**
          * List of sounds for this sprite.
         */
         this.sounds = [];
@@ -62,6 +67,7 @@ class Sprite {
      */
     set costumes (costumes) {
         this.costumes_ = [];
+        this.costumeIndex_ = null;
         for (const costume of costumes) {
             this.addCostumeAt(costume, this.costumes_.length);
         }
@@ -89,6 +95,7 @@ class Sprite {
         const usedNames = this.costumes_.map(costume => costume.name);
         costumeObject.name = StringUtil.unusedName(costumeObject.name, usedNames);
         this.costumes_.splice(index, 0, costumeObject);
+        this.costumeIndex_ = null;
     }
 
     /**
@@ -97,7 +104,27 @@ class Sprite {
      * @returns {object|null} The deleted costume, if any
      */
     deleteCostumeAt (index) {
+        this.costumeIndex_ = null;
         return this.costumes.splice(index, 1)[0];
+    }
+
+    _buildCostumeIndex () {
+        this.costumeIndex_ = new Map();
+        for (let i = 0; i < this.costumes_.length; i++) {
+            this.costumeIndex_.set(this.costumes_[i].name, i);
+        }
+    }
+
+    /**
+     * @param {string|null} costumeName Name.
+     * @returns {number} index in costume list, or -1
+     */
+    getCostumeIndexByName (costumeName) {
+        if (this.costumeIndex_ === null) {
+            this._buildCostumeIndex();
+        }
+        const index = this.costumeIndex_.get(costumeName);
+        return typeof index === 'undefined' ? -1 : index;
     }
 
     /**
@@ -240,6 +267,7 @@ class Sprite {
         // toJSON() exposes these arrays by reference so it's better to make new ones than
         // to modify in place and probably break things.
         this.costumes_ = [];
+        this.costumeIndex_ = null;
         this.sounds = [];
         if (this.soundBank) {
             this.soundBank.dispose();
