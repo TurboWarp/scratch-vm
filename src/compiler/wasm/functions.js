@@ -421,12 +421,13 @@ const functions = {
         make: m => [
             op.get(0), op.i32load(L.LIST_IN_JS),
             op.if(VOID, [
-                op.get(0), op.call(m.js('listLoad')),
-                op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
-                op.if(VOID, [
-                    op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.f64load(),
-                    op.return
-                ])
+                op.get(0), op.call(m.js('listLoad'))
+            ]),
+            // Scripts can have an old length of 0 if something else moved the list back from JavaScript.
+            op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
+            op.if(VOID, [
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.f64load(),
+                op.return
             ]),
             EMPTY
         ]
@@ -438,12 +439,12 @@ const functions = {
         make: m => [
             op.get(0), op.i32load(L.LIST_IN_JS),
             op.if(VOID, [
-                op.get(0), op.call(m.js('listLoad')),
-                op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
-                op.if(VOID, [
-                    op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add,
-                    op.get(2), op.f64store()
-                ])
+                op.get(0), op.call(m.js('listLoad'))
+            ]),
+            op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
+            op.if(VOID, [
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add,
+                op.get(2), op.f64store()
             ])
         ]
     },

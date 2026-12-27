@@ -5,7 +5,7 @@ const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const {I32, F64, VOID, Label, Func, Module, op} = require('./encoder');
 const {functions, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
-const {Analysis, variableKey} = require('./analysis');
+const {Analysis, listKey, variableKey} = require('./analysis');
 const blocks = require('./blocks');
 const L = require('./layout');
 
@@ -284,7 +284,7 @@ class FunctionGenerator {
         this.places = 0;
         this.stuckAddress = 0;
 
-        /** @type {Map<string, {local: number, base: any, offset: number}>} */
+        /** @type {Map<string, {local: number, base: any, offset: number, length: number}>} length is only for lists */
         this.variables = new Map();
         this.state = new VariableState();
 
@@ -332,14 +332,36 @@ class FunctionGenerator {
 
     /** @param {any} variable */
     slot (variable) {
-        const key = variableKey(variable);
+        const key = variable.isList ? listKey(variable) : variableKey(variable);
         let slot = this.variables.get(key);
         if (!slot) {
             const {base, offset} = this.generator.addressOf(variable);
-            slot = {local: this.func.local(F64), base, offset};
+            slot = variable.isList ?
+                {local: this.func.local(I32), base, offset, length: this.func.local(I32)} :
+                {local: this.func.local(F64), base, offset, length: -1};
             this.variables.set(key, slot);
         }
         return slot;
+    }
+
+    /**
+     * @param {any} list
+     * @returns {{data: number, length: number, prepare: any, reload: any}} Local variables that have the address of the
+     * first item and the number of items. prepare has to run before using them. reload has to run after anything that
+     * could change them.
+     */
+    listLocals (list) {
+        const key = listKey(list);
+        const slot = this.slot({...list, isList: true});
+        const reload = this.loadVariables([key]);
+        const isValid = this.state.valid.has(key);
+        this.state.valid.add(key);
+        return {data: slot.local, length: slot.length, prepare: isValid ? [] : reload, reload};
+    }
+
+    /** @param {any} list A list that was just changed */
+    forgetList (list) {
+        this.state.valid.delete(listKey(list));
     }
 
     /**
@@ -387,7 +409,14 @@ class FunctionGenerator {
         const code = [];
         for (const key of keys) {
             const slot = /** @type {any} */ (this.variables.get(key));
-            code.push(slot.base, op.f64load(slot.offset), op.set(slot.local));
+            if (slot.length === -1) {
+                code.push(slot.base, op.f64load(slot.offset), op.set(slot.local));
+            } else {
+                code.push(
+                    slot.base, op.i32load(slot.offset + L.LIST_DATA), op.set(slot.local),
+                    slot.base, op.i32load(slot.offset + L.LIST_LENGTH), op.set(slot.length)
+                );
+            }
         }
         return code;
     }
@@ -417,6 +446,10 @@ class FunctionGenerator {
         }
         for (const key of needed) state.dirty.delete(key);
         for (const key of effects.writes) state.valid.delete(key);
+        if (effects.readsAll) {
+            // Reading .value of a list moves it to JavaScript
+            for (const key of state.valid) if (key.startsWith('list:')) state.valid.delete(key);
+        }
         return this.storeVariables(needed);
     }
 
@@ -878,10 +911,12 @@ class FunctionGenerator {
 
         case InputOpcode.LIST_LENGTH: {
             const list = this.list(inputs.list);
-            const length = this.temporary(I32);
+            const {length, prepare, reload} = this.listLocals(inputs.list);
             return [
-                list.base, op.i32load(list.offset + L.LIST_LENGTH), op.tee(length),
-                op.if(I32, op.get(length), [list.pointer, op.call(generator.use('listLength'))]),
+                prepare,
+                op.get(length),
+                // It could be in JavaScript
+                op.ifLikely(I32, op.get(length), [list.pointer, op.call(generator.use('listLength')), reload]),
                 op.f64converts
             ];
         }
@@ -1257,23 +1292,28 @@ class FunctionGenerator {
         const {inputs} = input;
         const list = this.list(inputs.list);
         const at = this.temporary(I32);
-        const access = [
-            op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
-            op.ifLikely(F64, [
-                list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
-                op.f64load()
-            ], [
-                list.pointer, op.get(at), op.call(this.generator.use('listGetSlow'))
-            ])
-        ];
+        // Only call this after compiling the index, because that could contain something that changes the list.
+        const access = () => {
+            const {data, length, prepare, reload} = this.listLocals(inputs.list);
+            return [
+                prepare,
+                op.get(at), op.get(length), op.i32ltu,
+                op.ifLikely(F64, [
+                    op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.f64load()
+                ], [
+                    list.pointer, op.get(at), op.call(this.generator.use('listGetSlow')), reload
+                ])
+            ];
+        };
         if (inputs.index.isConstant('last')) {
             return [
                 list.pointer, op.call(this.generator.use('listLength')), op.i32(1), op.i32sub, op.set(at),
-                access
+                access()
             ];
         }
         if (this.hasNumericIndex(inputs.index)) {
-            return [this.zeroBasedIndex(inputs.index), op.set(at), access];
+            const index = this.zeroBasedIndex(inputs.index);
+            return [index, op.set(at), access()];
         }
         const index = this.value(inputs.index);
         const local = this.temporary(F64);
@@ -1284,7 +1324,7 @@ class FunctionGenerator {
                 this.listIndex(list, op.get(local), 0)
             ),
             op.set(at),
-            access
+            access()
         ];
     }
 
@@ -1522,13 +1562,16 @@ class FunctionGenerator {
 
         case StackOpcode.LIST_ADD: {
             const item = this.value(inputs.item);
+            this.forgetList(inputs.list);
             return [this.list(inputs.list).pointer, item, op.call(generator.use('listPush'))];
         }
         case StackOpcode.LIST_DELETE_ALL:
+            this.forgetList(inputs.list);
             return [this.list(inputs.list).pointer, op.call(generator.use('listClear'))];
         case StackOpcode.LIST_DELETE: {
             const list = this.list(inputs.list);
             if (inputs.index.isConstant('last')) {
+                this.forgetList(inputs.list);
                 const length = this.temporary(I32);
                 return [
                     list.pointer, op.call(generator.use('listLength')), op.tee(length),
@@ -1538,6 +1581,7 @@ class FunctionGenerator {
                 ];
             }
             const index = this.value(inputs.index);
+            this.forgetList(inputs.list);
             const local = this.temporary(F64);
             const code = [
                 list.pointer, this.listIndex(list, op.get(local), 0), op.call(generator.use('listDelete'))
@@ -1554,6 +1598,7 @@ class FunctionGenerator {
         case StackOpcode.LIST_INSERT: {
             const list = this.list(inputs.list);
             const [index, item] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+            this.forgetList(inputs.list);
             const indexLocal = this.temporary(F64);
             const itemLocal = this.temporary(F64);
             return [
@@ -1566,18 +1611,23 @@ class FunctionGenerator {
             const list = this.list(inputs.list);
             const at = this.temporary(I32);
             const item = this.temporary(F64);
-            const access = [
-                op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
-                op.ifLikely(VOID, [
-                    list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
-                    op.get(item), op.f64store()
-                ], [
-                    list.pointer, op.get(at), op.get(item), op.call(generator.use('listSetSlow'))
-                ])
-            ];
+            // Only call this after compiling the inputs, because they could contain something that changes the list.
+            const access = () => {
+                const {data, length, prepare, reload} = this.listLocals(inputs.list);
+                return [
+                    prepare,
+                    op.get(at), op.get(length), op.i32ltu,
+                    op.ifLikely(VOID, [
+                        op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
+                    ], [
+                        list.pointer, op.get(at), op.get(item), op.call(generator.use('listSetSlow')), reload
+                    ])
+                ];
+            };
             if (this.hasNumericIndex(inputs.index) && !this.analysis.canExit(inputs.item)) {
                 const index = this.zeroBasedIndex(inputs.index);
-                return [index, op.set(at), this.value(inputs.item), op.set(item), access];
+                const value = this.value(inputs.item);
+                return [index, op.set(at), value, op.set(item), access()];
             }
             const [index, value] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
             const local = this.temporary(F64);
@@ -1588,7 +1638,7 @@ class FunctionGenerator {
                     [op.get(local), op.i32truncu, op.i32(1), op.i32sub],
                     this.listIndex(list, op.get(local), 0)
                 ),
-                op.set(at), access
+                op.set(at), access()
             ];
         }
 
@@ -1687,17 +1737,21 @@ class FunctionGenerator {
         const sets = new Set();
         const others = new Set();
         let canKeep = this.script.isWarp;
+        let readsAll = false;
         for (const node of nodes) {
             const direct = this.analysis.effectsOf(node);
             const calls = this.analysis.callEffectsOf(node);
             for (const [key, variable] of direct.uses) uses.set(key, variable);
             for (const key of direct.sets) sets.add(key);
+            for (const key of direct.resizes) others.add(key);
             for (const key of calls.writes) others.add(key);
+            if (calls.readsAll) readsAll = true;
             if (calls.writesAll || calls.pauses) canKeep = false;
         }
         if (canKeep) {
             for (const key of state.valid) if (!others.has(key)) next.valid.add(key);
             for (const key of uses.keys()) if (!others.has(key)) next.valid.add(key);
+            if (readsAll) for (const key of next.valid) if (key.startsWith('list:')) next.valid.delete(key);
             for (const key of state.dirty) if (next.valid.has(key)) next.dirty.add(key);
             for (const key of sets) if (next.valid.has(key)) next.dirty.add(key);
         }

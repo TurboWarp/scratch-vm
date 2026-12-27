@@ -9,6 +9,13 @@ const blocks = require('./blocks');
  */
 
 /**
+ * Lists have an address and a length instead of a value. Those only change when the number of items changes.
+ * @param {any} list
+ * @returns {string}
+ */
+const listKey = list => `list:${list.scope}:${list.id}`;
+
+/**
  * @param {any} variable From an IR node, or from ofVariable() in wasmgen
  * @returns {string}
  */
@@ -54,6 +61,8 @@ class Effects {
         this.uses = new Map();
         /** @type {Set<string>} Variables that are set directly */
         this.sets = new Set();
+        /** @type {Set<string>} Keys of lists that get another number of items */
+        this.resizes = new Set();
         /** @type {Set<string>} Custom blocks that are called */
         this.calls = new Set();
         /** Might read any variable */
@@ -74,6 +83,7 @@ class Effects {
     add (other) {
         for (const [key, variable] of other.uses) this.uses.set(key, variable);
         for (const key of other.sets) this.sets.add(key);
+        for (const key of other.resizes) this.resizes.add(key);
         for (const variant of other.calls) this.calls.add(variant);
         this.readsAll = this.readsAll || other.readsAll;
         this.writesAll = this.writesAll || other.writesAll;
@@ -164,6 +174,17 @@ class Analysis {
                 !index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN);
         }
         switch (opcode) {
+        case InputOpcode.LIST_GET:
+        case InputOpcode.LIST_LENGTH:
+        case StackOpcode.LIST_REPLACE:
+            result.uses.set(listKey(inputs.list), {...inputs.list, isList: true});
+            break;
+        case StackOpcode.LIST_ADD:
+        case StackOpcode.LIST_INSERT:
+        case StackOpcode.LIST_DELETE:
+        case StackOpcode.LIST_DELETE_ALL:
+            result.resizes.add(listKey(inputs.list));
+            break;
         case InputOpcode.VAR_GET:
             result.uses.set(variableKey(inputs.variable), inputs.variable);
             break;
@@ -234,7 +255,7 @@ class Analysis {
                 exits: effects.exits || effects.loops || pauses,
                 pauses,
                 reads: new Set(effects.uses.keys()),
-                writes: new Set(effects.sets),
+                writes: new Set([...effects.sets, ...effects.resizes]),
                 readsAll: effects.readsAll,
                 writesAll: effects.writesAll,
                 func: null
@@ -310,5 +331,6 @@ class Analysis {
 
 module.exports = {
     Analysis,
+    listKey,
     variableKey
 };
