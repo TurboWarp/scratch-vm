@@ -119,11 +119,6 @@ const COMPARABLE = VALUES.filter(i => !(Array.isArray(i) && i.length === 0));
 checkTwo('less', (a, b) => (compareLessThan(a, b) ? 1 : 0), COMPARABLE);
 checkTwo('greater', (a, b) => (compareGreaterThan(a, b) ? 1 : 0), COMPARABLE);
 
-checkOne('canonicalNumber', value => {
-    if (typeof value === 'string') return `${+value}` === value && value !== 'NaN' ? +value : value;
-    return value;
-});
-
 checkTwo('mod', getOriginal('mod'), NUMBERS.filter(i => i === i));
 
 test('mod with random numbers', () => {

@@ -136,10 +136,6 @@ module.exports = {
     STRING_IS_NAN: 2,
     /** Never garbage */
     STRING_PINNED: 4,
-    /** STRING_IS_CANONICAL is certain */
-    STRING_CHECKED: 8,
-    /** Exactly the text that its number is converted to. Only if STRING_CHECKED is set. */
-    STRING_IS_CANONICAL: 16,
 
     // The first string table entry of a range of unused handles
     /** i32 */

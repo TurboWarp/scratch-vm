@@ -191,6 +191,21 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} variable
+     * @returns {boolean} false if it probably contains text that a user entered
+     */
+    canBeNumber (variable) {
+        if (this.loopAnalysis.isAssigned(variableKey(variable), [...this.scripts, ...Object.values(this.procedures)])) {
+            return true;
+        }
+        const target = variable.scope === 'other' ?
+            variable.target :
+            (variable.scope === 'stage' ? this.stage : this.target);
+        const current = target.variables[variable.id];
+        return !!current && typeof current.value === 'number';
+    }
+
+    /**
      * Find the variable that a "variable of sprite" block uses.
      * @param {IntermediateInput} input
      * @returns {any} Same format as in the IR except for a new scope 'other', or null if there is no such variable
@@ -289,11 +304,6 @@ class VariableState {
         this.whole = new Set();
         /** @type {Set<string>} Only that one has the current value. */
         this.stale = new Set();
-        /**
-         * Local variables where text might have been converted to the same number, which only is allowed in this loop.
-         * @type {Set<string>}
-         */
-        this.converted = new Set();
         /** @type {Set<string>} Variables and arguments with a valid local variable for using them as an index */
         this.indexes = new Set();
         /** This point is never reached. */
@@ -311,7 +321,6 @@ class VariableState {
         this.whole.delete(key);
         this.stale.delete(key);
         this.indexes.delete(key);
-        this.converted.delete(key);
         this.revision++;
     }
 
@@ -330,7 +339,6 @@ class VariableState {
         this.whole.clear();
         this.stale.clear();
         this.indexes.clear();
-        this.converted.clear();
         this.revision++;
     }
 
@@ -342,7 +350,6 @@ class VariableState {
         result.whole = new Set(this.whole);
         result.stale = new Set(this.stale);
         result.indexes = new Set(this.indexes);
-        result.converted = new Set(this.converted);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
         return result;
@@ -708,7 +715,6 @@ class FunctionGenerator {
             if (!b.valid.has(key)) continue;
             state.valid.add(key);
             if (a.dirty.has(key) || b.dirty.has(key)) state.dirty.add(key);
-            if (a.converted.has(key) || b.converted.has(key)) state.converted.add(key);
             const factA = a.facts.get(key);
             const factB = b.facts.get(key);
             if (factA && factB) state.facts.set(key, either(factA, factB));
@@ -763,14 +769,6 @@ class FunctionGenerator {
             const fact = from.facts.get(key) || ANYTHING;
             const expected = to.facts.get(key);
             const isInteger = from.whole.has(key);
-            if (to.converted.has(key) && !from.converted.has(key)) {
-                checks.push(
-                    op.get(slot.local), op.get(slot.local), op.f64ne,
-                    op.ifUnlikely(VOID, [
-                        op.get(slot.local), op.call(this.generator.use('canonicalNumber')), op.set(slot.local)
-                    ])
-                );
-            }
             if (expected && isWhole(expected)) {
                 const isSafe = isInRange(fact, expected, extra);
                 if (!isInteger && (!isSafe || to.whole.has(key))) {
@@ -3249,7 +3247,7 @@ class FunctionGenerator {
 
         const known = new Map(state.facts);
         const simplify = this.simplifyFacts();
-        if (canKeep && this.canGuess) this.guessFacts(nodes, inlined, next, sets, known);
+        if (canKeep && this.canGuess) this.guessFacts(nodes, inlined, next, sets, known, uses);
         const store = this.storeVariables([...state.dirty].filter(key => !next.dirty.has(key)));
         const code = [simplify, store, this.loadVariables(load)];
         if (canKeep) {
@@ -3278,21 +3276,16 @@ class FunctionGenerator {
      * @param {VariableState} next The state at the start of each iteration. Facts are added to it.
      * @param {Set<string>} sets Variables that change in the loop
      * @param {Map<string, import('./facts').Fact>} known What is certain before the loop
+     * @param {Map<string, any>} uses Variables that the loop uses
      */
-    guessFacts (nodes, inlined, next, sets, known) {
+    guessFacts (nodes, inlined, next, sets, known, uses) {
         const {state} = this;
         const variables = [...next.valid].filter(key => !key.startsWith('list:'));
-        const {facts, whole, convertible} = this.generator.loopAnalysis.guess(
-            nodes, inlined, variables, known, this.argumentFacts
+        const {facts, whole} = this.generator.loopAnalysis.guess(
+            nodes, inlined, variables, known, this.argumentFacts, key => this.generator.canBeNumber(uses.get(key))
         );
         next.facts = facts;
         for (const key of facts.keys()) {
-            if (state.converted.has(key)) next.converted.add(key);
-            if (convertible.has(key)) {
-                next.converted.add(key);
-                // Never write the converted value to memory
-                next.dirty.delete(key);
-            }
             if (!whole.has(key) && !(state.whole.has(key) && !sets.has(key))) continue;
             next.whole.add(key);
             // Converting it once before the loop is free if nothing needs that.
@@ -3429,7 +3422,6 @@ class FunctionGenerator {
 
         /** @type {any[]} Filled in when it is known */
         const placeCode = [];
-        const convertedBefore = new Set(this.state.converted);
         const prepare = this.enterLoop(nodes, placeCode);
         this.before.push(this.atom(prepare));
         const header = this.state.clone();
@@ -3493,7 +3485,6 @@ class FunctionGenerator {
             ]
         });
         if (exitState) {
-            for (const key of header.converted) if (!convertedBefore.has(key)) exitState.forget(key);
             this.state = exitState;
         } else {
             this.state = new VariableState();

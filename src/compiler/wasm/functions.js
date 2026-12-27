@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, EMPTY, stringEntry} = require('./values');
+const {highWord, lowWord, boxString, storeArg, EMPTY} = require('./values');
 const text = require('./text');
 const L = require('./layout');
 
@@ -175,25 +175,6 @@ const functions = {
                     op.call(m.js('otherToNumber')), op.call(m.use('nanToZero')), op.return
                 ]),
                 op.f64(0)
-            ];
-        }
-    },
-
-    // Turns text like '1.5' into a number if converting that to text again is the same. Doesn't change anything else.
-    canonicalNumber: {
-        params: [F64], results: [F64],
-        make: (m, f) => {
-            const entry = f.local(I32);
-            return [
-                op.get(0), op.get(0), op.f64ne, highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
-                op.if(VOID, [
-                    stringEntry(lowWord(op.get(0))), op.tee(entry),
-                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_CHECKED), op.i32and, op.i32eqz,
-                    op.if(VOID, [lowWord(op.get(0)), op.call(m.js('checkCanonical'))]),
-                    op.get(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_CANONICAL), op.i32and,
-                    op.if(VOID, [op.get(entry), op.f64load(L.STRING_NUMBER), op.return])
-                ]),
-                op.get(0)
             ];
         }
     },

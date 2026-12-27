@@ -24,36 +24,17 @@ class Usage {
         this.assignments = [];
         /** @type {Array<{variant: string, args: any[]}>} */
         this.calls = [];
-        /** @type {Set<string>} Variables that are probably numbers */
-        this.numbers = new Set();
-        /** @type {Set<string>} Variables that are probably whole numbers */
+        /** @type {Set<string>} Variables that are used as an index or to calculate one */
         this.indexes = new Set();
-        /** @type {Set<string>} Variables for which it matters whether something is a number or the same as text */
-        this.exact = new Set();
     }
 
     /** @param {Usage} other */
     add (other) {
         for (const i of other.assignments) this.assignments.push(i);
         for (const i of other.calls) this.calls.push(i);
-        for (const i of other.numbers) this.numbers.add(i);
         for (const i of other.indexes) this.indexes.add(i);
-        for (const i of other.exact) this.exact.add(i);
     }
 }
-
-/** Blocks whose inputs are numbers */
-const NUMBER_INPUTS = new Set([
-    InputOpcode.CAST_NUMBER, InputOpcode.OP_ADD, InputOpcode.OP_SUBTRACT, InputOpcode.OP_MULTIPLY,
-    InputOpcode.OP_DIVIDE, InputOpcode.OP_MOD, InputOpcode.OP_ABS, InputOpcode.OP_FLOOR, InputOpcode.OP_CEILING,
-    InputOpcode.OP_SQRT, InputOpcode.OP_ROUND, InputOpcode.OP_SIN, InputOpcode.OP_COS
-]);
-/** Other blocks that do the same with a number as with that number as text */
-const CONVERTING_BLOCKS = new Set([
-    InputOpcode.CAST_BOOLEAN, InputOpcode.CAST_NUMBER_INDEX, InputOpcode.CAST_NUMBER_OR_NAN, InputOpcode.CAST_STRING,
-    InputOpcode.LIST_GET
-]);
-const COMPARISONS = new Set([InputOpcode.OP_EQUALS, InputOpcode.OP_LESS, InputOpcode.OP_GREATER]);
 
 /**
  * @param {any} input
@@ -86,12 +67,6 @@ const addIndexes = (input, into) => {
     }
 };
 
-const isText = input => (
-    input.opcode === InputOpcode.CONSTANT &&
-    typeof input.inputs.value === 'string' &&
-    Number.isNaN(+input.inputs.value)
-);
-
 /** Blocks whose result usually is not a whole number */
 const FRACTIONS = new Set([
     InputOpcode.OP_DIVIDE, InputOpcode.OP_SQRT, InputOpcode.OP_SIN, InputOpcode.OP_COS, InputOpcode.OP_TAN
@@ -122,6 +97,23 @@ class LoopAnalysis {
         this.procedures = procedures;
         /** @type {Map<any, Usage>} */
         this.usages = new Map();
+        /** @type {Set<string>|null} */
+        this.assigned = null;
+    }
+
+    /**
+     * @param {string} key
+     * @param {any[]} scripts All scripts in the module
+     * @returns {boolean} true if one of them sets this variable
+     */
+    isAssigned (key, scripts) {
+        if (this.assigned === null) {
+            this.assigned = new Set();
+            for (const {stack} of scripts) {
+                if (stack) for (const assignment of this.usageOf(stack).assignments) this.assigned.add(assignment.key);
+            }
+        }
+        return this.assigned.has(key);
     }
 
     /**
@@ -155,42 +147,7 @@ class LoopAnalysis {
             }
         }
 
-        if (NUMBER_INPUTS.has(opcode)) {
-            for (const name in inputs) {
-                const key = keyOf(inputs[name]);
-                if (key) result.numbers.add(key);
-            }
-        } else if (
-            // Anything can be compared with "=".
-            (opcode === InputOpcode.OP_LESS || opcode === InputOpcode.OP_GREATER) &&
-            !isText(inputs.left) && !isText(inputs.right)
-        ) {
-            for (const input of [inputs.left, inputs.right]) {
-                const key = keyOf(input);
-                if (key) result.numbers.add(key);
-            }
-        }
-
-        if (!NUMBER_INPUTS.has(opcode) && !CONVERTING_BLOCKS.has(opcode) && !COMPARISONS.has(opcode)) {
-            for (const name in inputs) {
-                if (!(inputs[name] instanceof IntermediateInput)) continue;
-                if (opcode === StackOpcode.LIST_REPLACE && name === 'index') continue;
-                const key = keyOf(inputs[name]);
-                if (key) result.exact.add(key);
-            }
-            if (inputs.inputs) {
-                for (const name in inputs.inputs) {
-                    const key = keyOf(inputs.inputs[name]);
-                    if (key) result.exact.add(key);
-                }
-            }
-        }
-
         switch (opcode) {
-        case InputOpcode.SENSING_OF_VAR:
-            // Could be any variable
-            result.exact.add('any');
-            break;
         case InputOpcode.CAST_NUMBER_INDEX:
             addIndexes(inputs.target, result.indexes);
             break;
@@ -250,16 +207,12 @@ class LoopAnalysis {
             for (const {usage} of parts) {
                 for (const {variant, args} of usage.calls) {
                     const callee = byVariant.get(variant);
+                    if (!callee) continue;
                     args.forEach((arg, i) => {
                         const key = keyOf(arg);
-                        if (!key) return;
-                        for (const kind of ['numbers', 'indexes', 'exact']) {
-                            const isUsed = callee ? callee[kind].has(`argument:${i}`) : kind === 'exact';
-                            if (isUsed && !usage[kind].has(key)) {
-                                usage[kind].add(key);
-                                changed = true;
-                            }
-                        }
+                        if (!key || !callee.indexes.has(`argument:${i}`) || usage.indexes.has(key)) return;
+                        usage.indexes.add(key);
+                        changed = true;
                     });
                 }
             }
@@ -286,18 +239,15 @@ class LoopAnalysis {
      * @param {Iterable<string>} keys Variables that are in local variables during the loop
      * @param {Map<string, Fact>} known What is certain when the loop starts
      * @param {Array<Fact|undefined>} args Facts about the arguments of the custom block with the loop
-     * @returns {{facts: Map<string, Fact>, whole: Set<string>, convertible: Set<string>}} Facts for the start of each
-     * iteration, variables that should be integers, and variables that can be converted to a number before the loop
+     * @param {(key: string) => boolean} canBeNumber false for variables that probably contain text
+     * @returns {{facts: Map<string, Fact>, whole: Set<string>}} Facts for the start of each iteration, and variables
+     * that should be integers
      */
-    guess (nodes, inlined, keys, known, args) {
+    guess (nodes, inlined, keys, known, args, canBeNumber) {
         const parts = this.collect(nodes, inlined);
-        const numbers = new Set();
         const indexes = new Set();
         const assigned = new Set();
-        const exact = new Set();
         for (const {usage} of parts) {
-            for (const key of usage.exact) exact.add(key);
-            for (const key of usage.numbers) numbers.add(key);
             for (const key of usage.indexes) indexes.add(key);
             for (const {key} of usage.assignments) assigned.add(key);
         }
@@ -305,7 +255,6 @@ class LoopAnalysis {
         /** @type {Map<string, Fact>} */
         const facts = new Map();
         const whole = new Set();
-        const convertible = new Set();
         for (const key of keys) {
             const fact = known.get(key) || ANYTHING;
             if (isWhole(fact) && !assigned.has(key)) {
@@ -314,7 +263,7 @@ class LoopAnalysis {
             } else if (
                 isWhole(fact) ||
                 // If something was calculated that is not certain to be a whole number, it often isn't one.
-                (indexes.has(key) && (fact.type === ANYTHING.type || (
+                (indexes.has(key) && (fact.type === ANYTHING.type ? canBeNumber(key) : (
                     (fact.type & COUNTER.type) !== 0 && (fact.type & InputType.NUMBER_FRACT) === 0
                 )))
             ) {
@@ -324,15 +273,7 @@ class LoopAnalysis {
                 whole.add(key);
             } else if ((fact.type & ~ANY_NUMBER.type) === 0) {
                 facts.set(key, assigned.has(key) ? ((fact.type & ~REAL_NUMBER.type) ? ANY_NUMBER : REAL_NUMBER) : fact);
-            } else if ((numbers.has(key) || indexes.has(key)) && (fact.type & REAL_NUMBER.type) !== 0) {
-                facts.set(key, REAL_NUMBER);
             }
-        }
-
-        for (const key of facts.keys()) {
-            const fact = known.get(key);
-            const isNumber = fact && (fact.type & ~ANY_NUMBER.type) === 0;
-            if (!isNumber && !assigned.has(key) && !exact.has(key) && !exact.has('any')) convertible.add(key);
         }
 
         // Take back what the assignments in the loop contradict. If something was missed, a check fails later.
@@ -394,7 +335,7 @@ class LoopAnalysis {
                 }
             }
         }
-        return {facts, whole, convertible};
+        return {facts, whole};
     }
 }
 

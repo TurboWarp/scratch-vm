@@ -445,7 +445,6 @@ const helpers = {
         make: ({store}) => (handle, extra) => store.makeGrowable(handle, extra)
     },
     parse: {params: 'i', result: '', make: ({store}) => handle => store.parse(handle)},
-    checkCanonical: {params: 'i', result: '', make: ({store}) => handle => store.checkCanonical(handle)},
     writeNumber: {
         params: 'if', result: 'i',
         make: ({store}) => (address, number) => {
