@@ -1135,6 +1135,7 @@ const makeJoin = count => ({
         const entries = all.map(() => f.local(I32));
         const from = f.local(I32);
         const end = f.local(I32);
+        const isAtEnd = f.local(I32);
         const copy = i => {
             const loop = new Label();
             return [
@@ -1169,10 +1170,18 @@ const makeJoin = count => ({
             // Strings with less than two characters have fixed handles.
             all.map((i, j) => [op.get(entries[i]), op.i32load(L.STRING_LENGTH), j === 0 ? [] : op.i32add]), op.tee(first),
             op.i32(2), op.i32sub, op.i32(MIN_GROWABLE - 2), op.i32geu, op.brIf(general),
-            op.i32(0), op.i32load(L.TEXT_TOP), op.i32(7), op.i32add, op.i32(-8), op.i32and, op.tee(start), op.tee(at),
-            op.get(first), op.i32(1), op.i32shl, op.i32add, op.i32(8), op.i32add,
+            // Projects often make text by adding letters one after another. If nothing was written since the first
+            // string, the others can simply go after it.
+            op.get(entries[0]), op.i32load(L.STRING_CHARS), op.tee(start),
+            op.get(entries[0]), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.tee(at),
+            op.i32(0), op.i32load(L.TEXT_TOP), op.i32eq, op.tee(isAtEnd), op.i32eqz,
+            op.if(VOID, [
+                op.i32(0), op.i32load(L.TEXT_TOP), op.i32(7), op.i32add, op.i32(-8), op.i32and, op.tee(start), op.set(at)
+            ]),
+            op.get(start), op.get(first), op.i32(1), op.i32shl, op.i32add, op.i32(8), op.i32add,
             op.i32(0), op.i32load(L.TEXT_END), op.i32gtu, op.brIf(general),
-            all.map(copy),
+            op.get(isAtEnd), op.i32eqz, op.if(VOID, copy(0)),
+            others.map(copy),
             op.i32(0), op.get(at), op.i32store(L.TEXT_TOP),
             op.get(start), op.get(first), op.call(m.use('newString')), op.return
         );

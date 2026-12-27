@@ -2060,7 +2060,12 @@ class FunctionGenerator {
                 return [op.i32(L.HANDLE_TRUE), op.i32(L.HANDLE_FALSE), this.boolean(target), op.select];
             }
             if (kind === 'n') return [this.number(target), op.call(generator.use('numberToString'))];
-            return [this.value(target), op.call(generator.use('toString'))];
+            const value = this.temporary(F64);
+            return [
+                this.value(target), op.set(value),
+                highWord(op.get(value)), op.i32(L.TAG_STRING), op.i32eq,
+                op.ifLikely(I32, lowWord(op.get(value)), [op.get(value), op.call(generator.use('toString'))])
+            ];
         }
 
         case InputOpcode.OP_JOIN: {

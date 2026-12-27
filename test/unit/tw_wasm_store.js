@@ -643,12 +643,14 @@ test('garbage collection remembers what is in long lists that do not change', ()
     assert.strictEqual(store.stableLists.size, 1);
     assert.strictEqual(store.strings[oldHandle], null);
     check();
+    // It has to stay the same for longer this time
+    assert.strictEqual(store.stableLists.size, 1);
+    check();
     assert.strictEqual(store.stableLists.size, 2);
     // The list is replaced, and there are more handles than before
     two.value = two.expected = words('something else').concat(words('more'));
     store.moveListToWasm(two._address);
     two.expected = two.expected.slice();
-    check();
-    check();
+    for (let i = 0; i < 4; i++) check();
     assert.strictEqual(store.stableLists.size, 2);
 });

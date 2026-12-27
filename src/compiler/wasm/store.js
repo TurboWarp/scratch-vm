@@ -1087,7 +1087,7 @@ class Store {
 
     /**
      * Mark the strings in all lists. Often there are long lists that never change, so remember what is in those.
-     * @param {(start: number, end: number, into?: Uint8Array) => void} markRange
+     * @param {(start: number, end: number, isStable?: boolean) => void} markRange
      * @returns {boolean} true if everything in stableMarks has to be marked too
      */
     markLists (markRange) {
@@ -1102,20 +1102,27 @@ class Store {
             this.stableMarks = new Uint8Array(marks.length);
             this.stableMarks.set(oldMarks);
         }
+        let isValid = true;
         for (const list of stableLists) {
             if (isChanged(list)) {
-                this.stableMarks.fill(0);
-                stableLists.clear();
-                break;
+                isValid = false;
+                // Every time this happens it takes longer until the list is considered to be stable again.
+                list._changes = Math.min(10, (list._changes || 0) + 1);
             }
+        }
+        if (!isValid) {
+            this.stableMarks.fill(0);
+            stableLists.clear();
         }
 
         for (const list of this.lists) {
             if (!list || list._array !== null || stableLists.has(list)) continue;
             const data = this.U32[header(list) + (L.LIST_DATA >>> 2)];
             const length = this.U32[header(list) + (L.LIST_LENGTH >>> 2)];
-            const isStable = length >= MIN_STABLE_LENGTH && !isChanged(list);
-            markRange(data, data + (length * 8), isStable ? this.stableMarks : marks);
+            // Collections since the last change
+            list._quiet = isChanged(list) ? 0 : (list._quiet || 0) + 1;
+            const isStable = length >= MIN_STABLE_LENGTH && list._quiet >= 2 ** (list._changes || 0);
+            markRange(data, data + (length * 8), isStable);
             if (isStable) stableLists.add(list);
             this.I32[header(list) + (L.LIST_CHANGED >>> 2)] = 0;
         }
@@ -1131,7 +1138,10 @@ class Store {
         if (this.marks.length < count) this.marks = new Uint8Array((this.stringCapacity + 3) & ~3);
         if (this.mark === null) this.mark = createMarker(this.memory);
         const {marks, mark} = this;
-        const marksInMemory = this.alloc(count);
+        // Second half: marks that will be added to stableMarks
+        const half = (count + 7) & ~7;
+        const marksInMemory = this.alloc(half * 2);
+        let hasNewStable = false;
         // Not earlier, because the memory could have grown.
         const {U8, U32} = this;
         U8.fill(0, marksInMemory, marksInMemory + count);
@@ -1140,22 +1150,15 @@ class Store {
         /**
          * @param {number} start
          * @param {number} end
-         * @param {Uint8Array} [into]
+         * @param {boolean} [isStable]
          */
-        const markRange = (start, end, into = marks) => {
+        const markRange = (start, end, isStable = false) => {
             scanned += (end - start) >>> 3;
-            if (into === marks) {
-                mark(start, end, marksInMemory, count);
-                return;
+            if (isStable && !hasNewStable) {
+                hasNewStable = true;
+                U8.fill(0, marksInMemory + half, marksInMemory + (half * 2));
             }
-            // This is rare, see markLists().
-            for (let i = (start >>> 2) + 1; i < (end >>> 2); i += 2) {
-                const tag = U32[i];
-                if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) {
-                    const handle = U32[i - 1];
-                    if (handle < count) into[handle] = 1;
-                }
-            }
+            mark(start, end, isStable ? marksInMemory + half : marksInMemory, count);
         };
         for (const memory of this.targets) {
             if (!memory) continue;
@@ -1171,6 +1174,11 @@ class Store {
         markRange(L.RESULT, L.RESULT + 8);
         // What follows can make the memory grow.
         marks.set(U8.subarray(marksInMemory, marksInMemory + count));
+        if (hasNewStable) {
+            const {stableMarks} = this;
+            const from = marksInMemory + half;
+            for (let i = 0; i < count; i++) stableMarks[i] |= U8[from + i];
+        }
         this.free(marksInMemory);
         if (hasStableLists) {
             // Four at once
@@ -1225,7 +1233,7 @@ class Store {
         // But with a list of 50 million items, that must not mean that a GB of garbage is allowed.
         this.stringsUntilCollection = Math.max(this.minimumGarbage, live, Math.min(scanned / 2, 500000), scanned / 32);
         this.textUntilCollection = Math.max(
-            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, Math.min(scanned * 16, 2 ** 25), scanned
+            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, live * 64, Math.min(scanned * 16, 2 ** 25), scanned
         );
         if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
     }
