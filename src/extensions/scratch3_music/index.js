@@ -1235,6 +1235,8 @@ class Scratch3MusicBlocks {
         util.stackFrame.timer = new Timer();
         util.stackFrame.timer.start();
         util.stackFrame.duration = duration;
+        // Until that is over, running the block again does nothing else than _checkStackTimer().
+        util.stackFrame.isOnlyWaiting = true;
         util.yield();
     }
 
