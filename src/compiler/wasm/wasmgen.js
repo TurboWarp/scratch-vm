@@ -10,7 +10,7 @@ const {MAX_JOIN} = require('./text');
 const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const {
-    ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, POSITIVE_COUNTER, CHECKED_LIMIT, MAX_STEP,
+    ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
     isWhole, fitsI32, either, isInRange, implies, factOf
 } = require('./facts');
 const {LoopAnalysis} = require('./loops');
@@ -32,10 +32,11 @@ const L = require('./layout');
  * To be able to jump, each stack of blocks is made of a list of pieces ("atoms"). Those that contain places where a
  * function can resume know the numbers of these places, and at the start of the stack there is a jump to the right one.
  *
- * Loops in blocks that run without screen refresh are written for what their variables probably contain: numbers, and
- * integers if they are used as indexes. This is checked before the loop starts and when it is resumed, see settle(). If
- * it is wrong, the function saves its local variables like for a pause and lets another version of itself go on, which
- * was generated without such guesses. Both versions have the same places and save the same things.
+ * In blocks that run without screen refresh, variables and arguments that are used as indexes are expected to be whole
+ * numbers, which makes loops much faster. This is checked at the start of the function and of each loop, and when it is
+ * resumed, see settle(). If it is wrong, the function saves its local variables like for a pause and lets another
+ * version of itself go on, which was generated without such guesses. Both versions have the same places and save the
+ * same things.
  */
 
 /** Something that can't be compiled to WebAssembly (but probably to JavaScript). */
@@ -818,22 +819,21 @@ class FunctionGenerator {
      * @returns {any} code that leaves i32: 1 if it is outside of the range in checks
      */
     isOutside (key, fact) {
-        let {low, high} = fact;
-        if (fact === COUNTER || fact === POSITIVE_COUNTER) {
-            low = fact === COUNTER ? -CHECKED_LIMIT : 0;
-            high = CHECKED_LIMIT;
-        }
+        // It can still get larger before the next check.
+        const low = Math.max(fact.low, -CHECKED_LIMIT);
+        const high = Math.min(fact.high, CHECKED_LIMIT);
         const slot = /** @type {any} */ (this.variables.get(key));
         return [op.get(slot.whole), op.i32(low), op.i32sub, op.i32(high - low), op.i32gtu];
     }
 
     /**
-     * Forget facts that would be hard to check again after a pause.
+     * Forget facts that would be hard to check or wrong after a pause.
      * @returns {any} code
      */
     simplifyFacts () {
         const {state} = this;
-        if (!this.canGuess) {
+        // Other scripts often change variables while one that isn't in warp waits.
+        if (!this.canGuess || this.canBeIdle) {
             const code = [...state.stale].map(key => this.refresh(key));
             state.facts.clear();
             state.revision++;
