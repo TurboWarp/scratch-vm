@@ -422,7 +422,7 @@ const createEnvironment = (store, sites) => {
         check () {
             const script = current();
             script.checks++;
-            if (script.checks === script.nextRestart) {
+            if (script.checks === script.nextRestart || store.restartAlways) {
                 // Browsers don't switch to optimized code in the middle of a loop. Leaving and entering the function
                 // again does that.
                 script.nextRestart *= 2;
