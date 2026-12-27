@@ -130,7 +130,7 @@ same('booleans in variables as numbers', [{
             INDEX: block('operator_add', {NUM1: argument('p'), NUM2: 2})
         }, {LIST: 'list'})),
         addToList('log', block('operator_add', {NUM1: argument('p'), NUM2: argument('q')}))
-    ]), define('work', [], [
+    ], {warp: true}), define('work', [], [
         call('add %s %s', block('operator_gt', {OPERAND1: variable('x'), OPERAND2: 0}), variable('x')),
         block('control_repeat', {TIMES: 2, SUBSTACK: [
             changeVariable('i', 1),
@@ -145,7 +145,7 @@ same('booleans in variables as numbers', [{
             addToList('log', variable('b')),
             changeVariable('x', variable('a'))
         ]})
-    ]), [flag(), call('work')]]
+    ], {warp: true}), [flag(), call('work')]]
 }], state => {
     assert.deepStrictEqual(state.targets[0]['list log'], ['r', 2, 'q', 'p', 0, 'q', 'p', 5]);
 });
@@ -166,7 +166,7 @@ same('letters as numbers', [{
                 })
             }, {LIST: 'list'}))
         ]})
-    ]), [flag(), call('work')]]
+    ], {warp: true}), [flag(), call('work')]]
 }], state => {
     assert.strictEqual(state.targets[0]['variable sum'], 16);
 });
@@ -176,7 +176,7 @@ test('text of small numbers becomes a number when it is stored', async () => {
         scripts: [define('copy', [], [
             addToList('list', block('operator_letter_of', {LETTER: 2, STRING: variable('text')})),
             setVariable('b', block('data_itemoflist', {INDEX: 1}, {LIST: 'list'}))
-        ]), [flag(), call('copy')]]
+        ], {warp: true}), [flag(), call('copy')]]
     }]), true);
     const {targets} = states[states.length - 2];
     assert.equal(targets[0]['variable b'], '7');

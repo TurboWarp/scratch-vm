@@ -40,7 +40,9 @@ class Usage {
     }
 
     isEmpty () {
-        return this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0;
+        return (
+            this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0 && this.numbers.size === 0
+        );
     }
 }
 

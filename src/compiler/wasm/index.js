@@ -741,7 +741,6 @@ const compileToWasm = (thread, ir) => {
         supported = false;
         return null;
     }
-    store.updateNames();
     const generator = new WasmGenerator(store, target, [ir.entry], ir.procedures);
     let bytes;
     try {

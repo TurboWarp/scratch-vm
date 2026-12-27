@@ -604,7 +604,7 @@ test('fixed addresses are only used for one thing', () => {
         'PEN_LIMIT', 'INTERPOLATION', 'PEN_QUALITY', 'PEN_SIZE_MIN', 'PEN_SIZE_MAX', 'STAGE_RIGHT', 'STAGE_TOP',
         'HIGH_QUALITY', 'HSV', 'TIMER_START', 'TIMER_PAUSED', 'TOUCHING_TARGET', 'TOUCHING_NUMBERS',
         'TOUCHING_LAYERS', 'TOUCHING_LAYERS_END', 'TOUCHING_BACKGROUND', 'RANDOM_NUMBERS', 'SIN_TABLE', 'POWER_TABLE',
-        'KNOWN_NUMBERS', 'HAS_NUMERIC_NAMES'
+        'KNOWN_NUMBERS'
     ];
     const addresses = names.map(name => L[name]);
     assert.ok(addresses.every(i => Number.isInteger(i) && i > 0 && i < L.HEAP));

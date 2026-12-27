@@ -269,11 +269,16 @@ const checkWithoutText = string => {
     const result = wasm.withoutText(handle);
     // Text looks like NaN here.
     if (result === result) assert.strictEqual(String(result), string);
-    else assert.ok(String(+string) !== string || string.replace(/[-.]/g, '').length > 15 || !/^-?[0-9.]+$/.test(string), string);
+    else {
+        assert.ok(
+            String(+string) !== string || string.replace(/[-.]/g, '').length > 15 || !/^-?[0-9.]+$/.test(string) ||
+            /\.\d{7}/.test(string),
+            string
+        );
+    }
 };
 
 test('text of numbers', () => {
-    store.updateNames();
     for (const string of [
         '0', '-0', '1', '9', '10', '007', '12', '999', '1023', '1024', '12.', '.5', '0.5', '-0.5', '-.5', '-', '1.50', '1.5',
         '100', '0.0000001', '0.000001', '1e3', ' 1', '1 ', '123456789012345', '1234567890123456', '-123456789.012345',

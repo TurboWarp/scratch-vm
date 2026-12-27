@@ -17,6 +17,7 @@ const {LoopAnalysis} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
 const sensing = require('./sensing');
+const {getTextUses, variableUse, listUse, argumentUse} = require('./text-uses');
 const L = require('./layout');
 
 /**
@@ -140,6 +141,7 @@ class WasmGenerator {
         this.store = store;
         this.target = target;
         this.stage = store.runtime.getTargetForStage();
+        this.textUses = getTextUses(store.runtime);
         this.memory = store.getTarget(target);
         // Tests don't always have a stage
         this.stageMemory = this.stage ? store.getTarget(this.stage) : this.memory;
@@ -496,6 +498,27 @@ const quickText = value => {
     return {mask, start: BigInt.asIntN(64, bits)};
 };
 
+/**
+ * @param {any} variable
+ * @returns {string|null} See text-uses.js. null if it always has to keep text.
+ */
+const useOf = variable => (variable.isCloud ? null : variableUse(variable.name));
+
+/** Blocks that always have the same result if their inputs, variables and lists are the same. Not complete. */
+const REPEATABLE = new Set([
+    ...ARITHMETIC, InputOpcode.CONSTANT, InputOpcode.VAR_GET, InputOpcode.PROCEDURE_ARGUMENT, InputOpcode.CAST_NUMBER,
+    InputOpcode.CAST_NUMBER_OR_NAN, InputOpcode.CAST_NUMBER_INDEX, InputOpcode.LIST_LENGTH
+]);
+
+/**
+ * @param {IntermediateInput} input
+ * @returns {boolean} true if this can be calculated again
+ */
+const isRepeatable = ({opcode, inputs}) => (
+    REPEATABLE.has(opcode) &&
+    ['target', 'value', 'left', 'right'].every(name => !(inputs[name] && inputs[name].opcode) || isRepeatable(inputs[name]))
+);
+
 const NO_FACTS = new Map();
 const NOTHING = new Set();
 const READ_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: false};
@@ -739,7 +762,7 @@ class FunctionGenerator {
     setVariable (variable, input) {
         const fact = this.factOf(input);
         const integer = this.canBeIdle ? null : this.integer(input, false);
-        if (!integer) return this.writeVariable(variable, this.storedValue(input), fact);
+        if (!integer) return this.writeVariable(variable, this.storedValue(input, useOf(variable)), fact);
         const key = variableKey(variable);
         this.slot(variable);
         const code = [integer, op.set(this.wholeLocal(key))];
@@ -1532,6 +1555,24 @@ class FunctionGenerator {
     }
 
     /**
+     * Convert something that often is a number, but not this time.
+     * @param {IntermediateInput} input
+     * @param {any} value code that leaves its value
+     * @returns {any} code that leaves f64
+     */
+    toNumber (input, value) {
+        const {inputs} = input;
+        if (
+            input.opcode === InputOpcode.LIST_GET && isRepeatable(inputs.index) &&
+            !this.generator.textUses.has(listUse(inputs.list.name))
+        ) {
+            const index = this.isolated(() => this.value(this.withoutIndexCast(inputs.index)));
+            return [this.list(inputs.list).pointer, index, value, op.call(this.generator.use('itemToNumber'))];
+        }
+        return [value, op.call(this.generator.use('toNumber'))];
+    }
+
+    /**
      * Calculate something as if everything was a number. As values that are not numbers are NaN, the result is NaN if
      * that was wrong. Then do it again with conversions.
      * @param {IntermediateInput} input
@@ -1595,7 +1636,7 @@ class FunctionGenerator {
                 }
                 const known = this.knownNumber(target);
                 if (known) return known;
-                return [exact(target), op.call(this.generator.use('toNumber'))];
+                return this.toNumber(target, exact(target));
             }
             // Variables were already loaded.
             return this.value(node);
@@ -1764,7 +1805,7 @@ class FunctionGenerator {
             return [
                 code, op.tee(temporary),
                 op.get(temporary), op.f64eq,
-                op.ifLikely(F64, op.get(temporary), [op.get(temporary), op.call(generator.use('toNumber'))])
+                op.ifLikely(F64, op.get(temporary), this.toNumber(target, op.get(temporary)))
             ];
         }
         case InputOpcode.CAST_NUMBER_OR_NAN: {
@@ -2475,10 +2516,12 @@ class FunctionGenerator {
      * Compile a value that will be stored somewhere or used as an argument. If it is the text of a number that was already
      * used as one, then it becomes a number.
      * @param {IntermediateInput} input
+     * @param {string|null} use Where it will be stored, see text-uses.js. null if it always has to keep text.
      * @param {any} [code] that leaves the value
      * @returns {any} code that leaves f64
      */
-    storedValue (input, code = null) {
+    storedValue (input, use, code = null) {
+        if (use === null || this.generator.textUses.has(use)) return code || this.value(input);
         switch (input.opcode) {
         case InputOpcode.VAR_GET:
         case InputOpcode.LIST_GET:
@@ -2487,10 +2530,17 @@ class FunctionGenerator {
         default:
             return code || this.value(input);
         }
-        // Something could depend on this never being a number.
-        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code || this.value(input);
+        if (this.isAlways(input, InputType.NUMBER_OR_NAN)) return code || this.value(input);
+        // Something could depend on a variable never being a number.
+        const isItem = use.startsWith(listUse(''));
+        if (!isItem && (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY)) {
+            return code || this.value(input);
+        }
         if (!code) {
-            if (input.opcode === InputOpcode.LIST_GET) {
+            if (
+                input.opcode === InputOpcode.LIST_GET &&
+                !this.generator.textUses.has(listUse(input.inputs.list.name))
+            ) {
                 this.changesItem = true;
                 return this.listGet(input);
             }
@@ -2860,14 +2910,14 @@ class FunctionGenerator {
                     input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
                 );
                 const integer = isDirect ? null : this.integer(input, false);
-                if (!integer) return isDirect ? this.value(input) : this.storedValue(input);
+                if (!integer) return isDirect ? this.value(input) : this.storedValue(input, argumentUse(procedure.arguments[i]));
                 const local = this.temporary(I32);
                 integers[i] = local;
                 return [integer, op.tee(local), op.f64converts];
             });
         } else {
             all = this.operands(inputs.arguments.map(i => [i, 'v']))
-                .map((code, i) => this.storedValue(inputs.arguments[i], code));
+                .map((code, i) => this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code));
         }
         if (procedure.stack === null) {
             // Still need to run the arguments
@@ -3221,7 +3271,7 @@ class FunctionGenerator {
                 this.before.push(this.atom([this.readVariable(inputs.variable), op.set(old)]));
                 const fact = this.factOf(inputs.value);
                 code = [
-                    this.writeVariable(inputs.variable, this.storedValue(inputs.value), fact),
+                    this.writeVariable(inputs.variable, this.storedValue(inputs.value, useOf(inputs.variable)), fact),
                     op.get(this.slot(inputs.variable).local), op.i64reinterpret,
                     op.get(old), op.i64reinterpret, op.i64ne, op.get(this.busy), op.i32or, op.set(this.busy)
                 ];
@@ -3238,7 +3288,7 @@ class FunctionGenerator {
         }
 
         case StackOpcode.LIST_ADD: {
-            const value = this.storedValue(inputs.item);
+            const value = this.storedValue(inputs.item, listUse(inputs.list.name));
             const item = this.temporary(F64);
             const {base, offset, pointer} = this.list(inputs.list);
             const {data, length, prepare} = this.listLocals(inputs.list);
@@ -3300,7 +3350,7 @@ class FunctionGenerator {
                 ];
             }
             return [
-                pointer, this.listPosition(inputs.list, inputs.index, 1), this.storedValue(inputs.item),
+                pointer, this.listPosition(inputs.list, inputs.index, 1), this.storedValue(inputs.item, listUse(inputs.list.name)),
                 op.call(generator.use('listInsert')), this.updateList(inputs.list)
             ];
         }
@@ -3322,20 +3372,20 @@ class FunctionGenerator {
             };
             if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
                 const index = this.zeroBasedIndex(inputs.index);
-                const value = this.storedValue(inputs.item);
+                const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 return [index, op.set(at), value, op.set(item), access()];
             }
             const integer = this.analysis.canExit(inputs.item) ?
                 null :
                 this.integerIndex(this.withoutIndexCast(inputs.index), at);
             if (integer) {
-                const value = this.storedValue(inputs.item);
+                const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 return [integer.code, value, op.set(item), access(integer.isInside)];
             }
             const indexInput = this.withoutIndexCast(inputs.index);
             const quick = this.hasEffects(inputs.item) ? null : this.quickIndex(indexInput);
             if (quick) {
-                const value = this.storedValue(inputs.item);
+                const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 const {data, length, prepare} = this.listLocals(inputs.list);
                 return [
                     quick, op.set(at), value, op.set(item), prepare,
@@ -3623,14 +3673,15 @@ class FunctionGenerator {
         const store = this.storeVariables([...state.dirty].filter(key => !next.dirty.has(key)));
         const code = [simplify, store, this.loadVariables(load)];
         if (canKeep) {
-            const indexes = this.generator.loopAnalysis.indexesIn(nodes, inlined);
+            const indexes = this.ownKeys(this.generator.loopAnalysis.indexesIn(nodes, inlined));
             for (const key of new Set([...indexes, ...state.indexes])) {
                 const isArgument = key.startsWith(this.argumentPrefix);
                 if (isArgument || (next.valid.has(key) && !sets.has(key) && !next.whole.has(key))) {
                     next.indexes.add(key);
                 }
             }
-            for (const key of new Set([...this.generator.loopAnalysis.numbersIn(nodes, inlined), ...state.numbers])) {
+            const numbers = this.ownKeys(this.generator.loopAnalysis.numbersIn(nodes, inlined));
+            for (const key of new Set([...numbers, ...state.numbers])) {
                 if (key.startsWith(this.argumentPrefix)) {
                     const fact = this.argumentFacts[+key.substring(this.argumentPrefix.length)];
                     if (!fact || (fact.type & ~InputType.NUMBER) !== 0) next.numbers.add(key);
@@ -3651,6 +3702,25 @@ class FunctionGenerator {
         for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
         this.state = next;
         return code;
+    }
+
+    /**
+     * @param {Iterable<string>} keys From LoopAnalysis, which calls all arguments of the current custom block 'argument:0'
+     * and so on
+     * @returns {string[]} The same with the keys that VariableState uses while a custom block is written into another one
+     */
+    ownKeys (keys) {
+        const result = [];
+        for (const key of keys) {
+            if (!key.startsWith('argument:')) {
+                result.push(key);
+                continue;
+            }
+            const index = +key.substring('argument:'.length);
+            const input = this.argumentInputs[index];
+            if (!input || input.opcode !== InputOpcode.CONSTANT) result.push(`${this.argumentPrefix}${index}`);
+        }
+        return result;
     }
 
     /**

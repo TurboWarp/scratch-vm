@@ -515,23 +515,6 @@ const serializeVariables = function (variables) {
     return obj;
 };
 
-/**
- * Turn text that is exactly how a number is written into that number. Only blocks that use a costume or sound treat the
- * two differently, and only if the text is a name.
- * @param {*} value From a variable or list
- * @param {Set<string>} names Names of all costumes and sounds
- * @returns {*}
- */
-const withoutNumericText = (value, names) => {
-    if (typeof value !== 'string' || value.length === 0 || value.length > 25) return value;
-    const first = value.charCodeAt(0);
-    // - or 0 to 9
-    if (first !== 45 && !(first >= 48 && first <= 57)) return value;
-    const number = +value;
-    // -Infinity can't be saved as a number
-    return Number.isFinite(number) && `${number}` === value && !names.has(value) ? number : value;
-};
-
 const serializeComments = function (comments) {
     const obj = Object.create(null);
     for (const commentId in comments) {
@@ -1247,7 +1230,7 @@ const fixSporkCompatibility = function (blocks) {
  *   into costumes and sounds
  * @return {!Promise.<Target>} Promise for the target created (stage or sprite), or null for unsupported objects.
  */
-const parseScratchObject = function (object, runtime, extensions, zip, assets, names = null) {
+const parseScratchObject = function (object, runtime, extensions, zip, assets) {
     if (!Object.prototype.hasOwnProperty.call(object, 'name')) {
         // Watcher/monitor - skip this object until those are implemented in VM.
         // @todo
@@ -1318,7 +1301,7 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets, n
                 isCloud
             );
             if (isCloud) runtime.addCloudVariable();
-            newVariable.value = names ? withoutNumericText(variable[1], names) : variable[1];
+            newVariable.value = variable[1];
             target.variables[newVariable.id] = newVariable;
         }
     }
@@ -1332,9 +1315,6 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets, n
                 false
             );
             newList.value = list[1];
-            if (names && Array.isArray(list[1])) {
-                for (let i = 0; i < list[1].length; i++) list[1][i] = withoutNumericText(list[1][i], names);
-            }
             target.variables[newList.id] = newList;
         }
     }
@@ -1641,18 +1621,13 @@ const deserialize = async function (json, runtime, zip, isSingleSprite) {
 
     let layerOrder;
 
-    // Numbers are faster than text
-    const names = runtime.compilerOptions.wasm ? new Set(
-        targetObjects.flatMap(({costumes, sounds}) => [...(costumes || []), ...(sounds || [])].map(i => i.name))
-    ) : null;
-
     return fontPromise.then(() => targetObjects.map(target => parseScratchAssets(target, runtime, zip)))
         // Force this promise to wait for the next loop in the js tick. Let
         // storage have some time to send off asset requests.
         .then(assets => Promise.resolve(assets))
         .then(assets => Promise.all(targetObjects
             .map((target, index) =>
-                parseScratchObject(target, runtime, extensions, zip, assets[index], names))))
+                parseScratchObject(target, runtime, extensions, zip, assets[index]))))
         .then(targets => {
             // Re-sort targets back into original sprite-pane ordering.
             const reordered = targets

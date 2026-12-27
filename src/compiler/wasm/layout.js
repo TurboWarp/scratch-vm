@@ -65,9 +65,6 @@ module.exports = {
     /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
     BRANCH_IS_LOOP: 2140,
 
-    /** i32: 1 if there is a costume or sound with a number as its name that is not from 0 to SMALL_INTEGERS - 1 */
-    HAS_NUMERIC_NAMES: 2168,
-
     // Sprites and the pen, see motion.js
     /** i32: PENDING_* bits. Not 0 if JavaScript has to be told about something. */
     PENDING: 2176,
@@ -212,8 +209,8 @@ module.exports = {
     /** Never garbage */
     STRING_PINNED: 4,
     /**
-     * This is exactly how the string's number is written, so storing the number instead makes no difference. Not set
-     * for names of costumes and sounds, as blocks treat those and numbers differently.
+     * This is exactly how the string's number is written, so storing the number instead only makes a difference for the
+     * blocks in text-uses.js.
      */
     STRING_IS_NUMBER: 8,
 
