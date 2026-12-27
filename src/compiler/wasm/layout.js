@@ -29,7 +29,9 @@ module.exports = {
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
-    HEAP: 4096,
+    /** f64[1280]: sinTable from tw-trig.js */
+    SIN_TABLE: 4096,
+    HEAP: 4096 + (1280 * 8),
 
     // String table entries
     STRING_SHIFT: 5,

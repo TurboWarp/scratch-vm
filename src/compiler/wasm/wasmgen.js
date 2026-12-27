@@ -678,8 +678,8 @@ class FunctionGenerator {
         case InputOpcode.OP_CEILING: return [this.number(inputs.value), op.f64ceil];
         case InputOpcode.OP_SQRT: return [this.number(inputs.value), op.f64sqrt];
         case InputOpcode.OP_ROUND: return [this.number(inputs.value), op.call(generator.use('round'))];
-        case InputOpcode.OP_SIN: return [this.number(inputs.value), op.call(generator.js('sin'))];
-        case InputOpcode.OP_COS: return [this.number(inputs.value), op.call(generator.js('cos'))];
+        case InputOpcode.OP_SIN: return [this.number(inputs.value), op.call(generator.use('sin'))];
+        case InputOpcode.OP_COS: return [this.number(inputs.value), op.call(generator.use('cos'))];
         case InputOpcode.OP_TAN: return [this.number(inputs.value), op.call(generator.js('tan'))];
         case InputOpcode.OP_ASIN: return this.degrees(inputs.value, 'asin');
         case InputOpcode.OP_ACOS: return this.degrees(inputs.value, 'acos');

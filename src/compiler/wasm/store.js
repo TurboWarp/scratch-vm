@@ -1,6 +1,7 @@
 // @ts-check
 
 const Variable = require('../../engine/variable');
+const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const L = require('./layout');
 
@@ -126,6 +127,7 @@ class Store {
         this.memory = new WebAssembly.Memory({initial: 64, maximum: 65536});
         this.refreshViews();
 
+        this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
         this.top = L.HEAP;
         /** @type {number[][]} Free blocks by the logarithm of their size */
         this.freeBlocks = Array.from({length: 33}, () => []);

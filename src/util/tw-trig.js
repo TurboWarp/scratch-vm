@@ -140,5 +140,7 @@ const tan = angle => {
 module.exports = {
     sin,
     cos,
-    tan
+    tan,
+    // For the WebAssembly version of these functions
+    sinTable
 };

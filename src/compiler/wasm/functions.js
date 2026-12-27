@@ -32,6 +32,48 @@ const storeArg = (index, value) => [op.i32(0), value, op.f64store(L.ARGS + (inde
 
 const EMPTY = op.f64bits(L.HANDLE_EMPTY, L.TAG_STRING);
 
+/**
+ * @param {any} m
+ * @param {Func} f
+ * @param {boolean} isCos
+ */
+const makeTrig = (m, f, isCos) => {
+    const RADIANS = Math.PI / 180;
+    const ROUND = 6755399441055744;
+    const size = f.local(F64);
+    const step = f.local(F64);
+    const entry = f.local(I32);
+    const x = f.local(F64);
+    const x2 = f.local(F64);
+    const scaled = f.local(F64);
+    const rounded = f.local(F64);
+    const sinEntry = [op.get(entry), op.f64load(L.SIN_TABLE)];
+    const cosEntry = [op.get(entry), op.f64load(L.SIN_TABLE + (256 * 8))];
+    return [
+        op.get(0), op.f64abs, op.tee(size), op.f64(2 ** 20), op.f64lt,
+        op.if(VOID, [
+            op.get(0), op.f64(1024 / 360), op.f64mul, op.f64(ROUND), op.f64add, op.f64(ROUND), op.f64sub, op.tee(step),
+            op.i32truncs, op.i32(1023), op.i32and, op.i32(3), op.i32shl, op.set(entry),
+            op.get(0), op.get(step), op.f64(360 / 1024), op.f64mul, op.f64sub, op.tee(x),
+            op.get(x), op.f64mul, op.set(x2),
+            // (a * (1 - x2 * (COS_2 - x2 * COS_4))) +- (b * x * (SIN_1 - x2 * SIN_3))
+            isCos ? cosEntry : sinEntry,
+            op.f64(1), op.get(x2), op.f64((RADIANS ** 2) / 2), op.get(x2), op.f64((RADIANS ** 4) / 24),
+            op.f64mul, op.f64sub, op.f64mul, op.f64sub, op.f64mul,
+            isCos ? sinEntry : cosEntry,
+            op.get(x), op.f64mul,
+            op.f64(RADIANS), op.get(x2), op.f64((RADIANS ** 3) / 6), op.f64mul, op.f64sub, op.f64mul,
+            isCos ? op.f64sub : op.f64add,
+            op.tee(scaled), op.f64(ROUND), op.f64add, op.f64(ROUND), op.f64sub, op.tee(rounded),
+            op.f64(0), op.f64ne,
+            op.get(scaled), op.get(rounded), op.f64sub, op.f64abs,
+            op.f64(0.4998), op.get(size), op.f64(5e-8), op.f64mul, op.f64sub, op.f64lt, op.i32and,
+            op.if(VOID, [op.get(rounded), op.f64(1e10), op.f64div, op.return])
+        ]),
+        op.get(0), op.call(m.js(isCos ? 'cos' : 'sin'))
+    ];
+};
+
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: Func) => any}>} */
 const functions = {
     // Scratch's conversion to number. Never returns NaN.
@@ -227,6 +269,16 @@ const functions = {
                 op.if(F64, [op.get(result), op.get(1), op.f64add], [op.get(result)])
             ];
         }
+    },
+
+    // See tw-trig.js. These do the same thing in the same order.
+    sin: {
+        params: [F64], results: [F64],
+        make: (m, f) => makeTrig(m, f, false)
+    },
+    cos: {
+        params: [F64], results: [F64],
+        make: (m, f) => makeTrig(m, f, true)
     },
 
     // Math.round
