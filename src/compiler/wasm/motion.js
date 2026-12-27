@@ -82,6 +82,9 @@ class Motion {
         this.canMove = false;
         /** WebAssembly can do the pen blocks. */
         this.canUsePen = false;
+        /** WebAssembly can fence sprites. */
+        this.canFence = false;
+        this.fenceShape = new Float64Array(4);
 
         // Settings that the values in memory were made for
         this.renderer = null;
@@ -125,6 +128,7 @@ class Motion {
             !isPatched(RenderedTarget.prototype, TARGET_FUNCTIONS) &&
             !isPatched(WasmRenderedTarget.prototype, TARGET_FUNCTIONS) &&
             !isPatched(motion, MOTION_FUNCTIONS);
+        this.canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
         const canUsePen = canMove && pen !== null &&
             typeof renderer.canDrawPenLines === 'function' &&
             renderer.canDrawPenLines(pen._penSkinId) &&
@@ -179,6 +183,9 @@ class Motion {
         if (this.penSkin !== null) this.penQuality = this.penSkin.renderQuality;
 
         store.I32[L.INTERPOLATION >>> 2] = this.interpolation ? 1 : 0;
+        store.F64[L.STAGE_RIGHT >>> 3] = this.right;
+        store.F64[L.STAGE_TOP >>> 3] = this.top;
+        store.I32[L.HIGH_QUALITY >>> 2] = this.highQuality ? 1 : 0;
         store.F64[L.PEN_QUALITY >>> 3] = this.penQuality;
         // Same as _clampPenSize in the pen extension
         const isLimited = !this.highQuality && this.miscLimits;
@@ -295,6 +302,31 @@ class Motion {
     }
 
     /**
+     * Allow WebAssembly to calculate the same as getFencedPositionOfDrawable if possible.
+     * @param {any} target prepareReach has to return true for it
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareFence (target, address) {
+        const drawable = target._drawable;
+        if (!this.canFence || drawable._highQuality !== this.highQuality) return false;
+        // Fencing starts from where the Drawable is. Something could have moved it without changing the target.
+        const position = drawable._position;
+        const round = this.highQuality ? Math.fround : Math.round;
+        if (
+            position[0] !== Math.fround(round(target.x)) ||
+            position[1] !== Math.fround(round(target.y)) ||
+            !drawable.getFenceShape(this.fenceShape)
+        ) {
+            return false;
+        }
+        const {F64, I32} = this.store;
+        for (let i = 0; i < 4; i++) F64[((address + L.FENCE_WIDTH) >>> 3) + i] = this.fenceShape[i];
+        I32[(address + L.FENCE_READY) >>> 2] = 1;
+        return true;
+    }
+
+    /**
      * Allow WebAssembly to do a target's pen blocks if possible.
      * @param {any} target
      * @param {number} address
@@ -347,25 +379,27 @@ class Motion {
  * @type {Record<string, {params: string, result: string, make: (env: any) => Function}>}
  */
 const helpers = {
-    // Returns 1 if WebAssembly can do it now, 0 if it was done.
+    // Returns 0 if it was done, 1 if WebAssembly can do it now, 2 if WebAssembly has to fence the position first.
     setXYSlow: {
         params: 'iff', result: 'i',
         make: ({store, target}) => (T, x, y) => {
             const {motion} = store;
             motion.flush();
             const self = target(T);
-            if (
-                motion.prepareReach(self, T) &&
-                Math.abs(x) <= store.F64[(T + L.TARGET_REACH_X) >>> 3] &&
-                Math.abs(y) <= store.F64[(T + L.TARGET_REACH_Y) >>> 3]
-            ) {
-                return 1;
+            if (motion.prepareReach(self, T)) {
+                if (
+                    Math.abs(x) <= store.F64[(T + L.TARGET_REACH_X) >>> 3] &&
+                    Math.abs(y) <= store.F64[(T + L.TARGET_REACH_Y) >>> 3]
+                ) {
+                    return 1;
+                }
+                if (x === x && y === y && motion.prepareFence(self, T)) return 2;
             }
             self.setXY(x, y);
             return 0;
         }
     },
-    // Same
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
     setDirectionSlow: {
         params: 'if', result: 'i',
         make: ({store, target}) => (T, direction) => {

@@ -70,6 +70,11 @@ module.exports = {
     PEN_SIZE_MIN: 2208,
     /** f64 */
     PEN_SIZE_MAX: 2216,
+    /** f64: half the size of the stage */
+    STAGE_RIGHT: 2248,
+    STAGE_TOP: 2256,
+    /** i32: 1 if the renderer doesn't round positions */
+    HIGH_QUALITY: 2264,
     /** f64[3]: result of colorToHsv */
     HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */
@@ -192,7 +197,14 @@ module.exports = {
     PEN_BRIGHTNESS: 176,
     PEN_TRANSPARENCY: 184,
     PEN_SHADE: 192,
-    TARGET_PROPERTIES_END: 200,
+    /** f64[4]: from Drawable.getFenceShape */
+    FENCE_WIDTH: 200,
+    FENCE_HEIGHT: 208,
+    FENCE_X: 216,
+    FENCE_Y: 224,
+    /** i32: 1 if these are valid and the Drawable is where x and y say. Then TARGET_REACH_X isn't -Infinity. */
+    FENCE_READY: 232,
+    TARGET_PROPERTIES_END: 240,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
     TARGET_CHUNK_POINTERS: 256,
     TARGET_CHUNKS: 16,

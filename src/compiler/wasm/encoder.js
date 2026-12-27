@@ -247,6 +247,7 @@ const op = {
     i64extends: [0xac],
     i64extendu: [0xad],
     f32demote: [0xb6],
+    f64promote: [0xbb],
     f64converts: [0xb7],
     f64convertu: [0xb8],
     i64reinterpret: [0xbd],

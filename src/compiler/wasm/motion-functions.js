@@ -49,13 +49,61 @@ const functions = {
         make: (m, f) => {
             const oldX = f.local(F64);
             const oldY = f.local(F64);
+            const how = f.local(I32);
+            const position = f.local(F64);
+            const inset = f.local(F64);
+            const low = f.local(F64);
+            const high = f.local(F64);
+            const difference = f.local(F64);
+            const limit = f.local(F64);
+
+            // The box around the drawable where it is now. Drawables have 32 bit floats.
+            const drawn = property => [
+                op.i32(0), op.i32load(L.HIGH_QUALITY),
+                op.if(F64, [self, op.f64load(property)], [self, op.f64load(property), op.call(m.use('round'))]),
+                op.f32demote, op.f64promote, op.set(position)
+            ];
+            const box = (size, middle) => [
+                self, op.f64load(middle), op.get(position), op.f64add, op.f32demote, op.f64promote, op.set(limit),
+                self, op.f64load(size), op.f64neg, op.get(limit), op.f64add, op.set(low),
+                self, op.f64load(size), op.get(limit), op.f64add, op.set(high)
+            ];
+            const length = [op.get(low), op.get(high), op.f64sub, op.f64abs];
+            const fence = (parameter, property, size, middle, edge) => [
+                drawn(property), box(size, middle),
+                op.get(parameter), op.get(position), op.f64sub, op.set(difference),
+                op.i32(0), op.f64load(edge), op.f64(15), op.get(inset), op.f64min, op.f64sub, op.set(limit),
+                op.get(high), op.get(difference), op.f64add, op.get(limit), op.f64neg, op.f64lt,
+                op.if(VOID, [
+                    op.get(position), op.get(limit), op.get(high), op.f64add, op.f64sub, op.f64ceil, op.set(parameter)
+                ], [
+                    op.get(low), op.get(difference), op.f64add, op.get(limit), op.f64gt,
+                    op.if(VOID, [
+                        op.get(position), op.get(limit), op.get(low), op.f64sub, op.f64add, op.f64floor,
+                        op.set(parameter)
+                    ])
+                ])
+            ];
+
             return [
                 op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
                 op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
                 op.i32and, op.i32eqz,
                 op.ifUnlikely(VOID, [
-                    self, op.get(1), op.get(2), op.call(m.js('setXYSlow')), op.i32eqz,
-                    op.if(VOID, op.return)
+                    // Positions that are NaN can't be fenced here
+                    self, op.i32load(L.FENCE_READY),
+                    op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
+                    op.if(I32, op.i32(2), [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))]),
+                    op.tee(how), op.i32eqz, op.if(VOID, op.return),
+                    op.get(how), op.i32(2), op.i32eq,
+                    op.if(VOID, [
+                        // RenderWebGL.getFencedPositionOfDrawable
+                        drawn(L.TARGET_X), box(L.FENCE_WIDTH, L.FENCE_X), length,
+                        drawn(L.TARGET_Y), box(L.FENCE_HEIGHT, L.FENCE_Y), length,
+                        op.f64min, op.f64(2), op.f64div, op.f64floor, op.set(inset),
+                        fence(1, L.TARGET_X, L.FENCE_WIDTH, L.FENCE_X, L.STAGE_RIGHT),
+                        fence(2, L.TARGET_Y, L.FENCE_HEIGHT, L.FENCE_Y, L.STAGE_TOP)
+                    ])
                 ]),
                 self, op.f64load(L.TARGET_X), op.set(oldX),
                 self, op.f64load(L.TARGET_Y), op.set(oldY),
@@ -81,6 +129,7 @@ const functions = {
                 self, op.get(1), op.call(m.js('setDirectionSlow')), op.i32eqz,
                 op.if(VOID, op.return)
             ]),
+            self, op.i32(0), op.i32store(L.FENCE_READY),
             // MathUtil.wrapClamp(direction, -179, 180)
             self,
             op.get(1), op.get(1), op.f64(-179), op.f64sub, op.f64(360), op.f64div, op.f64floor, op.f64(360), op.f64mul,

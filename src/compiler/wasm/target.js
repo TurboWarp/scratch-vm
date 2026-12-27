@@ -98,6 +98,12 @@ class WasmRenderedTarget extends RenderedTarget {
      */
     forgetReach () {
         this._memory.F64[(this._address + L.TARGET_REACH_X) >>> 3] = -Infinity;
+        this._memory.I32[(this._address + L.FENCE_READY) >>> 2] = 0;
+    }
+
+    /** The next position that might have to be fenced needs Drawable.getFenceShape() again. */
+    forgetFence () {
+        this._memory.I32[(this._address + L.FENCE_READY) >>> 2] = 0;
     }
 
     /**
@@ -107,12 +113,20 @@ class WasmRenderedTarget extends RenderedTarget {
         this.forgetReach();
     }
 
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onDirectionChanged () {
+        this.forgetFence();
+    }
+
     // @ts-ignore
     get x () {
         return this._memory.F64[(this._address + L.TARGET_X) >>> 3];
     }
     set x (value) {
         this._memory.F64[(this._address + L.TARGET_X) >>> 3] = value;
+        this.forgetFence();
     }
 
     // @ts-ignore
@@ -121,6 +135,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set y (value) {
         this._memory.F64[(this._address + L.TARGET_Y) >>> 3] = value;
+        this.forgetFence();
     }
 
     // @ts-ignore
@@ -129,6 +144,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set direction (value) {
         this._memory.F64[(this._address + L.TARGET_DIRECTION) >>> 3] = value;
+        this.forgetFence();
     }
 
     // @ts-ignore
