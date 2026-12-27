@@ -1567,7 +1567,7 @@ class FunctionGenerator {
         const {inputs} = input;
         if (
             input.opcode === InputOpcode.LIST_GET && isRepeatable(inputs.index) &&
-            !this.generator.textUses.has(listUse(inputs.list.name))
+            !this.generator.textUses.fractions.has(listUse(inputs.list.name))
         ) {
             const index = this.isolated(() => this.value(this.withoutIndexCast(inputs.index)));
             return [this.list(inputs.list).pointer, index, value, op.call(this.generator.use('itemToNumber'))];
@@ -2524,7 +2524,9 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64
      */
     storedValue (input, use, code = null) {
-        if (use === null || this.generator.textUses.has(use)) return code || this.value(input);
+        const {textUses} = this.generator;
+        if (use === null || textUses.text.has(use)) return code || this.value(input);
+        const canBeFraction = !textUses.fractions.has(use);
         switch (input.opcode) {
         case InputOpcode.VAR_GET:
         case InputOpcode.LIST_GET:
@@ -2541,8 +2543,8 @@ class FunctionGenerator {
         }
         if (!code) {
             if (
-                input.opcode === InputOpcode.LIST_GET &&
-                !this.generator.textUses.has(listUse(input.inputs.list.name))
+                input.opcode === InputOpcode.LIST_GET && canBeFraction &&
+                !textUses.fractions.has(listUse(input.inputs.list.name))
             ) {
                 this.changesItem = true;
                 return this.listGet(input);
@@ -2552,7 +2554,9 @@ class FunctionGenerator {
         const value = this.temporary(F64);
         return [
             code, op.tee(value), op.get(value), op.f64eq,
-            op.ifLikely(F64, op.get(value), [op.get(value), op.call(this.generator.use('withoutText'))])
+            op.ifLikely(F64, op.get(value), [
+                op.get(value), op.call(this.generator.use(canBeFraction ? 'withoutText' : 'withoutWholeText'))
+            ])
         ];
     }
 
