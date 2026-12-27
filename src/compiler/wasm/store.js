@@ -925,21 +925,22 @@ class Store {
                 this.attachSlot(memory, existing);
                 return existing;
             }
-            // Somebody replaced the variable, for example by deleting it and undoing that. The new one goes to the same
-            // place, because paused scripts of other clones still use theirs, which weren't replaced.
-            if (this.depth === 0 && existing.type === variable.type) {
-                this.forgetVariable(memory, attached);
-                this.attachSlot(memory, existing);
-                return existing;
-            }
         }
         const others = this.targets.filter(other => other && other.layout === memory.layout);
         if (existing && others.some(({variables, target}) => (
             variables.has(id) && variables.get(id) === target.variables[id]
         ))) {
-            // The script that is running right now could be using them.
-            throw new Error(`wasm: variable ${id} was replaced`);
+            // Only the variable of this clone was replaced, for example by deleting it and undoing that. Paused scripts of
+            // the others still use theirs, so all of them have to stay in the same place.
+            if (this.depth !== 0 || existing.type !== variable.type) {
+                // The script that is running right now could be using them.
+                throw new Error(`wasm: variable ${id} was replaced`);
+            }
+            this.forgetVariable(memory, memory.variables.get(id));
+            this.attachSlot(memory, existing);
+            return existing;
         }
+        // If all of them were replaced, scripts that were already compiled keep using the old ones.
         const slot = memory.layout.add(id, variable.type);
         for (const other of others) {
             other.variables.delete(id);
