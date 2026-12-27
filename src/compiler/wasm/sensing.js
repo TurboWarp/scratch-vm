@@ -74,6 +74,16 @@ class Touching {
     }
 
     /**
+     * Code that we don't know was running. It could have replaced methods of the renderer, its skins, or its drawables.
+     */
+    noteForeignCode () {
+        this.forget();
+        if (this.renderer !== null && typeof this.renderer.noteForeignCode === 'function') {
+            this.renderer.noteForeignCode();
+        }
+    }
+
+    /**
      * @param {any} renderer
      */
     connect (renderer) {

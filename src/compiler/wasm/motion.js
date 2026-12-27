@@ -185,6 +185,7 @@ class Motion {
      */
     checkSettings () {
         const {runtime} = this;
+        this.store.touching.noteForeignCode();
         const {runtimeOptions} = runtime;
         const renderer = runtime.renderer || null;
         if (
