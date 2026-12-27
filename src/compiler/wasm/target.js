@@ -286,8 +286,10 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set onTargetVisualChange (listener) {
         this._visualListener = listener;
-        const looks = this.runtime.ext_scratch3_looks;
-        if (listener && (!looks || listener !== looks._onTargetChanged)) this.noteForeignCode();
+        if (listener) {
+            const looks = this.runtime.ext_scratch3_looks;
+            if (!looks || listener !== looks._onTargetChanged) this.noteForeignCode();
+        }
         this.forgetReach();
     }
 
@@ -452,13 +454,12 @@ const PEN_PROPERTIES = {
  * @param {Record<string, PropertyDescriptor>} properties
  */
 const attach = (target, object, properties) => {
-    const names = Object.keys(properties);
-    const values = names.map(name => object[name]);
+    const old = {...object};
     Object.defineProperty(object, OWNER, {value: target, configurable: true});
-    Object.defineProperties(object, properties);
-    names.forEach((name, i) => {
-        object[name] = values[i];
-    });
+    for (const name in properties) {
+        Object.defineProperty(object, name, properties[name]);
+        object[name] = old[name];
+    }
 };
 
 /**
