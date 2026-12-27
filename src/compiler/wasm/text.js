@@ -405,6 +405,8 @@ const functions = {
             const handle = f.local(I32);
             const entry = f.local(I32);
             const integer = f.local(I32);
+            const bits = f.local(I64);
+            const known = f.local(I32);
             return [
                 op.get(0), op.f64(0), op.f64ge, op.get(0), op.f64(L.SMALL_INTEGERS), op.f64lt, op.i32and,
                 op.if(VOID, [
@@ -413,9 +415,19 @@ const functions = {
                         smallInteger(integer), op.return
                     ])
                 ]),
+                // Projects often need the text of the same number again, for example to get each of its digits.
+                op.get(0), op.i64reinterpret, op.tee(bits),
+                op.get(bits), op.i64(32n), op.i64shru, op.i64xor, op.i32wrap,
+                op.i32(0x9e3779b1), op.i32mul, op.i32(32 - Math.log2(L.KNOWN_NUMBERS_COUNT)), op.i32shru,
+                op.i32(4), op.i32shl, op.tee(known),
+                op.i64load(L.KNOWN_NUMBERS), op.get(bits), op.i64eq,
+                op.if(VOID, [op.get(known), op.i32load(L.KNOWN_NUMBERS + 8), op.return]),
+
                 op.i32((NUMBER_SPACE * 2) + 8), op.call(m.use('startText')), op.tee(start),
                 op.get(start), op.get(0), op.call(m.use('writeNumber')),
                 op.call(m.use('finishText')), op.set(handle),
+                op.get(known), op.get(bits), op.i64store(L.KNOWN_NUMBERS),
+                op.get(known), op.get(handle), op.i32store(L.KNOWN_NUMBERS + 8),
                 op.get(0), op.get(0), op.f64eq,
                 op.if(VOID, [
                     // The way back is already known

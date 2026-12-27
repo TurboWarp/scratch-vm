@@ -151,17 +151,50 @@ const instructionWithIndex = opcode => {
 };
 
 // Everything below makes code. The names follow the names of the instructions.
-const memarg = (align, offset) => [align, ...uleb(offset)];
+/**
+ * Same for instructions that use memory.
+ * @param {number} opcode
+ * @param {number} align
+ * @returns {(offset?: number) => number[]}
+ */
+const memoryInstruction = (opcode, align) => {
+    /** @type {Map<number, number[]>} */
+    const made = new Map();
+    return (offset = 0) => {
+        let instruction = made.get(offset);
+        if (!instruction) {
+            instruction = [opcode, align, ...uleb(offset)];
+            // Most offsets are the same in every script. Don't remember all others forever.
+            if (offset < 4096) made.set(offset, instruction);
+        }
+        return instruction;
+    };
+};
+
+/** @type {number[][]} */
+const smallIntegers = [];
+/**
+ * @param {number} n
+ * @returns {number[]}
+ */
+const i32const = n => {
+    if (n >= 0 && n < 1024) return smallIntegers[n] || (smallIntegers[n] = [0x41, ...sleb(n)]);
+    return [0x41, ...sleb(n)];
+};
+
+const f64const = () => [
+    0x44, f64Bytes[0], f64Bytes[1], f64Bytes[2], f64Bytes[3], f64Bytes[4], f64Bytes[5], f64Bytes[6], f64Bytes[7]
+];
 const op = {
     get: instructionWithIndex(0x20),
     set: instructionWithIndex(0x21),
     tee: instructionWithIndex(0x22),
-    i32: n => [0x41, ...sleb(n)],
+    i32: i32const,
     /** @param {bigint} n */
     i64: n => [0x42, ...sleb64(n)],
     f64: n => {
         f64Scratch[0] = n;
-        return [0x44, ...f64Bytes];
+        return f64const();
     },
     /**
      * A 64 bit float from its bits, for NaNs that carry something.
@@ -172,21 +205,21 @@ const op = {
     f64bits: (low, high) => {
         f64Words[0] = low;
         f64Words[1] = high;
-        return [0x44, ...f64Bytes];
+        return f64const();
     },
 
-    f64load: (offset = 0) => [0x2b, ...memarg(3, offset)],
-    f64store: (offset = 0) => [0x39, ...memarg(3, offset)],
-    f32load: (offset = 0) => [0x2a, ...memarg(2, offset)],
-    f32store: (offset = 0) => [0x38, ...memarg(2, offset)],
-    i32load: (offset = 0) => [0x28, ...memarg(2, offset)],
-    i32store: (offset = 0) => [0x36, ...memarg(2, offset)],
-    i64load: (offset = 0) => [0x29, ...memarg(3, offset)],
-    i64store: (offset = 0) => [0x37, ...memarg(3, offset)],
-    i32load16u: (offset = 0) => [0x2f, ...memarg(1, offset)],
-    i32load8u: (offset = 0) => [0x2d, ...memarg(0, offset)],
-    i32store16: (offset = 0) => [0x3b, ...memarg(1, offset)],
-    i32store8: (offset = 0) => [0x3a, ...memarg(0, offset)],
+    f64load: memoryInstruction(0x2b, 3),
+    f64store: memoryInstruction(0x39, 3),
+    f32load: memoryInstruction(0x2a, 2),
+    f32store: memoryInstruction(0x38, 2),
+    i32load: memoryInstruction(0x28, 2),
+    i32store: memoryInstruction(0x36, 2),
+    i64load: memoryInstruction(0x29, 3),
+    i64store: memoryInstruction(0x37, 3),
+    i32load16u: memoryInstruction(0x2f, 1),
+    i32load8u: memoryInstruction(0x2d, 0),
+    i32store16: memoryInstruction(0x3b, 1),
+    i32store8: memoryInstruction(0x3a, 0),
     memoryCopy: [0xfc, 0x0a, 0, 0],
 
     /** @param {Label} label */
@@ -374,60 +407,124 @@ class Output {
 }
 
 /**
- * @param {any[]} code
- * @param {number} i Where to start in code
- * @param {Output} out
- * @param {Array<Label|null>} labels Blocks around this code, innermost last.
- * @param {Array<[number, number]>} hints Offsets of branches and whether they are likely. Modified in place.
- * @param {Array<{offset: number, callable: Callable}>|null} calls If this isn't null, the index of functions that are
- *  called is not written. Instead they are added to this.
+ * Encodes the code of one function at a time. There are hundreds of thousands of arrays in there when a large project
+ * starts, so this only uses local variables of this function, and writes without checking for the end.
  */
-const encodeCode = (code, i, out, labels, hints, calls) => {
-    for (; i < code.length; i++) {
-        const item = code[i];
-        if (typeof item === 'number') {
-            out.byte(item);
-        } else if (Array.isArray(item)) {
-            // Most are instructions, which only have numbers. This runs a lot before it is optimized, so avoid calls.
-            const {length} = item;
-            out.reserve(length);
-            const {bytes} = out;
-            let at = out.length;
-            let j = 0;
-            while (j < length && typeof item[j] === 'number') bytes[at++] = item[j++];
-            out.length = at;
-            if (j < length) encodeCode(item, j, out, labels, hints, calls);
-        } else if (item.t === 0) {
+const {encodeCode} = (() => {
+    let bytes = new Uint8Array(65536);
+    let at = 0;
+    /** @type {Array<Label|null>} Blocks around the current code, innermost last */
+    let labels = [];
+    /** @type {Array<[number, number]>} */
+    let hints = [];
+    /** @type {Array<{offset: number, callable: Callable}>|null} */
+    let calls = null;
+
+    /** @param {number} n */
+    const writeUleb = n => {
+        while (n >= 128) {
+            bytes[at++] = (n % 128) | 0x80;
+            n = Math.floor(n / 128);
+        }
+        bytes[at++] = n;
+    };
+
+    /** @param {any} item Something that isn't an array or a number */
+    const writeObject = item => {
+        if (item.t === 0) {
             labels.push(item.label);
-            if (typeof item.hint === 'number') hints.push([out.length, item.hint]);
-            out.byte(item.op);
-            out.byte(item.type);
+            if (typeof item.hint === 'number') hints.push([at, item.hint]);
+            bytes[at++] = item.op;
+            bytes[at++] = item.type;
         } else if (item.t === 1) {
             labels.pop();
-            out.byte(0x0b);
+            bytes[at++] = 0x0b;
         } else if (item.t === 2) {
             const index = labels.lastIndexOf(item.label);
             if (index === -1) throw new Error('wasm: branch to a label that is not around it');
-            if (typeof item.hint === 'number') hints.push([out.length, item.hint]);
-            out.byte(item.op);
-            out.uleb(labels.length - 1 - index);
+            if (typeof item.hint === 'number') hints.push([at, item.hint]);
+            bytes[at++] = item.op;
+            writeUleb(labels.length - 1 - index);
         } else if (item.t === 3) {
-            out.byte(0x10);
+            bytes[at++] = 0x10;
             if (calls === null) {
                 if (item.callable.index === -1) throw new Error(`wasm: ${item.callable.name} is not in this module`);
-                out.uleb(item.callable.index);
+                writeUleb(item.callable.index);
             } else {
-                calls.push({offset: out.length, callable: item.callable});
+                calls.push({offset: at, callable: item.callable});
             }
         } else if (item.t === 4) {
-            out.byte(0x11);
-            out.uleb(item.signature.index);
-            out.byte(0);
+            bytes[at++] = 0x11;
+            writeUleb(item.signature.index);
+            bytes[at++] = 0;
         } else {
             throw new Error('wasm: unknown code');
         }
-    }
-};
+    };
+
+    /**
+     * @param {any[]} code
+     * @param {number} i Where to start
+     */
+    const writeArray = (code, i) => {
+        const length = code.length;
+        for (; i < length; i++) {
+            const item = code[i];
+            if (typeof item === 'number') {
+                bytes[at++] = item;
+                continue;
+            }
+            const itemLength = item.length;
+            if (typeof itemLength === 'undefined') {
+                writeObject(item);
+                continue;
+            }
+            // Most arrays are instructions, which only have numbers.
+            let j = 0;
+            while (j < itemLength) {
+                const byte = item[j];
+                if (typeof byte !== 'number') break;
+                bytes[at++] = byte;
+                j++;
+            }
+            if (j < itemLength) writeArray(item, j);
+        }
+    };
+
+    return {
+        /**
+         * @param {any[]} code
+         * @param {Output} out
+         * @param {Array<{offset: number, callable: Callable}>|null} callsToFind If this isn't null, the index of
+         *  functions that are called is not written. Instead they are added to this.
+         * @returns {Array<[number, number]>} Offsets of branches in out, and whether they are likely
+         */
+        encodeCode (code, out, callsToFind) {
+            for (;;) {
+                at = 0;
+                labels = [null];
+                hints = [];
+                calls = callsToFind === null ? null : [];
+                writeArray(code, 0);
+                if (at <= bytes.length) break;
+                // What was written after the end is lost. Try again with enough space.
+                bytes = new Uint8Array(at * 2);
+            }
+            const start = out.length;
+            out.appendBytes(bytes, 0, at);
+            if (callsToFind !== null && calls !== null) {
+                for (const {offset, callable} of calls) callsToFind.push({offset: offset + start, callable});
+            }
+            for (const hint of hints) hint[0] += start;
+            const result = hints;
+            // Don't keep code alive
+            labels = [];
+            hints = [];
+            calls = null;
+            return result;
+        }
+    };
+})();
 
 /**
  * @param {Func} func
@@ -446,9 +543,7 @@ const encodeFunction = (func, out, calls) => {
         out.uleb(count);
         out.byte(type);
     }
-    /** @type {Array<[number, number]>} */
-    const hints = [];
-    encodeCode(func.code, 0, out, [null], hints, calls);
+    const hints = encodeCode(func.code, out, calls);
     out.byte(0x0b);
     return hints;
 };

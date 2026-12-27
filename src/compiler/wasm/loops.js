@@ -32,12 +32,20 @@ class Usage {
 
     /** @param {Usage} other */
     add (other) {
+        if (other === UNUSED) return;
         for (const i of other.assignments) this.assignments.push(i);
         for (const i of other.calls) this.calls.push(i);
         for (const i of other.indexes) this.indexes.add(i);
         for (const i of other.numbers) this.numbers.add(i);
     }
+
+    isEmpty () {
+        return this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0;
+    }
 }
+
+/** For the many blocks that do nothing with variables. Never changes. */
+const UNUSED = new Usage();
 
 /**
  * @param {any} input
@@ -124,13 +132,24 @@ class LoopAnalysis {
      * @returns {Usage}
      */
     usageOf (node) {
+        if (node.opcode === InputOpcode.CONSTANT || node.opcode === InputOpcode.VAR_GET) return UNUSED;
         const cached = this.usages.get(node);
         if (cached) return cached;
-        const result = new Usage();
+        let result = new Usage();
+        this.addUsageOf(node, result);
+        if (result.isEmpty()) result = UNUSED;
         this.usages.set(node, result);
+        return result;
+    }
+
+    /**
+     * @param {any} node
+     * @param {Usage} result
+     */
+    addUsageOf (node, result) {
         if (node instanceof IntermediateStack) {
             for (const block of node.blocks) result.add(this.usageOf(block));
-            return result;
+            return;
         }
 
         const visit = value => {
@@ -174,7 +193,6 @@ class LoopAnalysis {
             result.calls.push({variant: inputs.variant, args: inputs.arguments});
             break;
         }
-        return result;
     }
 
     /**

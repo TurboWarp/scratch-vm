@@ -16,8 +16,8 @@ const {
 
 class TypeState {
     constructor () {
-        /** @type {Object.<string, InputType | 0>}*/
-        this.variables = Object.create(null);
+        /** @type {Map<string, InputType | 0>} */
+        this.variables = new Map();
 
         /**
          * True if variables missing from `variables` must be assumed to have been changed
@@ -33,13 +33,13 @@ class TypeState {
     clear () {
         let modified = !this.cleared;
         this.cleared = true;
-        for (const varId in this.variables) {
-            if (this.variables[varId] !== InputType.ANY) {
+        for (const type of this.variables.values()) {
+            if (type !== InputType.ANY) {
                 modified = true;
                 break;
             }
         }
-        this.variables = Object.create(null);
+        this.variables = new Map();
         return modified;
     }
 
@@ -49,16 +49,15 @@ class TypeState {
      */
     clone () {
         const clone = new TypeState();
-        for (const varId in this.variables) {
-            clone.variables[varId] = this.variables[varId];
-        }
+        clone.variables = new Map(this.variables);
         clone.cleared = this.cleared;
         return clone;
     }
 
     /**
      * @param {TypeState} other
-     * @param {(varId: string) => InputType | 0} stateMutator
+     * @param {(ownType: InputType|undefined, otherType: InputType|undefined) => InputType | 0} stateMutator Called with
+     *  the types of each variable
      * @returns {boolean}
      * @private
      */
@@ -66,20 +65,22 @@ class TypeState {
         const cleared = this.cleared || other.cleared;
         let modified = cleared !== this.cleared;
         this.cleared = cleared;
-        for (const varId in other.variables) {
-            const newValue = stateMutator(varId);
-            if (newValue !== this.variables[varId]) {
-                this.variables[varId] = newValue;
-                modified = modified || true;
+        for (const [varId, otherType] of other.variables) {
+            const ownType = this.variables.get(varId);
+            const newValue = stateMutator(ownType, otherType);
+            if (newValue !== ownType) {
+                this.variables.set(varId, newValue);
+                modified = true;
             }
         }
 
-        for (const varId in this.variables) {
-            if (!other.variables[varId]) {
-                const newValue = stateMutator(varId);
-                if (newValue !== this.variables[varId]) {
-                    this.variables[varId] = newValue;
-                    modified = modified || true;
+        for (const [varId, ownType] of this.variables) {
+            const otherType = other.variables.get(varId);
+            if (!otherType) {
+                const newValue = stateMutator(ownType, otherType);
+                if (newValue !== ownType) {
+                    this.variables.set(varId, newValue);
+                    modified = true;
                 }
             }
         }
@@ -91,11 +92,9 @@ class TypeState {
      * @returns {boolean}
      */
     or (other) {
-        return this.mutate(other, varId => {
-            const thisType = this.variables[varId] ?? InputType.ANY;
-            const otherType = other.variables[varId] ?? InputType.ANY;
-            return thisType | otherType;
-        });
+        return this.mutate(other, (ownType, otherType) => (
+            (ownType ?? InputType.ANY) | (otherType ?? InputType.ANY)
+        ));
     }
 
     /**
@@ -103,11 +102,10 @@ class TypeState {
      * @returns {boolean}
      */
     after (other) {
-        return this.mutate(other, varId => {
-            const otherType = other.variables[varId];
+        return this.mutate(other, (ownType, otherType) => {
             if (otherType) return otherType;
             if (other.cleared) return InputType.ANY;
-            return this.variables[varId] ?? InputType.ANY;
+            return ownType ?? InputType.ANY;
         });
     }
 
@@ -116,7 +114,7 @@ class TypeState {
      * @returns {boolean}
      */
     overwrite (other) {
-        return this.mutate(other, varId => other.variables[varId] ?? InputType.ANY);
+        return this.mutate(other, (_ownType, otherType) => otherType ?? InputType.ANY);
     }
 
     /**
@@ -125,8 +123,8 @@ class TypeState {
      * @returns {boolean}
      */
     setVariableType (variable, type) {
-        if (this.variables[variable.id] === type) return false;
-        this.variables[variable.id] = type;
+        if (this.variables.get(variable.id) === type) return false;
+        this.variables.set(variable.id, type);
         return true;
     }
 
@@ -136,7 +134,7 @@ class TypeState {
      * @returns {InputType}
      */
     getVariableType (variable) {
-        return this.variables[variable.id] ?? InputType.ANY;
+        return this.variables.get(variable.id) ?? InputType.ANY;
     }
 }
 
@@ -559,7 +557,8 @@ class IROptimizer {
         let modified = false;
         for (const inputName in inputs) {
             const input = inputs[inputName];
-            if (input instanceof IntermediateInput) {
+            // The type of constants never changes.
+            if (input instanceof IntermediateInput && input.opcode !== InputOpcode.CONSTANT) {
                 modified = this.analyzeInputBlock(input, state) || modified;
             }
         }
@@ -802,7 +801,7 @@ class IROptimizer {
         for (const inputKey in inputs) {
             const input = inputs[inputKey];
             if (input instanceof IntermediateInput) {
-                inputs[inputKey] = this.optimizeInput(input, state);
+                if (input.opcode !== InputOpcode.CONSTANT) inputs[inputKey] = this.optimizeInput(input, state);
             } else if (input instanceof IntermediateStack) {
                 this.optimizeStack(input, state);
             }
