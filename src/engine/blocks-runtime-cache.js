@@ -70,21 +70,16 @@ exports.getScripts = function () {
 };
 
 /**
- * Get an array of scripts that match opcode and fields.
+ * Get an array of scripts that match opcode and the value of one field.
  * @param {Blocks} container - Container of blocks
  * @param {string} opcode - Opcode to filter top blocks by
- * @param {object=} fields - Values of fields to filter by, in upper case
+ * @param {string} name - Name of the field
+ * @param {string} value - Value of the field, in upper case
  * @returns {Array.<RuntimeScriptCache>} - Array of RuntimeScriptCache cache objects. Do not modify it.
  */
-exports.getMatchingScripts = function (container, opcode, fields) {
+exports.getMatchingScripts = function (container, opcode, name, value) {
     const scripts = exports.getScripts(container, opcode);
-    if (scripts.length === 0 || !fields) return scripts;
-    const names = Object.keys(fields);
-    if (names.length !== 1) {
-        return scripts.filter(script => names.every(name => script.fieldsOfInputs[name].value === fields[name]));
-    }
-    const name = names[0];
-    const value = fields[name];
+    if (scripts.length === 0) return scripts;
     // Remember the last few results. They are forgotten together with the array when a block changes.
     if (!scripts.matches || scripts.matchedField !== name || scripts.matches.size > 1000) {
         scripts.matches = new Map();

@@ -116,8 +116,8 @@ class Sequencer {
             let resumedThread = null;
 
             // Usually something requested a redraw already. If not, a lot of passes can follow.
-            if (ranFirstTick && this._canUseScheduler()) {
-                const {scheduler} = this.runtime.wasmStore;
+            const scheduler = this._canUseScheduler() ? this.runtime.wasmStore.scheduler : null;
+            if (ranFirstTick && scheduler !== null) {
                 if (scheduler.run(
                     threads, this.passLimit - passes, !this.runtime.turboMode, this.timer.startTime + WORK_TIME
                 )) {
@@ -147,8 +147,22 @@ class Sequencer {
             let stoppedThread = false;
             // Attempt to run each thread one time.
             for (let i = firstIndex; i < threads.length; i++) {
-                const isResumed = resumedThread !== null && i === firstIndex;
-                const activeThread = this.activeThread = isResumed ? resumedThread : threads[i];
+                let isResumed = resumedThread !== null && i === firstIndex;
+                let activeThread = isResumed ? resumedThread : threads[i];
+                if (scheduler !== null && !isResumed) {
+                    // Several scripts can run at once.
+                    const count = scheduler.runBatch(threads, i);
+                    if (count > 0) {
+                        if (!scheduler.isIdle) isIdle = false;
+                        numActiveThreads += scheduler.active;
+                        if (scheduler.hasStopped) stoppedThread = true;
+                        // Go on with the last one like after stepThread().
+                        i += count - 1;
+                        isResumed = true;
+                        activeThread = scheduler.lastThread;
+                    }
+                }
+                this.activeThread = activeThread;
                 // Check if the thread is done so it is not executed.
                 if (!isResumed && (
                     activeThread.stack.length === 0 ||
@@ -159,7 +173,7 @@ class Sequencer {
                     continue;
                 }
                 if (activeThread.status === Thread.STATUS_YIELD_TICK &&
-                    !ranFirstTick) {
+                    !ranFirstTick && !isResumed) {
                     // Clear single-tick yield from the last call of `stepThreads`.
                     activeThread.status = Thread.STATUS_RUNNING;
                 }

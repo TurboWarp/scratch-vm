@@ -2039,7 +2039,7 @@ class Runtime extends EventEmitter {
 
         thread.pushStack(id);
         this.threads.push(thread);
-        if (this.wasmStore) this.wasmStore.noteEvent();
+        if (this.wasmStore) this.wasmStore.noteNewThread();
         if (!thread.stackClick && !thread.updateMonitor) {
             this.threadMap.set(thread.getId(), thread);
         }
@@ -2238,9 +2238,9 @@ class Runtime extends EventEmitter {
         // Look up metadata for the relevant hat.
         const hatMeta = instance._hats[requestedHatOpcode];
 
-        for (const opts in optMatchFields) {
-            if (!Object.prototype.hasOwnProperty.call(optMatchFields, opts)) continue;
-            optMatchFields[opts] = optMatchFields[opts].toUpperCase();
+        const matchNames = optMatchFields ? Object.keys(optMatchFields) : [];
+        for (const name of matchNames) {
+            optMatchFields[name] = optMatchFields[name].toUpperCase();
         }
 
         const targets = optTarget ? [optTarget] : this.executableTargets;
@@ -2256,7 +2256,15 @@ class Runtime extends EventEmitter {
                 // This needs to happen before the block is evaluated
                 // (i.e., before the predicate can be run) because "broadcast and wait"
                 // needs to have a precise collection of started threads.
-                scripts = BlocksRuntimeCache.getMatchingScripts(blocks, requestedHatOpcode, optMatchFields);
+                scripts = matchNames.length === 0 ?
+                    BlocksRuntimeCache.getScripts(blocks, requestedHatOpcode) :
+                    BlocksRuntimeCache.getMatchingScripts(
+                        blocks, requestedHatOpcode, matchNames[0], optMatchFields[matchNames[0]]
+                    );
+                for (let i = 1; i < matchNames.length; i++) {
+                    const name = matchNames[i];
+                    scripts = scripts.filter(script => script.fieldsOfInputs[name].value === optMatchFields[name]);
+                }
             }
             for (let j = 0; j < scripts.length; j++) {
                 const topBlockId = scripts[j].blockId;

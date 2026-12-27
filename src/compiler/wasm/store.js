@@ -27,6 +27,8 @@ const MIN_STRINGS_UNTIL_COLLECTION = 16384;
 const MIN_TEXT_UNTIL_COLLECTION = 2 ** 22;
 /** Shorter lists don't take long to look at. */
 const MIN_STABLE_LENGTH = 1024;
+/** How many functions that no script uses can stay in the table */
+const MAX_UNUSED_SCRIPTS = 256;
 /** Lists with less space than this always keep it. */
 const MIN_TRIMMED_CAPACITY = 8192;
 /** How many strings moveListToWasm() remembers */
@@ -265,6 +267,8 @@ class Store {
         this.table = new WebAssembly.Table({initial: 0, element: 'anyfunc'});
         /** @type {number[]} */
         this.freeTableIndexes = [];
+        /** @type {Set<any>} */
+        this.unusedScripts = new Set();
         /** @type {any} */
         this.scheduler = null;
         /** Whether any script reads the mouse from memory */
@@ -1095,18 +1099,35 @@ class Store {
         this.freeTableIndexes.push(index);
     }
 
+    /**
+     * Often a script is used again soon, so its function stays in the table for some time.
+     * @param {any} script WasmScript that isn't used by any thread
+     */
+    noteUnused (script) {
+        this.unusedScripts.add(script);
+        if (this.unusedScripts.size <= MAX_UNUSED_SCRIPTS) return;
+        for (const unused of this.unusedScripts) unused.removeFromTable();
+        this.unusedScripts.clear();
+    }
+
     /** @returns {any} The innermost script that is running. */
     getCurrentScript () {
         const address = this.I32[L.CURRENT >>> 2];
-        return address === 0 ? this.currentScript : this.scripts[this.I32[(address + L.SCRIPT_ID) >>> 2]];
+        if (address === 0) return this.currentScript;
+        if ((address & 1) !== 0) return this.scheduler.batch[address >>> 1].generator;
+        return this.scripts[this.I32[(address + L.SCRIPT_ID) >>> 2]];
     }
 
     /**
      * Has to be called before anything that needs to know what the current thread is.
      */
     syncThread () {
-        if (this.I32[L.CURRENT >>> 2] === 0) return;
-        const {thread} = this.getCurrentScript();
+        const address = this.I32[L.CURRENT >>> 2];
+        if (address === 0) return;
+        if (this.I32[L.FINISHED >>> 2] !== 0) this.scheduler.settleFinished();
+        const thread = (address & 1) === 0 ?
+            this.getCurrentScript().thread :
+            this.scheduler.batch[address >>> 1];
         globalState.thread = thread;
         this.runtime.sequencer.activeThread = thread;
     }
@@ -1116,6 +1137,13 @@ class Store {
      */
     noteEvent () {
         this.I32[L.EVENT >>> 2] = 1;
+    }
+
+    /**
+     * Same as noteEvent() for a thread that was added to the end of the list. The rest of a batch still runs before it.
+     */
+    noteNewThread () {
+        if (this.scheduler.batchCount === 0) this.noteEvent();
     }
 
     /** @param {boolean} value */

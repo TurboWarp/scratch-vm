@@ -316,9 +316,9 @@ class RunningScript {
         store.I32[(address + L.SCRIPT_LIMIT) >>> 2] = address + this.capacity;
         store.U32[L.SP_LIMIT >>> 2] = address + this.capacity;
         if (store.I32[L.CURRENT >>> 2] !== 0) {
-            // The scheduler has the old address.
             store.I32[L.CURRENT >>> 2] = address;
-            store.noteEvent();
+            // The scheduler has the old address. In a batch that doesn't matter because the script only runs once.
+            if (store.scheduler.batchCount === 0) store.noteEvent();
         }
         return address + used;
     }
@@ -649,6 +649,7 @@ class WasmScript {
      * @param {boolean} startsAgain What to do after errors, see RunningScript.stopAfterError()
      */
     constructor (store, func, yields, executableHat, startsAgain) {
+        this.isWasm = true;
         this.store = store;
         this.func = func;
         this.yields = yields;
@@ -660,21 +661,31 @@ class WasmScript {
         this.tableUses = 0;
     }
 
+    // Threads can be converted to JSON, see getPlaygroundData()
+    toJSON () {
+        return {};
+    }
+
     /**
      * Call releaseTableIndex() when it isn't needed anymore. Otherwise the table would keep all functions that were ever
      * compiled in memory.
      * @returns {number} Index of the function in store.table
      */
     getTableIndex () {
-        if (this.tableUses++ === 0) this.tableIndex = this.store.addToTable(this.func);
+        this.tableUses++;
+        if (this.tableIndex === -1) this.tableIndex = this.store.addToTable(this.func);
         return this.tableIndex;
     }
 
     releaseTableIndex () {
-        if (--this.tableUses === 0) {
-            this.store.removeFromTable(this.tableIndex);
-            this.tableIndex = -1;
-        }
+        if (--this.tableUses === 0) this.store.noteUnused(this);
+    }
+
+    /** Called some time after the last use */
+    removeFromTable () {
+        if (this.tableUses !== 0 || this.tableIndex === -1) return;
+        this.store.removeFromTable(this.tableIndex);
+        this.tableIndex = -1;
     }
 
     /**

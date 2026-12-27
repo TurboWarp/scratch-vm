@@ -232,6 +232,11 @@ class Thread {
         this.compiledFunction = null;
         this.executableHat = false;
         this.compatibilityStackFrame = null;
+        /**
+         * Set if the thread was compiled to WebAssembly.
+         * @type {any}
+         */
+        this.wasmScript = null;
     }
 
     /**
@@ -551,6 +556,7 @@ class Thread {
         }
 
         const fn = script.getFunction(this.target);
+        this.wasmScript = script.isWasm ? script : null;
         this.generator = script.yields ? fn(this) : null;
         this.compiledFunction = script.yields ? null : fn;
         this.executableHat = script.executableHat;

@@ -50,7 +50,10 @@ module.exports = {
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,
-    /** i32: address of the script that the scheduler is running, 0 if it is Store.currentScript */
+    /**
+     * i32: address of the script that the scheduler is running, 0 if it is Store.currentScript. If it never paused, it has
+     * no address. Then this is 2 * its index in the scheduler's list + 1.
+     */
     CURRENT: 2144,
     /** i32: not 0 if something changed that only the sequencer can deal with, see scheduler.js */
     EVENT: 2148,
@@ -60,6 +63,8 @@ module.exports = {
     PASSES: 2156,
     PASS_INDEX: 2160,
     PASS_STATUS: 2164,
+    /** i32: scripts of the current batch that stopped, but JavaScript doesn't know that yet */
+    FINISHED: 2168,
     /** f64: NOW when the current thread should run again */
     WAKE_AT: 48,
     /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
