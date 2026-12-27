@@ -415,40 +415,6 @@ const functions = {
         }
     },
 
-    // (list, index starting at 0). For indexes that don't exist, or lists that are in JavaScript.
-    listGetSlow: {
-        params: [I32, I32], results: [F64],
-        make: m => [
-            op.get(0), op.i32load(L.LIST_IN_JS),
-            op.if(VOID, [
-                op.get(0), op.call(m.js('listLoad'))
-            ]),
-            // Scripts can have an old length of 0 if something else moved the list back from JavaScript.
-            op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
-            op.if(VOID, [
-                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.f64load(),
-                op.return
-            ]),
-            EMPTY
-        ]
-    },
-
-    // (list, index starting at 0, value)
-    listSetSlow: {
-        params: [I32, I32, F64], results: [],
-        make: m => [
-            op.get(0), op.i32load(L.LIST_IN_JS),
-            op.if(VOID, [
-                op.get(0), op.call(m.js('listLoad'))
-            ]),
-            op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
-            op.if(VOID, [
-                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add,
-                op.get(2), op.f64store()
-            ])
-        ]
-    },
-
     // (list) -> number of items
     listLength: {
         params: [I32], results: [I32],

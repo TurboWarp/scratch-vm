@@ -346,17 +346,15 @@ class FunctionGenerator {
 
     /**
      * @param {any} list
-     * @returns {{data: number, length: number, prepare: any, reload: any}} Local variables that have the address of the
-     * first item and the number of items. prepare has to run before using them. reload has to run after anything that
-     * could change them.
+     * @returns {{data: number, length: number, prepare: any}} Local variables that have the address of the first item and
+     * the number of items. prepare has to run before using them.
      */
     listLocals (list) {
         const key = listKey(list);
         const slot = this.slot({...list, isList: true});
-        const reload = this.loadVariables([key]);
-        const isValid = this.state.valid.has(key);
+        const prepare = this.state.valid.has(key) ? [] : this.loadVariables([key]);
         this.state.valid.add(key);
-        return {data: slot.local, length: slot.length, prepare: isValid ? [] : reload, reload};
+        return {data: slot.local, length: slot.length, prepare};
     }
 
     /** @param {any} list A list that was just changed */
@@ -413,6 +411,11 @@ class FunctionGenerator {
                 code.push(slot.base, op.f64load(slot.offset), op.set(slot.local));
             } else {
                 code.push(
+                    // As long as these variables are valid, nothing moves the list to JavaScript.
+                    slot.base, op.i32load(slot.offset + L.LIST_IN_JS),
+                    op.ifUnlikely(VOID, [
+                        slot.base, op.i32(slot.offset), op.i32add, op.call(this.generator.js('listLoad'))
+                    ]),
                     slot.base, op.i32load(slot.offset + L.LIST_DATA), op.set(slot.local),
                     slot.base, op.i32load(slot.offset + L.LIST_LENGTH), op.set(slot.length)
                 );
@@ -910,15 +913,8 @@ class FunctionGenerator {
             ];
 
         case InputOpcode.LIST_LENGTH: {
-            const list = this.list(inputs.list);
-            const {length, prepare, reload} = this.listLocals(inputs.list);
-            return [
-                prepare,
-                op.get(length),
-                // It could be in JavaScript
-                op.ifLikely(I32, op.get(length), [list.pointer, op.call(generator.use('listLength')), reload]),
-                op.f64converts
-            ];
+            const {length, prepare} = this.listLocals(inputs.list);
+            return [prepare, op.get(length), op.f64converts];
         }
         case InputOpcode.LIST_INDEX_OF: {
             const item = this.value(inputs.item);
@@ -1294,15 +1290,13 @@ class FunctionGenerator {
         const at = this.temporary(I32);
         // Only call this after compiling the index, because that could contain something that changes the list.
         const access = () => {
-            const {data, length, prepare, reload} = this.listLocals(inputs.list);
+            const {data, length, prepare} = this.listLocals(inputs.list);
             return [
                 prepare,
                 op.get(at), op.get(length), op.i32ltu,
                 op.ifLikely(F64, [
                     op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.f64load()
-                ], [
-                    list.pointer, op.get(at), op.call(this.generator.use('listGetSlow')), reload
-                ])
+                ], EMPTY)
             ];
         };
         if (inputs.index.isConstant('last')) {
@@ -1613,14 +1607,12 @@ class FunctionGenerator {
             const item = this.temporary(F64);
             // Only call this after compiling the inputs, because they could contain something that changes the list.
             const access = () => {
-                const {data, length, prepare, reload} = this.listLocals(inputs.list);
+                const {data, length, prepare} = this.listLocals(inputs.list);
                 return [
                     prepare,
                     op.get(at), op.get(length), op.i32ltu,
                     op.ifLikely(VOID, [
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
-                    ], [
-                        list.pointer, op.get(at), op.get(item), op.call(generator.use('listSetSlow')), reload
                     ])
                 ];
             };
