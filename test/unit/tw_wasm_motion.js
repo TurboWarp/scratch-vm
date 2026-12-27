@@ -572,6 +572,50 @@ test('extensions see the color after its parts were changed', async () => {
     });
 });
 
+test('sprites with infinite size are not fenced', async () => {
+    const vm = new VM();
+    const {runtime} = vm;
+    const renderer = new TestRenderer();
+    vm.attachRenderer(renderer);
+    vm.setCompilerOptions({wasm: true});
+    vm.extensionManager.loadExtensionIdSync('pen');
+    const goTo = (x, y) => [
+        block('looks_switchcostumeto', {COSTUME: 1}),
+        block('looks_setsizeto', {SIZE: 'Infinity'}),
+        block('looks_switchcostumeto', {COSTUME: 2}),
+        block('motion_gotoxy', {X: x, Y: y})
+    ];
+    await vm.loadProject(project([{variables: {a: 0}}, {scripts: [[
+        flag(), block('control_repeat', {TIMES: 20, SUBSTACK: [
+            ...goTo(-3000, 4000),
+            ...goTo(block('operator_add', {NUM1: 5000, NUM2: variable('a')}), 0),
+            block('data_changevariableby', {VALUE: 1}, {VARIABLE: 'a'})
+        ]})
+    ]]}]));
+    renderer._allSkins = [0, 40].map(size => ({renderQuality: 1, size: [size, size], rotationCenter: [0, 0]}));
+    renderer.getCurrentSkinSize = id => renderer._allDrawables[id]._skin.size;
+    const target = runtime.targets[1];
+    const [costume] = target.sprite.costumes;
+    target.sprite.costumes = [{...costume, name: 'empty', skinId: 0}, {...costume, name: 'big', skinId: 1}];
+    const drawable = renderer._allDrawables[target.drawableID];
+    drawable.getFenceReach = () => (Number.isFinite(drawable._scale[0]) ? 10 : Infinity);
+    target.updateAllDrawableProperties();
+
+    const {motion} = getStore(runtime);
+    const {prepareReach} = motion;
+    let slow = 0;
+    motion.prepareReach = function (...args) {
+        slow++;
+        return prepareReach.apply(this, args);
+    };
+    vm.greenFlag();
+    for (let i = 0; i < 25; i++) runtime._step();
+    assert.strictEqual(target.x, 5019);
+    assert.strictEqual(target.y, 0);
+    assert.strictEqual(target.size, Infinity);
+    assert.ok(slow < 4, `${slow}`);
+});
+
 test('stamps', async () => {
     const results = [];
     for (const wasm of [false, true]) {
