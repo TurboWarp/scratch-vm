@@ -405,6 +405,8 @@ const functions = {
                     op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
                     op.get(result), op.return
                 ]),
+                // Often this is something that has to be converted to a number first.
+                op.get(quotient), op.get(quotient), op.f64ne, op.if(VOID, [op.f64(NaN), op.return]),
                 // Larger whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
                 op.get(0), op.f64trunc, op.get(0), op.f64eq,
                 op.get(1), op.f64trunc, op.get(1), op.f64eq, op.i32and,
