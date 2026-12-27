@@ -119,6 +119,11 @@ const COMPARABLE = VALUES.filter(i => !(Array.isArray(i) && i.length === 0));
 checkTwo('less', (a, b) => (compareLessThan(a, b) ? 1 : 0), COMPARABLE);
 checkTwo('greater', (a, b) => (compareGreaterThan(a, b) ? 1 : 0), COMPARABLE);
 
+checkOne('canonicalNumber', value => {
+    if (typeof value === 'string') return `${+value}` === value && value !== 'NaN' ? +value : value;
+    return value;
+});
+
 checkTwo('mod', getOriginal('mod'), NUMBERS.filter(i => i === i));
 
 test('mod with random numbers', () => {
@@ -200,7 +205,8 @@ test('listFind', () => {
 
 test('lists do the same as arrays', () => {
     const names = [
-        'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind'
+        'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind', 'listInsertDelete',
+        'listDeleteRun'
     ];
     const f = Object.fromEntries(names.map(name => [name, getFunction(name)]));
     let seed = 1;
@@ -216,7 +222,7 @@ test('lists do the same as arrays', () => {
         const index = model.length ? random(model.length) : -1;
         // Phases in which the list gets longer or shorter
         const isGrowing = (i >> 9) % 3 !== 0;
-        switch (random(12)) {
+        switch (random(14)) {
         case 0: case 1: case 2:
             if (isGrowing) {
                 f.listPush(header, value);
@@ -265,6 +271,26 @@ test('lists do the same as arrays', () => {
         case 10:
             if (index !== -1) assert.strictEqual(f.listFind(header, model[index]), index + 1);
             break;
+        case 12: {
+            f.listLength(header);
+            // -1 is no item
+            const at = random(model.length + 2) - 1;
+            const deleted = random(model.length + (at === -1 ? 1 : 2)) - 1;
+            f.listInsertDelete(header, at, value, deleted);
+            if (at !== -1) model.splice(at, 0, value);
+            if (deleted !== -1) model.splice(deleted, 1);
+            break;
+        }
+        case 13: {
+            const at = random(5) === 0 ? 'last' : random(model.length + 3);
+            const count = random(4) - 1;
+            f.listDeleteRun(header, random(2) === 0 ? at : `${at}`, count);
+            for (let j = 0; j < count; j++) {
+                if (at === 'last') model.pop();
+                else if (at !== 0) model.splice(at - 1, 1);
+            }
+            break;
+        }
         case 11:
             // Moves the list to JavaScript
             switch (random(20)) {

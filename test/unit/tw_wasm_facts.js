@@ -1,0 +1,103 @@
+const {test} = require('node:test');
+const assert = require('node:assert');
+const {InputOpcode, InputType} = require('../../src/compiler/enums');
+const {IntermediateInput} = require('../../src/compiler/intermediate');
+const {factOf, wholeFact, typeFact, isWhole, either, implies} = require('../../src/compiler/wasm/facts');
+
+const TYPES = {
+    [InputOpcode.OP_ADD]: InputType.NUMBER_OR_NAN,
+    [InputOpcode.OP_SUBTRACT]: InputType.NUMBER_OR_NAN,
+    [InputOpcode.OP_MULTIPLY]: InputType.NUMBER_OR_NAN,
+    [InputOpcode.OP_DIVIDE]: InputType.NUMBER_OR_NAN,
+    [InputOpcode.OP_MOD]: InputType.NUMBER_OR_NAN,
+    [InputOpcode.OP_ABS]: InputType.NUMBER_POS | InputType.NUMBER_ZERO,
+    [InputOpcode.OP_FLOOR]: InputType.NUMBER_INT | InputType.NUMBER_INF,
+    [InputOpcode.OP_CEILING]: InputType.NUMBER_INT | InputType.NUMBER_INF,
+    [InputOpcode.OP_ROUND]: InputType.NUMBER_INT | InputType.NUMBER_INF
+};
+
+const mod = (n, modulus) => {
+    let result = n % modulus;
+    if (result / modulus < 0) result += modulus;
+    return result;
+};
+
+const CALCULATE = {
+    [InputOpcode.OP_ADD]: (a, b) => a + b,
+    [InputOpcode.OP_SUBTRACT]: (a, b) => a - b,
+    [InputOpcode.OP_MULTIPLY]: (a, b) => a * b,
+    [InputOpcode.OP_DIVIDE]: (a, b) => a / b,
+    [InputOpcode.OP_MOD]: mod,
+    [InputOpcode.OP_ABS]: Math.abs,
+    [InputOpcode.OP_FLOOR]: Math.floor,
+    [InputOpcode.OP_CEILING]: Math.ceil,
+    [InputOpcode.OP_ROUND]: Math.round
+};
+const UNARY = [InputOpcode.OP_ABS, InputOpcode.OP_FLOOR, InputOpcode.OP_CEILING, InputOpcode.OP_ROUND];
+
+const check = (fact, value, description) => {
+    if (isWhole(fact)) {
+        assert.ok(Number.isInteger(value) && !Object.is(value, -0), `${description} is ${value}`);
+        assert.ok(value >= fact.low && value <= fact.high, `${description} is ${value}`);
+    }
+    assert.ok(IntermediateInput.getNumberInputType(value) & fact.type, `${description} is ${value}`);
+};
+
+test('facts are true for all possible values', () => {
+    let seed = 1;
+    const random = n => {
+        seed = (seed * 16807) % 2147483647;
+        return seed % n;
+    };
+    const RANGES = [[0, 0], [1, 1], [0, 3], [-3, 0], [-2, 5], [1, 7], [-9, -4], [2, 2], [-1, -1]];
+    const variables = new Map();
+    const inputs = [];
+    RANGES.forEach(([low, high], id) => {
+        variables.set(`stage:${id}`, wholeFact(low, high));
+        inputs.push([
+            new IntermediateInput(InputOpcode.VAR_GET, InputType.ANY, {variable: {scope: 'stage', id}}),
+            low, high
+        ]);
+    });
+    const make = depth => {
+        if (depth === 0) {
+            const [input, low, high] = inputs[random(inputs.length)];
+            return {input, sample: () => low + random(high - low + 1)};
+        }
+        const opcodes = Object.keys(CALCULATE);
+        const opcode = opcodes[random(opcodes.length)];
+        const calculate = CALCULATE[opcode];
+        const cast = input => new IntermediateInput(InputOpcode.CAST_NUMBER, InputType.NUMBER, {target: input});
+        const toNumber = value => (Number.isNaN(value) ? 0 : value);
+        const left = make(depth - 1);
+        if (UNARY.includes(opcode)) {
+            return {
+                input: new IntermediateInput(opcode, TYPES[opcode], {value: cast(left.input)}),
+                sample: () => calculate(toNumber(left.sample()))
+            };
+        }
+        const right = make(depth - 1);
+        return {
+            input: new IntermediateInput(opcode, TYPES[opcode], {left: cast(left.input), right: cast(right.input)}),
+            sample: () => calculate(toNumber(left.sample()), toNumber(right.sample()))
+        };
+    };
+    let whole = 0;
+    for (let i = 0; i < 3000; i++) {
+        const {input, sample} = make(1 + random(3));
+        const fact = factOf(input, {variables, arguments: []});
+        if (isWhole(fact)) whole++;
+        for (let j = 0; j < 30; j++) check(fact, sample(), JSON.stringify(input));
+    }
+    assert.ok(whole > 500);
+});
+
+test('combining facts', () => {
+    assert.deepStrictEqual(either(wholeFact(1, 2), wholeFact(-1, 0)), wholeFact(-1, 2));
+    assert.ok(!isWhole(either(wholeFact(1, 2), typeFact(InputType.NUMBER))));
+    assert.ok(implies(wholeFact(1, 2), wholeFact(0, 3)));
+    assert.ok(!implies(wholeFact(1, 4), wholeFact(0, 3)));
+    assert.ok(!implies(typeFact(InputType.NUMBER), wholeFact(0, 3)));
+    assert.ok(implies(wholeFact(1, 2), typeFact(InputType.NUMBER)));
+    assert.ok(!implies(typeFact(InputType.ANY), typeFact(InputType.NUMBER)));
+});
