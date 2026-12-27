@@ -77,6 +77,8 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
 
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+/** Bits of effects that make the renderer forget the convex hull: fisheye, whirl, pixelate, and mosaic */
+const SHAPE_EFFECTS = 0b0011110;
 /** In the order of StampBuffer in scratch-render */
 const STAMP_UNIFORMS = [
     'u_color', 'u_brightness', 'u_ghost', 'u_fisheye', 'u_whirl', 'u_pixelate', 'u_mosaic'
@@ -375,9 +377,16 @@ class Motion {
      * @param {number} dirty
      */
     flushEffects (target, address, dirty) {
+        const drawable = target._drawable;
+        const first = (address + L.TARGET_EFFECTS) >>> 3;
         for (let i = 0; i < EFFECTS.length; i++) {
             if ((dirty & (L.DIRTY_EFFECT << i)) === 0) continue;
-            const value = this.store.F64[((address + L.TARGET_EFFECTS) >>> 3) + i];
+            const value = this.store.F64[first + i];
+            // "clear graphic effects" is often used without any effects. The bits are the same as in ShaderManager.
+            if (value === 0 && Object.is(target.effects[EFFECTS[i]], value) && (drawable.enabledEffects & (1 << i)) === 0) {
+                if ((SHAPE_EFFECTS & (1 << i)) !== 0) drawable.setConvexHullDirty();
+                continue;
+            }
             target.effects[EFFECTS[i]] = value;
             this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
         }
