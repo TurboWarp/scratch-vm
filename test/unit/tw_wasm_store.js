@@ -448,16 +448,33 @@ test('variables that are replaced', () => {
     const oldSlot = store.addVariable(one, 'a');
     const read = (memory, slot) => store.read(store.addressOf(memory, slot));
 
-    // Only the original's variable is replaced
+    // Only the original's variable is replaced. The clone's variable has to stay where paused scripts expect it.
+    const old = original.variables.a;
     original.variables.a = Variable.create('a', 'a', '', false);
     original.variables.a.value = 'new';
     const slot = store.addVariable(one, 'a');
-    assert.notStrictEqual(slot, oldSlot);
+    assert.strictEqual(slot, oldSlot);
     assert.strictEqual(read(one, slot), 'new');
+    assert.strictEqual(old.value, 1);
+    old.value = 'old';
+    assert.strictEqual(original.variables.a.value, 'new');
     assert.strictEqual(store.addVariable(two, 'a'), slot);
     assert.strictEqual(read(two, slot), 2);
     clone.variables.a.value = 'changed';
     assert.strictEqual(read(two, slot), 'changed');
+
+    // Running scripts could be using it
+    original.variables.a = Variable.create('a', 'a', '', false);
+    store.depth = 1;
+    assert.throws(() => store.addVariable(one, 'a'), /was replaced/);
+    store.depth = 0;
+    assert.strictEqual(store.addVariable(one, 'a'), slot);
+
+    // Now everybody has a new one
+    for (const target of [original, clone]) target.variables.a = Variable.create('a', 'a', '', false);
+    const newSlot = store.addVariable(one, 'a');
+    assert.notStrictEqual(newSlot, slot);
+    assert.strictEqual(store.addVariable(two, 'a'), newSlot);
 
     // Deleted, and then there is another one with the same ID but another type
     delete original.variables.a;
@@ -744,4 +761,28 @@ test('scripts stop in time if they start to do more', async () => {
     } finally {
         performance.now = now;
     }
+});
+
+test('lists that are replaced', () => {
+    const store = makeStore();
+    const sprite = {};
+    const original = makeTarget({list: [1, 'a']}, sprite);
+    const clone = makeTarget({list: [2, 'b']}, sprite);
+    const one = store.getTarget(original);
+    const two = store.getTarget(clone);
+    const slot = store.addVariable(one, 'list');
+    for (const memory of [one, two]) store.moveListToWasm(store.addressOf(memory, slot));
+
+    const old = original.variables.list;
+    original.variables.list = Variable.create('list', 'list', 'list', false);
+    original.variables.list.value = ['new'];
+    assert.strictEqual(store.addVariable(one, 'list'), slot);
+    assert.deepStrictEqual(old.value, [1, 'a']);
+    // What a paused script of the clone does
+    const address = store.addressOf(two, slot);
+    if (store.I32[(address + L.LIST_IN_JS) >>> 2] !== 0) store.moveListToWasm(address);
+    assert.strictEqual(store.lists[store.I32[(address + L.LIST_OWNER) >>> 2]], clone.variables.list);
+    assert.deepStrictEqual(clone.variables.list.value, [2, 'b']);
+    store.moveListToWasm(store.addressOf(one, slot));
+    assert.deepStrictEqual(original.variables.list.peek(), ['new']);
 });
