@@ -280,6 +280,18 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} variable
+     * @returns {boolean} true if it probably contains something else than a number, now or when a script is running
+     */
+    isProbablyText (variable) {
+        const target = variable.scope === 'other' ?
+            variable.target :
+            (variable.scope === 'stage' ? this.stage : this.target);
+        const current = target.variables[variable.id];
+        return !!current && typeof current.value !== 'number';
+    }
+
+    /**
      * Find the variable that a "variable of sprite" block uses.
      * @param {IntermediateInput} input
      * @returns {any} Same format as in the IR except for a new scope 'other', or null if there is no such variable
@@ -380,6 +392,12 @@ class VariableState {
         this.stale = new Set();
         /** @type {Set<string>} Variables and arguments with a valid local variable for using them as an index */
         this.indexes = new Set();
+        /**
+         * Variables and arguments with a valid local variable for using them as a number. Only for those that probably are
+         * something else, like text.
+         * @type {Set<string>}
+         */
+        this.numbers = new Set();
         /** This point is never reached. */
         this.unreachable = false;
         /** The function's local variable busy is certain to be 1 */
@@ -395,6 +413,7 @@ class VariableState {
         this.whole.delete(key);
         this.stale.delete(key);
         this.indexes.delete(key);
+        this.numbers.delete(key);
         this.revision++;
     }
 
@@ -413,6 +432,7 @@ class VariableState {
         this.whole.clear();
         this.stale.clear();
         this.indexes.clear();
+        this.numbers.clear();
         this.revision++;
     }
 
@@ -424,6 +444,7 @@ class VariableState {
         result.whole = new Set(this.whole);
         result.stale = new Set(this.stale);
         result.indexes = new Set(this.indexes);
+        result.numbers = new Set(this.numbers);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
         return result;
@@ -444,6 +465,9 @@ const isPowerOfTwo = input => (
     input.opcode === InputOpcode.CONSTANT && input.inputs.value >= 1 && input.inputs.value <= 2 ** 30 &&
     Number.isInteger(Math.log2(input.inputs.value))
 );
+
+/** @param {import('./facts').Fact|undefined} fact */
+const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
 
 const NO_FACTS = new Map();
 const NOTHING = new Set();
@@ -517,6 +541,8 @@ class FunctionGenerator {
         this.variables = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.indexes */
         this.indexLocals = new Map();
+        /** @type {Map<string, number>} Local variables for VariableState.numbers */
+        this.numberLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
         this.freeIndexLocals = [];
         this.state = new VariableState();
@@ -684,7 +710,7 @@ class FunctionGenerator {
     setVariable (variable, input) {
         const fact = this.factOf(input);
         const integer = this.canBeIdle ? null : this.integer(input, false);
-        if (!integer) return this.writeVariable(variable, this.value(input), fact);
+        if (!integer) return this.writeVariable(variable, this.storedValue(input), fact);
         const key = variableKey(variable);
         this.slot(variable);
         const code = [integer, op.set(this.wholeLocal(key))];
@@ -785,6 +811,7 @@ class FunctionGenerator {
         const state = new VariableState();
         state.isBusy = a.isBusy && b.isBusy;
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
+        for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
         for (const key of a.valid) {
             if (!b.valid.has(key)) continue;
             state.valid.add(key);
@@ -953,7 +980,8 @@ class FunctionGenerator {
             // Functions that rarely pause load all variables at their start instead, because that needs less code.
             this.loadVariables([...state.valid].filter(key => this.canBeIdle || key.startsWith('list:'))),
             this.settle(from, state, 0, () => this.failGuess(place)),
-            [...state.indexes].map(key => this.updateIndex(key))
+            [...state.indexes].map(key => this.updateIndex(key)),
+            [...state.numbers].map(key => this.updateNumber(key))
         ];
     }
 
@@ -1249,6 +1277,7 @@ class FunctionGenerator {
     pausable (start, resume, special = []) {
         const place = ++this.places;
         this.state.indexes.clear();
+        this.state.numbers.clear();
         this.state.isBusy = false;
         return {
             first: place,
@@ -1461,6 +1490,10 @@ class FunctionGenerator {
                 const {target} = node.inputs;
                 if (this.constantOf(target)) return this.number(node);
                 if (ARITHMETIC.has(target.opcode)) return quick(target);
+                if (!this.isAlways(target, InputType.NUMBER)) {
+                    const known = this.knownNumber(target);
+                    if (known) return known;
+                }
                 if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
                     return this.value(target);
                 }
@@ -1480,6 +1513,8 @@ class FunctionGenerator {
                 if (this.isAlways(target, InputType.NUMBER_OR_NAN)) {
                     return [exact(target), op.call(this.generator.use('nanToZero'))];
                 }
+                const known = this.knownNumber(target);
+                if (known) return known;
                 return [exact(target), op.call(this.generator.use('toNumber'))];
             }
             // Variables were already loaded.
@@ -1594,10 +1629,12 @@ class FunctionGenerator {
             if (constant) return op.f64(Cast.toNumber(constant.inputs.value));
             if (this.kind(target) === 'b') return [this.boolean(target), op.f64convertu];
             if (this.isAlways(target, InputType.NUMBER)) return this.number(target);
-            const isNumber = this.isAlways(target, InputType.NUMBER_OR_NAN);
-            const code = isNumber ? this.number(target) : this.value(target);
+            const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
+            const known = isNumberOrNaN ? null : this.knownNumber(target);
+            if (known) return known;
+            const code = isNumberOrNaN ? this.number(target) : this.value(target);
             const temporary = this.temporary(F64);
-            if (isNumber) {
+            if (isNumberOrNaN) {
                 return [
                     code, op.tee(temporary),
                     op.f64(0),
@@ -2269,6 +2306,71 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {string} key of a valid variable or of an argument
+     * @returns {any} code that updates the local variable for using it as a number
+     */
+    updateNumber (key) {
+        let local = this.numberLocals.get(key);
+        if (typeof local === 'undefined') {
+            local = this.func.local(F64);
+            this.numberLocals.set(key, local);
+        }
+        const variable = this.variables.get(key);
+        const value = variable ? op.get(variable.local) :
+            this.argumentCode[+key.substring(this.argumentPrefix.length)];
+        return [
+            value, op.tee(local), op.get(local), op.f64ne,
+            op.if(VOID, [value, op.call(this.generator.use('toNumber')), op.set(local)])
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} input Something that has to be converted to a number
+     * @returns {any} code that leaves the number if it is known, otherwise null
+     */
+    knownNumber (input) {
+        const {opcode, inputs} = input;
+        if (opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+            const key = `${this.argumentPrefix}${inputs.index}`;
+            return this.state.numbers.has(key) ? op.get(/** @type {number} */ (this.numberLocals.get(key))) : null;
+        }
+        if (opcode !== InputOpcode.VAR_GET) return null;
+        const key = variableKey(inputs.variable);
+        const code = [];
+        if (!this.state.numbers.has(key)) {
+            if (!this.generator.isProbablyText(inputs.variable)) return null;
+            code.push(this.readVariable(inputs.variable), op.drop, this.updateNumber(key));
+            this.state.numbers.add(key);
+        }
+        return [code, op.get(/** @type {number} */ (this.numberLocals.get(key)))];
+    }
+
+    /**
+     * Compile a value that will be stored somewhere or used as an argument. If it is the text of a number that was already
+     * used as one, then it becomes a number.
+     * @param {IntermediateInput} input
+     * @param {any} [code] that leaves the value
+     * @returns {any} code that leaves f64
+     */
+    storedValue (input, code = this.value(input)) {
+        switch (input.opcode) {
+        case InputOpcode.VAR_GET:
+        case InputOpcode.LIST_GET:
+        case InputOpcode.PROCEDURE_ARGUMENT:
+            break;
+        default:
+            return code;
+        }
+        // Something could depend on this never being a number.
+        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code;
+        const value = this.temporary(F64);
+        return [
+            code, op.tee(value), op.get(value), op.f64eq,
+            op.ifLikely(F64, op.get(value), [op.get(value), op.call(this.generator.use('withoutText'))])
+        ];
+    }
+
+    /**
      * Compile an index that probably is a whole number.
      * @param {IntermediateInput} index
      * @returns {any} code that leaves i32: the index starting at 0, or something that isn't the index of an item. null
@@ -2616,13 +2718,14 @@ class FunctionGenerator {
                     input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
                 );
                 const integer = isDirect ? null : this.integer(input, false);
-                if (!integer) return this.value(input);
+                if (!integer) return isDirect ? this.value(input) : this.storedValue(input);
                 const local = this.temporary(I32);
                 integers[i] = local;
                 return [integer, op.tee(local), op.f64converts];
             });
         } else {
-            all = this.operands(inputs.arguments.map(i => [i, 'v']));
+            all = this.operands(inputs.arguments.map(i => [i, 'v']))
+                .map((code, i) => this.storedValue(inputs.arguments[i], code));
         }
         if (procedure.stack === null) {
             // Still need to run the arguments
@@ -2756,6 +2859,7 @@ class FunctionGenerator {
             this.freeIndexLocals.push(/** @type {number} */ (this.indexLocals.get(key)));
             this.indexLocals.delete(key);
         }
+        for (const key of this.numberLocals.keys()) if (key.startsWith(this.argumentPrefix)) this.numberLocals.delete(key);
         this.argumentPrefix = outer.argumentPrefix;
 
         // All places where the custom block ends come together here.
@@ -2975,7 +3079,7 @@ class FunctionGenerator {
                 this.before.push(this.atom([this.readVariable(inputs.variable), op.set(old)]));
                 const fact = this.factOf(inputs.value);
                 code = [
-                    this.writeVariable(inputs.variable, this.value(inputs.value), fact),
+                    this.writeVariable(inputs.variable, this.storedValue(inputs.value), fact),
                     op.get(this.slot(inputs.variable).local), op.i64reinterpret,
                     op.get(old), op.i64reinterpret, op.i64ne, op.get(this.busy), op.i32or, op.set(this.busy)
                 ];
@@ -2992,7 +3096,7 @@ class FunctionGenerator {
         }
 
         case StackOpcode.LIST_ADD: {
-            const value = this.value(inputs.item);
+            const value = this.storedValue(inputs.item);
             const item = this.temporary(F64);
             const {base, offset, pointer} = this.list(inputs.list);
             const {data, length, prepare} = this.listLocals(inputs.list);
@@ -3054,7 +3158,7 @@ class FunctionGenerator {
                 ];
             }
             return [
-                pointer, this.listPosition(inputs.list, inputs.index, 1), this.value(inputs.item),
+                pointer, this.listPosition(inputs.list, inputs.index, 1), this.storedValue(inputs.item),
                 op.call(generator.use('listInsert')), this.updateList(inputs.list)
             ];
         }
@@ -3076,20 +3180,20 @@ class FunctionGenerator {
             };
             if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
                 const index = this.zeroBasedIndex(inputs.index);
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 return [index, op.set(at), value, op.set(item), access()];
             }
             const integer = this.analysis.canExit(inputs.item) ?
                 null :
                 this.integerIndex(this.withoutIndexCast(inputs.index), at);
             if (integer) {
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 return [integer.code, value, op.set(item), access(integer.isInside)];
             }
             const indexInput = this.withoutIndexCast(inputs.index);
             const quick = this.hasEffects(inputs.item) ? null : this.quickIndex(indexInput);
             if (quick) {
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 const {data, length, prepare} = this.listLocals(inputs.list);
                 return [
                     quick, op.set(at), value, op.set(item), prepare,
@@ -3384,6 +3488,17 @@ class FunctionGenerator {
                     next.indexes.add(key);
                 }
             }
+            for (const key of new Set([...this.generator.loopAnalysis.numbersIn(nodes, inlined), ...state.numbers])) {
+                if (key.startsWith(this.argumentPrefix)) {
+                    const fact = this.argumentFacts[+key.substring(this.argumentPrefix.length)];
+                    if (!fact || (fact.type & ~InputType.NUMBER) !== 0) next.numbers.add(key);
+                } else if (
+                    next.valid.has(key) && !sets.has(key) && !isNumber(next.facts.get(key)) &&
+                    (state.numbers.has(key) || !this.canGuess || this.generator.isProbablyText(uses.get(key)))
+                ) {
+                    next.numbers.add(key);
+                }
+            }
         }
         const before = state.clone();
         for (const key of load) before.valid.add(key);
@@ -3391,6 +3506,7 @@ class FunctionGenerator {
             this.storeVariables(next.dirty, before), this.failGuess(place)
         ]));
         for (const key of next.indexes) if (!state.indexes.has(key)) code.push(this.updateIndex(key));
+        for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
         this.state = next;
         return code;
     }
@@ -3587,6 +3703,7 @@ class FunctionGenerator {
                     this.storeVariables(header.dirty, last), this.failGuess(placeCode)
                 ]),
                 [...header.indexes].filter(key => !last.indexes.has(key)).map(key => this.updateIndex(key)),
+                [...header.numbers].filter(key => !last.numbers.has(key)).map(key => this.updateNumber(key)),
                 this.pauseLoop(place, header, canBeStuck), op.br(label)
             ]));
         }

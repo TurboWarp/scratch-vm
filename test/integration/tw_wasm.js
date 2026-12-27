@@ -468,3 +468,35 @@ test('addons can move the start of "wait"', async () => {
     assert.ok(results[0] > 10);
     assert.strictEqual(results[1], results[0]);
 });
+
+// Numbers and their text are different if that text is the name of a costume.
+for (const names of [['a', '10', 'b', '2.5'], ['a', 'b', 'c', 'd']]) {
+    same(`text of numbers that are names: ${names.join()}`, [{
+        variables: {x: 0, big: 0, sum: 0}
+    }, {
+        costumes: names,
+        variables: {text: '10', other: '2.5'},
+        lists: {list: ['10', '2.5'], used: []},
+        scripts: [[
+            flag(),
+            setVariable('x', block('operator_join', {STRING1: '1', STRING2: '0'})),
+            block('control_repeat', {TIMES: 3, SUBSTACK: [
+                changeVariable('sum', block('operator_add', {NUM1: variable('x'), NUM2: variable('text')})),
+                setVariable('big', variable('x')),
+                block('looks_switchcostumeto', {COSTUME: variable('big')}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: variable('text')}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: listBlock('data_itemoflist', {INDEX: 2})}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: 1})
+            ]})
+        ]]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable sum'], 60);
+        const used = state.targets[1]['list used'];
+        // Without a name, the number is used: costume 10 is the same as costume 2, and 2.5 is rounded.
+        const expected = names.includes('10') ? [2, 2, 4] : [2, 2, 3];
+        assert.deepStrictEqual(used.map(Number), [...expected, ...expected, ...expected]);
+    });
+}

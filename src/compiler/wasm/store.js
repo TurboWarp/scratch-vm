@@ -213,6 +213,8 @@ class Store {
         this.handlesInJS = [];
         /** @type {number[]} Handles that are never garbage */
         this.pinnedHandles = [];
+        /** @type {string|null} See updateNames() */
+        this.numericNames = null;
         /**
          * Ranges of unused handles that generated code doesn't have yet: end of the last one, its start, end of the
          * one before that, ...
@@ -567,6 +569,40 @@ class Store {
             if (code < 256) return code;
         }
         return this.newHandle(string, length);
+    }
+
+    /**
+     * Find out which numbers are names of costumes or sounds. Blocks treat a number and its text differently if that text
+     * is a name. See STRING_IS_NUMBER in layout.js
+     */
+    updateNames () {
+        const names = [];
+        const add = ({name}) => {
+            const first = String(name).charCodeAt(0);
+            // - or 0 to 9
+            if ((first === 45 || (first >= 48 && first <= 57)) && String(+name) === name) names.push(name);
+        };
+        for (const target of this.runtime.targets) {
+            if (!target.isOriginal) continue;
+            target.sprite.costumes.forEach(add);
+            target.sprite.sounds.forEach(add);
+        }
+        const key = names.join();
+        if (key === this.numericNames) return;
+        this.numericNames = key;
+
+        const flags = (this.stringTable + L.STRING_FLAGS) >>> 2;
+        const step = 1 << (L.STRING_SHIFT - 2);
+        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
+            this.U32[flags + (handle * step)] &= ~L.STRING_IS_NUMBER;
+        }
+        const taken = new Set(names);
+        for (let i = 0; i < L.SMALL_INTEGERS; i++) {
+            const at = flags + ((i < 10 ? i + 48 : i + L.HANDLE_INTEGERS) * step);
+            if (taken.delete(String(i))) this.U32[at] &= ~L.STRING_IS_NUMBER;
+            else this.U32[at] |= L.STRING_IS_NUMBER;
+        }
+        this.I32[L.HAS_NUMERIC_NAMES >>> 2] = taken.size === 0 ? 0 : 1;
     }
 
     /**
@@ -1236,14 +1272,20 @@ class Store {
         /** @type {number[]} */
         const ranges = [];
         const table = this.stringTable >>> 2;
-        let live = 0;
+        /** @type {number[]} */
+        const liveHandles = [];
+        const groups = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
         // Handles below FIRST_FREE_HANDLE are always in use.
         for (let handle = count - 1; handle >= L.FIRST_FREE_HANDLE;) {
             const end = handle + 1;
-            while (marks[handle] === 0) handle--;
+            while (marks[handle] === 0) {
+                // Most of them often are garbage. Handles below FIRST_FREE_HANDLE stop this.
+                if ((handle & 3) === 3 && groups[handle >>> 2] === 0) handle -= 4;
+                else handle--;
+            }
             if (handle + 1 < end) ranges.push(end, handle + 1);
             for (; handle >= L.FIRST_FREE_HANDLE && marks[handle] === 1; handle--) {
-                live++;
+                liveHandles.push(handle);
                 const entry = table + (handle << (L.STRING_SHIFT - 2));
                 const characters = U32[entry + (L.STRING_CHARS >>> 2)];
                 if (characters !== 0) text.count(characters, U32[entry + (L.STRING_LENGTH >>> 2)]);
@@ -1256,7 +1298,8 @@ class Store {
         U32[L.FREE_RANGE >>> 2] = 0;
 
         const sparse = text.findSparse();
-        if (sparse !== null) this.moveCharacters(sparse, marks);
+        if (sparse !== null) this.moveCharacters(sparse, liveHandles);
+        const live = liveHandles.length;
         text.finishCollection(sparse);
 
         // The time this takes should be small compared to what was done since the last time.
@@ -1272,12 +1315,11 @@ class Store {
     /**
      * Move the characters of all strings that are in some blocks.
      * @param {Uint8Array} sparse
-     * @param {Uint8Array} marks
+     * @param {number[]} handles
      */
-    moveCharacters (sparse, marks) {
+    moveCharacters (sparse, handles) {
         const {text} = this;
-        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
-            if (marks[handle] === 0) continue;
+        for (const handle of handles) {
             const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
             const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
             if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;

@@ -124,7 +124,7 @@ const makeHandle = string => {
 };
 
 const wasm = makeExports([
-    'numberToString', 'parse', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
+    'numberToString', 'parse', 'withoutText', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
     'equal', 'less', 'greater', 'equalText', 'equalToText', 'compareText', 'containsText', 'canHaveCase',
     'letter', 'letterCode', 'listFind', 'colorToNumber', 'toColor', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
 ]);
@@ -259,11 +259,39 @@ test('numbers to text', () => {
     }
 });
 
+// Text that was used as a number becomes one if that makes no difference
+const checkWithoutText = string => {
+    const handle = new Existing(store.string(string));
+    wasm.toNumber(handle);
+    const result = wasm.withoutText(handle);
+    // Text looks like NaN here.
+    if (result === result) assert.strictEqual(String(result), string);
+    else assert.ok(String(+string) !== string || string.replace(/[-.]/g, '').length > 15 || !/^-?[0-9.]+$/.test(string), string);
+};
+
+test('text of numbers', () => {
+    store.updateNames();
+    for (const string of [
+        '0', '-0', '1', '9', '10', '007', '12', '999', '1023', '1024', '12.', '.5', '0.5', '-0.5', '-.5', '-', '1.50', '1.5',
+        '100', '0.0000001', '0.000001', '1e3', ' 1', '1 ', '123456789012345', '1234567890123456', '-123456789.012345',
+        '--1', '1.2.3', '', 'Infinity', 'NaN', '0x10', '00', '0.0', '-00.1', '4278190080'
+    ]) checkWithoutText(string);
+    for (let i = 0; i < ROUNDS; i++) {
+        const number = (random() - 0.5) * (10 ** (int(18) - 6));
+        checkWithoutText(String(number));
+        checkWithoutText(number.toFixed(int(8)));
+        checkWithoutText(String(Math.round(number)));
+        // Not only random digits
+        checkWithoutText(Array.from({length: int(8)}, () => pick(['0', '0', '1', '9', '.', '-', '5'])).join(''));
+    }
+});
+
 test('text to numbers', () => {
     for (let i = 0; i < ROUNDS * 5; i++) {
         const string = randomNumericText();
         same(wasm.toNumberOrNaN(string), +string, 'toNumberOrNaN', [string]);
         same(wasm.toNumber(string), Cast.toNumber(string), 'toNumber', [string]);
+        checkWithoutText(string);
         const comparable = Cast.compare(string, 0) === 0 ? 0 : (+string || NaN);
         same(wasm.toComparable(string) + 0, comparable, 'toComparable', [string]);
         collectSometimes();
