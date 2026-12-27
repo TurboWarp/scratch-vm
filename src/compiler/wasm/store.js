@@ -8,6 +8,7 @@ const {WasmRenderedTarget} = require('./target');
 const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
+const createMarker = require('./mark');
 const {globalState} = require('../jsexecute');
 
 /**
@@ -215,7 +216,10 @@ class Store {
          * @type {number[]}
          */
         this.freeRanges = [];
+        /** 1 for each handle that is used, only while garbage is collected */
         this.marks = new Uint8Array(0);
+        /** @type {ReturnType<typeof createMarker>|null} */
+        this.mark = null;
         this.stringCapacity = 0;
         this.stringTable = 0;
         this.growStrings(4096);
@@ -941,16 +945,16 @@ class Store {
                 if (memory.target._wasmMemory !== memory) continue;
                 // Running scripts of other sprites could still read the variables of a sprite that was deleted.
                 if (memory.target.isOriginal) continue;
+                const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
+                // @ts-ignore
+                this.targets[index] = null;
+                this.freeTargets.push(index);
                 memory.target.detach();
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
                 if (!memory.keep) {
                     for (const chunk of memory.chunks) this.free(chunk);
                     this.free(memory.address);
                 }
-                const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
-                // @ts-ignore
-                this.targets[index] = null;
-                this.freeTargets.push(index);
                 memory.target._wasmMemory = null;
             }
             this.targetsToFree = [];
@@ -1046,9 +1050,12 @@ class Store {
     collect () {
         const count = this.strings.length;
         if (this.marks.length < count) this.marks = new Uint8Array(this.stringCapacity);
-        const {marks, U32} = this;
-        marks.fill(0, 0, count);
-        for (const handle of this.pinnedHandles) marks[handle] = 1;
+        if (this.mark === null) this.mark = createMarker(this.memory);
+        const {marks, mark} = this;
+        const marksInMemory = this.alloc(count);
+        // Not earlier, because the memory could have grown.
+        const {U8, U32} = this;
+        U8.fill(0, marksInMemory, marksInMemory + count);
         /** How many values were looked at */
         let scanned = 0;
         /**
@@ -1057,13 +1064,7 @@ class Store {
          */
         const markRange = (start, end) => {
             scanned += (end - start) >>> 3;
-            for (let i = (start >>> 2) + 1; i < (end >>> 2); i += 2) {
-                const tag = U32[i];
-                if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) {
-                    const handle = U32[i - 1];
-                    if (handle < count) marks[handle] = 1;
-                }
-            }
+            mark(start, end, marksInMemory, count);
         };
         for (const memory of this.targets) {
             if (!memory) continue;
@@ -1081,6 +1082,10 @@ class Store {
             markRange(address + L.SCRIPT_HEADER, address + U32[(address + L.SCRIPT_USED) >>> 2]);
         }
         markRange(L.RESULT, L.RESULT + 8);
+        // What follows can make the memory grow.
+        marks.set(U8.subarray(marksInMemory, marksInMemory + count));
+        this.free(marksInMemory);
+        for (const handle of this.pinnedHandles) marks[handle] = 1;
 
         this.motion.forgetCostumeNames();
 

@@ -5,6 +5,7 @@ const Variable = require('../../src/engine/variable');
 const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const L = require('../../src/compiler/wasm/layout');
+const createMarker = require('../../src/compiler/wasm/mark');
 const {getStore} = require('../../src/compiler/wasm');
 const {
     block, variable, changeVariable, addToList, flag, project
