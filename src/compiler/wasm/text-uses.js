@@ -162,10 +162,25 @@ const analyze = (target, runtime) => {
 const results = new WeakMap();
 
 /**
+ * Scripts that were compiled before text began to matter somewhere replace it with numbers. They could be in any sprite.
+ * @param {any} runtime
+ */
+const forgetCompiledScripts = runtime => {
+    for (const target of runtime.targets) {
+        if (!target.isOriginal) continue;
+        const cache = target.blocks._cache;
+        cache.compiledScripts = new Map();
+        cache.compiledProcedures = new Map();
+        cache.intermediateProcedures = new Map();
+    }
+};
+
+/**
  * @param {any} runtime
  * @returns {Set<string>} All variables, lists and arguments that have to keep text. See variableUse() and so on.
  */
 const getTextUses = runtime => {
+    runtime.areTextUsesKnown = true;
     const flows = [];
     for (const target of runtime.targets) {
         if (!target.isOriginal) continue;
@@ -193,6 +208,7 @@ const getTextUses = runtime => {
         }
     }
     results.set(runtime, {flows, uses});
+    if (old && Array.from(uses).some(use => !old.uses.has(use))) forgetCompiledScripts(runtime);
     return uses;
 };
 

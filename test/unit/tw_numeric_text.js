@@ -111,3 +111,38 @@ test('values stay the same without WebAssembly', async () => {
     assert.strictEqual(v.value, '5');
     assert.deepStrictEqual(l.value, ITEMS);
 });
+
+test('scripts that were already compiled keep text after another sprite gets a block that needs it', async () => {
+    const vm = new VirtualMachine();
+    vm.setCompilerOptions({wasm: true});
+    await vm.loadProject(project([{variables: {v: 0}, costumes: ['1', '2']}, {
+        costumes: ['a', 'b', '2'],
+        scripts: [[flag(), setVariable('v', '2')]]
+    }]));
+    const [stage, sprite] = vm.runtime.targets;
+    const run = () => {
+        vm.greenFlag();
+        vm.runtime._step();
+    };
+    run();
+    const {value} = Object.values(stage.variables)[0];
+    assert.strictEqual(value, 2);
+
+    const blocks = stage.blocks;
+    const create = (id, opcode, options) => blocks.createBlock({
+        id, opcode, inputs: {}, fields: {}, next: null, parent: null, shadow: false, topLevel: false, ...options
+    });
+    create('hat', 'event_whenflagclicked', {topLevel: true, x: 0, y: 0, next: 'switch'});
+    create('switch', 'looks_switchbackdropto', {
+        parent: 'hat',
+        inputs: {BACKDROP: {name: 'BACKDROP', block: 'variable', shadow: null}}
+    });
+    const [id] = Object.keys(stage.variables);
+    create('variable', 'data_variable', {
+        parent: 'switch',
+        fields: {VARIABLE: {name: 'VARIABLE', id, value: 'v', variableType: ''}}
+    });
+    run();
+    assert.strictEqual(stage.variables[id].value, '2');
+    assert.ok(sprite.blocks._cache.compiledScripts.size > 0);
+});

@@ -609,6 +609,7 @@ class Blocks {
         this._cache.intermediateProcedures = new Map();
         this._cache.proceduresPopulated = false;
         this._cache.textFlow = null;
+        if (this.runtime) this.runtime.areTextUsesKnown = false;
     }
 
     /**

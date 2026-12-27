@@ -482,6 +482,8 @@ class Runtime extends EventEmitter {
         this.wasmStore = null;
         /** An extension listens for moving sprites or replaced a function for that. See hasForeignCode in wasmgen.js */
         this.wasmHasForeignCode = false;
+        /** false if blocks have changed since getTextUses() in compiler/wasm/text-uses.js */
+        this.areTextUsesKnown = false;
 
         this.debug = false;
 
