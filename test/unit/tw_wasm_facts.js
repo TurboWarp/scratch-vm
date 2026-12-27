@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 const {InputOpcode, InputType} = require('../../src/compiler/enums');
 const {IntermediateInput} = require('../../src/compiler/intermediate');
+const {LoopAnalysis} = require('../../src/compiler/wasm/loops');
 const {factOf, wholeFact, typeFact, isWhole, either, implies} = require('../../src/compiler/wasm/facts');
 
 const TYPES = {
@@ -103,6 +104,18 @@ test('results can be NaN if an operand can be', () => {
         const sum = new IntermediateInput(InputOpcode.OP_ADD, InputType.NUMBER, {left: input, right: ten});
         assert.ok(factOf(sum, environment).type & InputType.NUMBER_NAN, opcode);
     }
+});
+
+test('finds what loops use as a number or an index', () => {
+    const get = id => new IntermediateInput(InputOpcode.VAR_GET, InputType.ANY, {variable: {scope: 'stage', id}});
+    const cast = target => new IntermediateInput(InputOpcode.CAST_NUMBER, InputType.NUMBER, {target});
+    const argument = new IntermediateInput(InputOpcode.PROCEDURE_ARGUMENT, InputType.ANY, {index: 1});
+    const sum = new IntermediateInput(InputOpcode.OP_ADD, InputType.NUMBER, {left: cast(get('a')), right: cast(argument)});
+    const item = new IntermediateInput(InputOpcode.LIST_GET, InputType.ANY, {list: {scope: 'stage', id: 'l'}, index: get('b')});
+    const join = new IntermediateInput(InputOpcode.OP_JOIN, InputType.STRING, {left: item, right: sum});
+    const analysis = new LoopAnalysis({});
+    assert.deepStrictEqual([...analysis.numbersIn([join], new Set())].sort(), ['argument:1', 'stage:a']);
+    assert.deepStrictEqual([...analysis.indexesIn([join], new Set())], ['stage:b']);
 });
 
 test('combining facts', () => {

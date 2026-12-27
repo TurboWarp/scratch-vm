@@ -690,6 +690,7 @@ const functions = {
             const code = f.local(I32);
             const point = f.local(I32);
             const digits = f.local(I32);
+            const decimals = f.local(I32);
             const value = f.local(F64);
             const loadCode = [op.get(at), op.i32load16u()];
             const fail = op.return;
@@ -722,26 +723,33 @@ const functions = {
                         op.i32(1), op.set(point)
                     ], [
                         op.get(code), op.i32(CODE_0), op.i32sub, op.i32(10), op.i32geu, op.if(VOID, fail),
-                        increase(digits, 1)
+                        increase(digits, 1),
+                        op.get(decimals), op.get(point), op.i32add, op.set(decimals)
                     ]),
                     increase(at, 2)
                 ),
                 op.get(digits), op.i32(15), op.i32gtu, op.if(VOID, fail),
+                // Monitors only show 6 digits after the point for numbers.
+                op.get(decimals), op.i32(6), op.i32gtu, op.if(VOID, fail),
                 // Not something like 1. or 1.50
                 op.get(point),
                 op.get(code), op.i32(CODE_DOT), op.i32eq, op.get(code), op.i32(CODE_0), op.i32eq, op.i32or, op.i32and,
                 op.if(VOID, fail),
-                // Not a name of a costume or sound, see Store.updateNames()
-                op.get(point), op.i32eqz, op.get(value), op.f64(0), op.f64ge, op.i32and,
-                op.get(value), op.f64(L.SMALL_INTEGERS), op.f64lt, op.i32and,
-                op.if(I32, [
-                    op.get(value), op.i32truncs, op.set(at),
-                    stringEntry(smallInteger(at)), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and,
-                    op.i32eqz
-                ], [op.i32(0), op.i32load(L.HAS_NUMERIC_NAMES)]),
-                op.if(VOID, fail),
                 op.get(entry), op.get(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32or,
                 op.i32store(L.STRING_FLAGS)
+            ];
+        }
+    },
+
+    // (address of a value) -> withoutText(value), which is also written to that address
+    takeWithoutText: {
+        params: [I32], results: [F64],
+        make: (m, f) => {
+            const value = f.local(F64);
+            return [
+                op.get(0), op.f64load(), op.call(m.use('withoutText')), op.tee(value), op.get(value), op.f64eq,
+                op.if(VOID, [op.get(0), op.get(value), op.f64store(), op.get(value), op.return]),
+                op.get(0), op.f64load()
             ];
         }
     },

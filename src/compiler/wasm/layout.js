@@ -65,9 +65,6 @@ module.exports = {
     /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
     BRANCH_IS_LOOP: 2140,
 
-    /** i32: 1 if there is a costume or sound with a number as its name that is not from 0 to SMALL_INTEGERS - 1 */
-    HAS_NUMERIC_NAMES: 2168,
-
     // Sprites and the pen, see motion.js
     /** i32: PENDING_* bits. Not 0 if JavaScript has to be told about something. */
     PENDING: 2176,
@@ -124,8 +121,13 @@ module.exports = {
     TOUCHING_HULL: 2452,
     /** i32: how many pixels WebAssembly is allowed to look at */
     TOUCHING_MAX_AREA: 2456,
-    /** f64[21] */
+    /** f64[25] */
     TOUCHING_NUMBERS: 2464,
+    /** i32: address of the first TOUCHING_LAYER, top first, and the end. 0 if WebAssembly can't find out colors. */
+    TOUCHING_LAYERS: 2664,
+    TOUCHING_LAYERS_END: 2668,
+    /** i32: code of the color where nothing is */
+    TOUCHING_BACKGROUND: 2672,
     /** f64[3]: for legacy pen blocks */
     HSV: 2224,
     /** f64[3]: result of hsvFactors for hsvToColor */
@@ -146,6 +148,25 @@ module.exports = {
     KNOWN_NUMBERS: 4096 + (1280 * 8) + (72 * 8) + 2048,
     KNOWN_NUMBERS_COUNT: 256,
     HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096,
+
+    // Something that a sprite can touch
+    /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */
+    LAYER_OUTER: 0,
+    /** f64[4]: the bounds that blocks use, which can be a bit too small */
+    LAYER_BOUNDS: 32,
+    /** f64[6]: inverse matrix */
+    LAYER_MATRIX: 64,
+    /** f64: what the ghost effect multiplies colors with */
+    LAYER_GHOST: 112,
+    /** i32: address of the colors, four bytes per pixel */
+    LAYER_DATA: 120,
+    LAYER_COLUMNS: 124,
+    LAYER_ROWS: 128,
+    /** i32: 0 or 1 */
+    LAYER_KNOWN: 132,
+    LAYER_HAS_GHOST: 136,
+    LAYER_PREMULTIPLIED: 140,
+    LAYER_SIZE: 144,
 
     // Paused scripts. What the functions of the script saved comes after this header.
     /** i32: index in Store.table */
@@ -188,8 +209,8 @@ module.exports = {
     /** Never garbage */
     STRING_PINNED: 4,
     /**
-     * This is exactly how the string's number is written, so storing the number instead makes no difference. Not set
-     * for names of costumes and sounds, as blocks treat those and numbers differently.
+     * This is exactly how the string's number is written, so storing the number instead only makes a difference for the
+     * blocks in text-uses.js.
      */
     STRING_IS_NUMBER: 8,
 
@@ -345,12 +366,15 @@ module.exports = {
     // The costumes of a sprite
     /** i32 */
     COSTUMES_COUNT: 0,
-    /** {i32 handle, f64 index}[COSTUME_NAMES]: which costume a text switches to. The handle is 0 if there is nothing. */
-    COSTUMES_NAMES: 8,
-    COSTUME_NAMES: 64,
+    /**
+     * i32: address of {i32 handle, f64 index}[], and how many of them there are minus 1. This remembers which costume a text
+     * switches to. The handle is 0 if there is nothing.
+     */
+    COSTUMES_NAMES: 4,
+    COSTUMES_NAMES_MASK: 8,
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
-    COSTUMES_FIRST: 8 + (64 * 16),
+    COSTUMES_FIRST: 16,
     COSTUME_SIZE: 64,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,

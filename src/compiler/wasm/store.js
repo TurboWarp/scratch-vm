@@ -3,7 +3,6 @@
 const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
-const getSpecialNames = require('../asset-names');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
@@ -216,10 +215,6 @@ class Store {
         this.handlesInJS = [];
         /** @type {number[]} Handles that are never garbage */
         this.pinnedHandles = [];
-        /** @type {Set<string>|null} See updateNames() */
-        this.specialNames = null;
-        /** @type {string|null} */
-        this.numericNames = null;
         /**
          * Ranges of unused handles that generated code doesn't have yet: end of the last one, its start, end of the
          * one before that, ...
@@ -480,6 +475,12 @@ class Store {
         add(L.HANDLE_TRUE, 'true');
         add(L.HANDLE_FALSE, 'false');
         for (let i = 10; i < L.SMALL_INTEGERS; i++) add(i + L.HANDLE_INTEGERS, String(i));
+        for (let i = 0; i < L.SMALL_INTEGERS; i++) {
+            const entry = this.stringTable + ((i < 10 ? i + 48 : i + L.HANDLE_INTEGERS) << L.STRING_SHIFT);
+            this.F64[(entry + L.STRING_NUMBER) >>> 3] = i;
+            this.F64[(entry + L.STRING_COMPARE) >>> 3] = i;
+            this.U32[(entry + L.STRING_FLAGS) >>> 2] |= L.STRING_PARSED | L.STRING_IS_NUMBER;
+        }
     }
 
     /**
@@ -574,41 +575,6 @@ class Store {
             if (code < 256) return code;
         }
         return this.newHandle(string, length);
-    }
-
-    /**
-     * Find out which numbers are names of costumes or sounds. Blocks treat a number and its text differently if that text
-     * is a name. See STRING_IS_NUMBER in layout.js
-     */
-    updateNames () {
-        const special = getSpecialNames(this.runtime);
-        if (special === this.specialNames) return;
-        this.specialNames = special;
-        // - or 0 to 9
-        const names = [...special].filter(name => /^[-0-9]/.test(name) && String(+name) === name);
-        const key = names.join();
-        if (key === this.numericNames) return;
-        this.numericNames = key;
-
-        const flags = (this.stringTable + L.STRING_FLAGS) >>> 2;
-        const step = 1 << (L.STRING_SHIFT - 2);
-        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
-            this.U32[flags + (handle * step)] &= ~L.STRING_IS_NUMBER;
-        }
-        const taken = new Set(names);
-        for (let i = 0; i < L.SMALL_INTEGERS; i++) {
-            const at = flags + ((i < 10 ? i + 48 : i + L.HANDLE_INTEGERS) * step);
-            if (taken.delete(String(i))) {
-                this.U32[at] &= ~L.STRING_IS_NUMBER;
-            } else {
-                // Nothing looks at STRING_PARSED if it is a number.
-                const entry = (at << 2) - L.STRING_FLAGS;
-                this.F64[(entry + L.STRING_NUMBER) >>> 3] = i;
-                this.F64[(entry + L.STRING_COMPARE) >>> 3] = i;
-                this.U32[at] |= L.STRING_IS_NUMBER | L.STRING_PARSED;
-            }
-        }
-        this.I32[L.HAS_NUMERIC_NAMES >>> 2] = taken.size === 0 ? 0 : 1;
     }
 
     /**

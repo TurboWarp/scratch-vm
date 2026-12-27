@@ -17,6 +17,7 @@ const {
     IntermediateRepresentation
 } = require('./intermediate');
 const oldCompilerCompatiblity = require('./old-compiler-compatibility.js');
+const {getTextUses, variableUse, listUse, argumentUse} = require('./wasm/text-uses');
 
 /**
  * @fileoverview Generate intermediate representations from Scratch blocks.
@@ -92,6 +93,13 @@ class ScriptTreeGenerator {
          * @private
          */
         this.specialNames = null;
+
+        /**
+         * See needsText()
+         * @type {Set<string>|null}
+         * @private
+         */
+        this.textUses = null;
 
         this.oldCompilerStub = (
             oldCompilerCompatiblity.enabled ?
@@ -190,6 +198,17 @@ class ScriptTreeGenerator {
         const intermediate = this.descendInput(block, preserveStrings);
         this.script.yields = this.script.yields || intermediate.yields;
         return intermediate;
+    }
+
+    /**
+     * @param {string} use See text-uses.js
+     * @returns {boolean} false if it makes no difference whether something with this use is a number or its text
+     * @private
+     */
+    needsText (use) {
+        if (!this.runtime.compilerOptions.wasm) return true;
+        if (this.textUses === null) this.textUses = getTextUses(this.runtime);
+        return this.textUses.has(use);
     }
 
     /**
@@ -697,11 +716,13 @@ class ScriptTreeGenerator {
         case 'control_incr_counter':
             return new IntermediateStackBlock(StackOpcode.CONTORL_INCR_COUNTER);
 
-        case 'data_addtolist':
+        case 'data_addtolist': {
+            const list = this.descendVariable(block, 'LIST', LIST_TYPE);
             return new IntermediateStackBlock(StackOpcode.LIST_ADD, {
-                list: this.descendVariable(block, 'LIST', LIST_TYPE),
-                item: this.descendInputOfBlock(block, 'ITEM', true)
+                list,
+                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
             });
+        }
         case 'data_changevariableby': {
             const variable = this.descendVariable(block, 'VARIABLE', SCALAR_TYPE);
             return new IntermediateStackBlock(StackOpcode.VAR_SET, {
@@ -736,23 +757,30 @@ class ScriptTreeGenerator {
             return new IntermediateStackBlock(StackOpcode.VAR_HIDE, {
                 variable: this.descendVariable(block, 'VARIABLE', SCALAR_TYPE)
             });
-        case 'data_insertatlist':
+        case 'data_insertatlist': {
+            const list = this.descendVariable(block, 'LIST', LIST_TYPE);
             return new IntermediateStackBlock(StackOpcode.LIST_INSERT, {
-                list: this.descendVariable(block, 'LIST', LIST_TYPE),
+                list,
                 index: this.descendInputOfBlock(block, 'INDEX'),
-                item: this.descendInputOfBlock(block, 'ITEM', true)
+                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
             });
-        case 'data_replaceitemoflist':
+        }
+        case 'data_replaceitemoflist': {
+            const list = this.descendVariable(block, 'LIST', LIST_TYPE);
             return new IntermediateStackBlock(StackOpcode.LIST_REPLACE, {
-                list: this.descendVariable(block, 'LIST', LIST_TYPE),
+                list,
                 index: this.descendInputOfBlock(block, 'INDEX'),
-                item: this.descendInputOfBlock(block, 'ITEM', true)
+                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
             });
-        case 'data_setvariableto':
+        }
+        case 'data_setvariableto': {
+            const variable = this.descendVariable(block, 'VARIABLE', SCALAR_TYPE);
+            const needsText = variable.isCloud || this.needsText(variableUse(variable.name));
             return new IntermediateStackBlock(StackOpcode.VAR_SET, {
-                variable: this.descendVariable(block, 'VARIABLE', SCALAR_TYPE),
-                value: this.descendInputOfBlock(block, 'VALUE', true)
+                variable,
+                value: this.descendInputOfBlock(block, 'VALUE', needsText)
             });
+        }
         case 'data_showlist':
             return new IntermediateStackBlock(StackOpcode.LIST_SHOW, {
                 list: this.descendVariable(block, 'LIST', LIST_TYPE)
@@ -1100,10 +1128,11 @@ class ScriptTreeGenerator {
         const args = [];
         for (let i = 0; i < paramIds.length; i++) {
             let value;
+            const needsText = this.needsText(argumentUse(paramNames[i]));
             if (block.inputs[paramIds[i]] && block.inputs[paramIds[i]].block) {
-                value = this.descendInputOfBlock(block, paramIds[i], true);
+                value = this.descendInputOfBlock(block, paramIds[i], needsText);
             } else {
-                value = this.createConstantInput(paramDefaults[i], true);
+                value = this.createConstantInput(paramDefaults[i], needsText);
             }
             args.push(value);
         }
