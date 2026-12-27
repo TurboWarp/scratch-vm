@@ -24,22 +24,39 @@ const L = require('./layout');
 
 /**
  * Functions that WebAssembly does the work of. If one of them is replaced, the replacement has to run.
- * @param {any} object
- * @param {string[]} names
- * @returns {Array<[string, Function]>}
+ * @typedef {object} Originals
+ * @property {string[]} names
+ * @property {Record<string, Function>} functions
+ * @property {(function(any, Record<string, Function>): boolean)|null} isPatched
  */
-const originals = (object, names) => names.map(name => [name, object[name]]);
 
 /**
  * @param {any} object
- * @param {Array<[string, Function]>} functions
+ * @param {string[]} names
+ * @returns {Originals}
+ */
+const originals = (object, names) => ({
+    names,
+    functions: Object.fromEntries(names.map(name => [name, object[name]])),
+    isPatched: null
+});
+
+/**
+ * @param {any} object
+ * @param {Originals} expected
  * @returns {boolean} true if one of the functions was replaced
  */
-const isPatched = (object, functions) => {
-    for (const [name, func] of functions) {
-        if (object[name] !== func) return true;
+const isPatched = (object, expected) => {
+    if (expected.isPatched === null) {
+        // This runs in each frame and for each clone. A loop over the names would make each of these property accesses
+        // several times slower.
+        const checks = expected.names.map(name => `object.${name} !== functions.${name}`);
+         
+        const func = new Function('object', 'functions', `return ${checks.join(' ||\n')};`);
+        expected.isPatched = /** @type {any} */ (func);
     }
-    return false;
+    // @ts-ignore
+    return expected.isPatched(object, expected.functions);
 };
 
 const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, MOVING_FUNCTIONS);

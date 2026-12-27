@@ -1,6 +1,7 @@
 // @ts-check
 
 const Variable = require('../../engine/variable');
+const Keyboard = require('../../io/keyboard');
 const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
@@ -268,7 +269,7 @@ class Store {
         this.scheduler = null;
         /** Whether any script reads the mouse from memory */
         this.usesMouse = false;
-        /** @type {Map<any, number>} */
+        /** @type {Map<any, {address: number, scratchKey: string|null}>} The key is null for "any" */
         this.watchedKeys = new Map();
         this.setTime(runtime.currentMSecs);
         if (runtime.ioDevices) this.moveTimer();
@@ -342,20 +343,35 @@ class Store {
      * @returns {number} Address of an i32 that is 1 while the key is pressed
      */
     watchKey (key) {
-        let address = this.watchedKeys.get(key);
-        if (typeof address === 'undefined') {
-            address = this.alloc(8);
-            this.watchedKeys.set(key, address);
-            this.I32[address >>> 2] = this.runtime.ioDevices.keyboard.getKeyIsDown(key) ? 1 : 0;
+        const {keyboard} = this.runtime.ioDevices;
+        let watched = this.watchedKeys.get(key);
+        if (!watched) {
+            watched = {
+                address: this.alloc(8),
+                scratchKey: key === 'any' ? null : keyboard._keyArgToScratchKey(key)
+            };
+            this.watchedKeys.set(key, watched);
+            this.I32[watched.address >>> 2] = keyboard.getKeyIsDown(key) ? 1 : 0;
         }
-        return address;
+        return watched.address;
     }
 
     /** Get the current state of keyboard and mouse. Call this whenever it could have changed. */
     updateInput () {
         const {mouse, keyboard} = this.runtime.ioDevices;
-        for (const [key, address] of this.watchedKeys) {
-            this.I32[address >>> 2] = keyboard.getKeyIsDown(key) ? 1 : 0;
+        if (this.watchedKeys.size > 0) {
+            // Usually no key is pressed.
+            const isReplaced = keyboard.getKeyIsDown !== Keyboard.prototype.getKeyIsDown;
+            const pressed = keyboard._keysPressed;
+            for (const [key, {address, scratchKey}] of this.watchedKeys) {
+                let isDown = false;
+                if (isReplaced) {
+                    isDown = keyboard.getKeyIsDown(key);
+                } else if (pressed.length > 0) {
+                    isDown = scratchKey === null || pressed.includes(scratchKey);
+                }
+                this.I32[address >>> 2] = isDown ? 1 : 0;
+            }
         }
         if (!this.usesMouse) return;
         this.F64[L.MOUSE_X >>> 3] = mouse.getScratchX();
