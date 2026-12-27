@@ -125,7 +125,7 @@ test('waiting in the input of a wait block', async () => {
         ]
     }]), true);
     assert.deepStrictEqual(states[states.length - 2].log, [['command', 'done', void 0]]);
-    assert.strictEqual(states[6].log.length, 0);
+    assert.strictEqual(states[3].log.length, 0);
 });
 
 same('errors in extensions', [{variables: {i: 0, j: 0}}, {
@@ -246,3 +246,39 @@ test('scripts with thousands of blocks that pause', async () => {
 same('returning a value outside of custom blocks', [{variables: {calls: 0}}, {
     scripts: [count, [flag(), returns(call('count'))]]
 }], state => assert.strictEqual(state.targets[0]['variable calls'], 0), {frames: 3});
+
+const sensingOf = (object, property) => block('sensing_of', {
+    OBJECT: {...block('sensing_of_object_menu', {}, {OBJECT: object}), shadow: true}
+}, {PROPERTY: property});
+
+same('variables of other sprites', [{
+    variables: {global: 1, result: ''},
+    scripts: [[
+        flag(),
+        setVariable('global', 5),
+        setVariable('result', sensingOf('_stage_', 'global')),
+        setVariable('global', 6),
+        block('test_command', {A: variable('result'), B: sensingOf('_stage_', 'global')}),
+        block('test_command', {A: sensingOf('Sprite1', 'local'), B: sensingOf('Sprite1', 'nothing')}),
+        block('test_command', {A: sensingOf('nobody', 'local')})
+    ]]
+}, {
+    variables: {local: 'a'},
+    scripts: [define('test', [], [
+        setVariable('local', 'b'),
+        block('test_command', {A: sensingOf('Sprite1', 'local'), B: sensingOf('_stage_', 'global')}),
+        block('control_repeat', {TIMES: 3, SUBSTACK: [
+            setVariable('local', block('operator_join', {STRING1: sensingOf('Sprite1', 'local'), STRING2: 'c'})),
+            setVariable('global', block('operator_add', {NUM1: sensingOf('_stage_', 'global'), NUM2: 1}))
+        ]}),
+        block('test_command', {A: sensingOf('Sprite1', 'local'), B: sensingOf('_stage_', 'global')})
+    ], {warp: true}), [
+        flag(),
+        call('test'),
+        block('control_create_clone_of', {
+            CLONE_OPTION: {...block('control_create_clone_of_menu', {}, {CLONE_OPTION: '_myself_'}), shadow: true}
+        })
+    ], [
+        block('control_start_as_clone'), setVariable('local', 'clone'), call('test')
+    ]]
+}], state => assert.strictEqual(state.log.length, 7), {frames: 4});

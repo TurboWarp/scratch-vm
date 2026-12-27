@@ -182,7 +182,8 @@ class WasmGenerator {
         const variable = target && target.lookupVariableByNameAndType(property, '', true);
         if (variable) {
             const id = Object.keys(target.variables).find(i => target.variables[i] === variable);
-            result = target === this.stage ? {scope: 'stage', id} : {
+            // This has to be the same scope that other blocks use for the same variable.
+            result = target === this.stage ? {scope: target === this.target ? 'target' : 'stage', id} : {
                 scope: 'other',
                 id,
                 target,
