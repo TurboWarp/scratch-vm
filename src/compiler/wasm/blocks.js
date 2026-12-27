@@ -203,8 +203,15 @@ const inputs = {
 const showMonitor = (element, value) => ({
     args: [[element, 'id']],
     touches: 'write',
-    make: ({runtime, string}) => (T, id) => {
-        runtime.monitorBlocks.changeBlock({id: string(id), element: 'checkbox', value}, runtime);
+    make: ({runtime, stage, string}) => (T, handle) => {
+        const id = string(handle);
+        const block = runtime.monitorBlocks.getBlock(id);
+        if (block && block.isMonitored === value) {
+            // Some projects do this in each frame. Then changeBlock() only makes sure that targetId is right.
+            const field = block.fields.VARIABLE || block.fields.LIST;
+            if (field && (stage().variables[field.id] ? block.targetId === null : block.targetId)) return;
+        }
+        runtime.monitorBlocks.changeBlock({id, element: 'checkbox', value}, runtime);
     }
 });
 
