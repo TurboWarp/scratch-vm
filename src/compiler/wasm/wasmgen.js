@@ -47,6 +47,11 @@ const ARITHMETIC = new Set([
     InputOpcode.OP_SIN, InputOpcode.OP_COS
 ]);
 
+/** Custom blocks with up to this many blocks are written into the scripts that use them */
+const MAX_INLINE_SIZE = 60;
+/** How many blocks a function can get that way */
+const MAX_INLINED_BLOCKS = 1500;
+
 /** Iterations of loops until the next call of check() */
 const LOOP_BUDGET = 1000;
 /** Iterations of loops until they check whether they are stuck. Same as in JavaScript. */
@@ -291,6 +296,18 @@ class FunctionGenerator {
         /** @type {Atom[]} Atoms that have to run before the rest of what is currently being compiled. */
         this.before = [];
         this.isInHat = false;
+        /**
+         * Code that leaves the value of each argument.
+         * @type {any[]}
+         */
+        this.argumentCode = script.arguments.map((_, i) => op.get(this.firstArgument + i));
+        /**
+         * Custom blocks that are currently being written into this function, innermost last.
+         * @type {Array<{variant: string, label: Label, result: number, exits: Array<{state: VariableState, code: any[]}>}>}
+         */
+        this.inlining = [];
+        /** Blocks in all custom blocks that were written into this function. */
+        this.inlinedSize = 0;
         this.usedModulo = false;
         /** @type {Label[]} Branch here to go on with the next iteration. */
         this.loops = [];
@@ -1155,7 +1172,7 @@ class FunctionGenerator {
             if (typeof inputs.value === 'boolean') return op.f64bits(inputs.value ? 1 : 0, L.TAG_BOOLEAN);
             return op.f64bits(this.generator.store.constant(`${inputs.value}`), L.TAG_STRING);
         case InputOpcode.PROCEDURE_ARGUMENT:
-            return op.get(this.firstArgument + inputs.index);
+            return this.argumentCode[inputs.index];
         case InputOpcode.VAR_GET:
             return this.readVariable(inputs.variable);
         case InputOpcode.SENSING_OF_VAR: {
@@ -1363,6 +1380,8 @@ class FunctionGenerator {
             this.before.push(this.yieldAtom());
         }
 
+        if (!pausesFirst && this.canInline(inputs.variant)) return this.inline(inputs, args.slice(0, count), args.slice(count), isInput);
+
         const prepare = this.prepareFor(info);
         const func = /** @type {Func} */ (info.func);
         if (!info.exits) {
@@ -1377,6 +1396,74 @@ class FunctionGenerator {
         const result = this.savedTemporary(F64);
         this.before.push(this.atom([op.i32(0), op.f64load(L.RESULT), op.set(result)]));
         return op.get(result);
+    }
+
+    /**
+     * @param {string} variant
+     * @returns {boolean} true if the custom block should become a part of this function instead of being called.
+     */
+    canInline (variant) {
+        if (this.analysis.procedure(variant).exits) return false;
+        const {size} = this.analysis.effectsOf(this.generator.procedures[variant].stack);
+        return (
+            size <= MAX_INLINE_SIZE &&
+            this.inlinedSize + size <= MAX_INLINED_BLOCKS &&
+            variant !== this.script.procedureVariant &&
+            this.inlining.every(i => i.variant !== variant)
+        );
+    }
+
+    /**
+     * Compile a custom block as a part of this function.
+     * @param {any} inputs
+     * @param {any[]} args Code for each argument
+     * @param {any[]} extraArgs Code to run that leaves nothing
+     * @param {boolean} isInput
+     * @returns {any} code that leaves f64 if isInput, otherwise nothing.
+     */
+    inline (inputs, args, extraArgs, isInput) {
+        const {variant} = inputs;
+        const procedure = this.generator.procedures[variant];
+        this.inlinedSize += this.analysis.effectsOf(procedure.stack).size;
+
+        const code = [];
+        const setLocals = [];
+        const argumentCode = args.map((arg, i) => {
+            // Arguments never change, so these can be used directly.
+            const {opcode} = inputs.arguments[i] || {opcode: InputOpcode.CONSTANT};
+            if (opcode === InputOpcode.CONSTANT || opcode === InputOpcode.PROCEDURE_ARGUMENT) return arg;
+            const local = this.temporary(F64);
+            code.push(arg);
+            setLocals.unshift(op.set(local));
+            return op.get(local);
+        });
+        code.push(extraArgs, setLocals);
+
+        const outer = {script: this.script, argumentCode: this.argumentCode};
+        const block = {variant, label: new Label(), result: isInput ? this.temporary(F64) : -1, exits: []};
+        this.script = procedure;
+        this.argumentCode = argumentCode;
+        this.inlining.push(block);
+        const atoms = this.stack(procedure.stack);
+        if (!this.state.unreachable) atoms.push(this.atom(this.return(null)));
+        this.inlining.pop();
+        this.script = outer.script;
+        this.argumentCode = outer.argumentCode;
+
+        // All places where the custom block ends come together here.
+        const [first, ...others] = block.exits;
+        let {state} = first;
+        for (const {state: other} of others) state = this.merge(state, other).state;
+        for (const exit of block.exits) {
+            exit.code.push(this.storeVariables([...exit.state.dirty].filter(key => !state.valid.has(key))));
+        }
+        this.state = state;
+
+        return [
+            code,
+            op.block(block.label, VOID, this.assemble(atoms)),
+            isInput ? op.get(block.result) : []
+        ];
     }
 
     /**
@@ -1699,6 +1786,19 @@ class FunctionGenerator {
      */
     return (value) {
         const code = [];
+        const block = this.inlining[this.inlining.length - 1];
+        if (block) {
+            const end = [];
+            if (block.result === -1) {
+                if (value) code.push(value, op.drop);
+            } else {
+                code.push(value || EMPTY, op.set(block.result));
+            }
+            block.exits.push({state: this.state.clone(), code: end});
+            code.push(end, op.br(block.label));
+            this.state.unreachable = true;
+            return code;
+        }
         if (this.script.isProcedure) {
             // Runs before writing variables back, as it could write some of them.
             const local = this.temporary(F64);
@@ -1730,16 +1830,30 @@ class FunctionGenerator {
         const others = new Set();
         let canKeep = this.script.isWarp;
         let readsAll = false;
-        for (const node of nodes) {
-            const direct = this.analysis.effectsOf(node);
-            const calls = this.analysis.callEffectsOf(node);
-            for (const [key, variable] of direct.uses) uses.set(key, variable);
-            for (const key of direct.sets) sets.add(key);
-            for (const key of direct.resizes) others.add(key);
-            for (const key of calls.writes) others.add(key);
-            if (calls.readsAll) readsAll = true;
-            if (calls.writesAll || calls.pauses) canKeep = false;
-        }
+        /** @type {Set<string>} */
+        const inlined = new Set();
+        const visit = node => {
+            const effects = this.analysis.effectsOf(node);
+            for (const [key, variable] of effects.uses) uses.set(key, variable);
+            for (const key of effects.sets) sets.add(key);
+            for (const key of effects.resizes) others.add(key);
+            readsAll = readsAll || effects.readsAll;
+            if (effects.writesAll || effects.pauses) canKeep = false;
+            for (const variant of effects.calls) {
+                if (this.canInline(variant)) {
+                    if (!inlined.has(variant)) {
+                        inlined.add(variant);
+                        visit(this.generator.procedures[variant].stack);
+                    }
+                    continue;
+                }
+                const info = this.analysis.procedure(variant);
+                for (const key of info.writes) others.add(key);
+                readsAll = readsAll || info.readsAll;
+                if (info.writesAll || info.pauses) canKeep = false;
+            }
+        };
+        nodes.forEach(visit);
         if (canKeep) {
             for (const key of state.valid) if (!others.has(key)) next.valid.add(key);
             for (const key of uses.keys()) if (!others.has(key)) next.valid.add(key);
@@ -1887,8 +2001,11 @@ class FunctionGenerator {
             // Everything that isn't expected to only be in a local variable when the loop starts again
             const extra = [];
             for (const key of this.state.dirty) if (!header.dirty.has(key)) extra.push(key);
+            // enterLoop() can be wrong about which custom blocks are written into this function.
+            const missing = [];
+            for (const key of header.valid) if (!this.state.valid.has(key)) missing.push(key);
             atoms.push(this.atom([
-                this.storeVariables(extra), step, this.pauseLoop(place, header, canBeStuck), op.br(label)
+                this.storeVariables(extra), this.loadVariables(missing), step, this.pauseLoop(place, header, canBeStuck), op.br(label)
             ]));
         }
 

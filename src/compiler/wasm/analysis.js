@@ -77,6 +77,8 @@ class Effects {
         this.loops = false;
         /** Running this again right after it could do something different, even if no other script runs in between */
         this.changes = false;
+        /** Number of blocks */
+        this.size = 0;
     }
 
     /** @param {Effects} other */
@@ -91,6 +93,7 @@ class Effects {
         this.exits = this.exits || other.exits;
         this.loops = this.loops || other.loops;
         this.changes = this.changes || other.changes;
+        this.size += other.size;
     }
 }
 
@@ -163,6 +166,8 @@ class Analysis {
                 for (const name in inputs[key]) visit(inputs[key][name]);
             }
         }
+
+        if (opcode !== InputOpcode.CONSTANT) result.size++;
 
         const isStacked = node instanceof IntermediateStackBlock;
         if (isStacked ? !UNCHANGING_BLOCKS.has(opcode) : CHANGING_INPUTS.has(opcode)) {
@@ -300,32 +305,6 @@ class Analysis {
             if (this.procedure(variant).exits) return true;
         }
         return false;
-    }
-
-    /**
-     * What some code does through the custom blocks that it calls.
-     * @param {any} node
-     */
-    callEffectsOf (node) {
-        const effects = this.effectsOf(node);
-        const result = {
-            /** @type {Set<string>} */
-            reads: new Set(),
-            /** @type {Set<string>} */
-            writes: new Set(),
-            readsAll: effects.readsAll,
-            writesAll: effects.writesAll,
-            pauses: effects.pauses
-        };
-        for (const variant of effects.calls) {
-            const info = this.procedure(variant);
-            for (const key of info.reads) result.reads.add(key);
-            for (const key of info.writes) result.writes.add(key);
-            result.readsAll = result.readsAll || info.readsAll;
-            result.writesAll = result.writesAll || info.writesAll;
-            result.pauses = result.pauses || info.pauses;
-        }
-        return result;
     }
 }
 
