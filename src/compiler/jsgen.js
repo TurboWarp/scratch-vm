@@ -92,6 +92,16 @@ class Frame {
     }
 }
 
+/**
+ * NaN is compared as text. All numbers are less than "nan", but "true" is not.
+ * @param {IntermediateInput} boolean
+ * @param {IntermediateInput} nan
+ * @returns {boolean} Whether this could be comparing a boolean with NaN
+ */
+const canBeBooleanAndNaN = (boolean, nan) => (
+    boolean.isSometimesType(InputType.BOOLEAN) && nan.isSometimesType(InputType.NUMBER_NAN)
+);
+
 class JSGenerator {
     /**
      * @param {IntermediateScript} script
@@ -356,12 +366,11 @@ class JSGenerator {
             const left = node.left;
             const right = node.right;
             // When the left operand is a number and the right operand is a number or NaN, we can use >
-            // NaN is compared as text. All numbers are less than "nan", but "true" is not.
-            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE & ~InputType.BOOLEAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN)) {
+            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && !canBeBooleanAndNaN(left, right)) {
                 return `(${this.descendInput(left.toType(InputType.NUMBER))} > ${this.descendInput(right.toType(InputType.NUMBER_OR_NAN))})`;
             }
             // When the left operand is a number or NaN and the right operand is a number, we can negate <=
-            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE & ~InputType.BOOLEAN)) {
+            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE) && !canBeBooleanAndNaN(right, left)) {
                 return `!(${this.descendInput(left.toType(InputType.NUMBER_OR_NAN))} <= ${this.descendInput(right.toType(InputType.NUMBER))})`;
             }
             // When either operand is known to never be a number, avoid all number parsing.
@@ -379,12 +388,11 @@ class JSGenerator {
             const left = node.left;
             const right = node.right;
             // When the left operand is a number or NaN and the right operand is a number, we can use <
-            // NaN is compared as text. All numbers are less than "nan", but "true" is not.
-            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE & ~InputType.BOOLEAN)) {
+            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE) && !canBeBooleanAndNaN(right, left)) {
                 return `(${this.descendInput(left.toType(InputType.NUMBER_OR_NAN))} < ${this.descendInput(right.toType(InputType.NUMBER))})`;
             }
             // When the left operand is a number and the right operand is a number or NaN, we can negate >=
-            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE & ~InputType.BOOLEAN) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN)) {
+            if (left.isAlwaysType(InputType.NUMBER_INTERPRETABLE) && right.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN) && !canBeBooleanAndNaN(left, right)) {
                 return `!(${this.descendInput(left.toType(InputType.NUMBER))} >= ${this.descendInput(right.toType(InputType.NUMBER_OR_NAN))})`;
             }
             // When either operand is known to never be a number, avoid all number parsing.
