@@ -1060,6 +1060,8 @@ class Store {
         }
         markRange(L.RESULT, L.RESULT + 8);
 
+        this.motion.forgetCostumeNames();
+
         // Forget strings in JavaScript
         const {text, strings} = this;
         let inJS = 0;
