@@ -250,6 +250,16 @@ test('JavaScript is asked when something could be different', () => {
     assert.ok(isAsked());
     assert.ok(!isAsked());
 
+    // An extension could have replaced something
+    let calls = 0;
+    renderer.noteForeignCode = () => {
+        calls++;
+    };
+    store.motion.checkSettings();
+    assert.strictEqual(calls, 1);
+    assert.ok(isAsked());
+    assert.ok(!isAsked());
+
     // The sprite also turned
     move(3, 5);
     store.I32[(address + L.TARGET_DIRTY) >>> 2] |= L.DIRTY_DIRECTION;

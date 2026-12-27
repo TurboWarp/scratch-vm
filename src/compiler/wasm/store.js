@@ -281,8 +281,8 @@ class Store {
         this.restartAlways = false;
         /** Don't collect garbage before this many strings were made */
         this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
-        this.motion = new Motion(this);
         this.touching = new Touching(this);
+        this.motion = new Motion(this);
     }
 
     refreshViews () {
