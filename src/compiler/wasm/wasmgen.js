@@ -1506,8 +1506,16 @@ class FunctionGenerator {
         this.script = procedure;
         this.argumentCode = argumentCode;
         this.inlining.push(block);
+        // The current block can put values in temporary variables before this code runs, even if it asks for these
+        // variables after this code was compiled. So they can't be the ones that are used here.
+        const {freeTemporaries} = this;
+        this.freeTemporaries = {[I32]: [], [F64]: []};
         const atoms = this.stack(procedure.stack);
         if (!this.state.unreachable) atoms.push(this.atom(this.return(null)));
+        for (const type of [I32, F64]) {
+            for (const index of this.freeTemporaries[type]) this.temporaries.push([type, index]);
+        }
+        this.freeTemporaries = freeTemporaries;
         this.inlining.pop();
         this.script = outer.script;
         this.argumentCode = outer.argumentCode;

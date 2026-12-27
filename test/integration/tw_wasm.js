@@ -282,3 +282,37 @@ same('variables of other sprites', [{
         block('control_start_as_clone'), setVariable('local', 'clone'), call('test')
     ]]
 }], state => assert.strictEqual(state.log.length, 7), {frames: 4});
+
+same('temporary variables of custom blocks that are written into the script', [{
+    variables: {a: 'text', calls: 0}, lists: {l: ['x', 'y', 'z']}
+}, {
+    scripts: [define('complex %s', ['n'], [
+        // Uses temporary variables of all types
+        setVariable('calls', block('operator_add', {
+            NUM1: block('operator_multiply', {NUM1: variable('calls'), NUM2: argument('n')}), NUM2: variable('a')
+        })),
+        block('data_replaceitemoflist', {
+            INDEX: block('operator_join', {STRING1: '', STRING2: 2}), ITEM: argument('n')
+        }, {LIST: 'l'}),
+        block('control_if', {
+            CONDITION: block('operator_lt', {OPERAND1: argument('n'), OPERAND2: variable('a')}),
+            SUBSTACK: [changeVariable('calls', argument('n'))]
+        }),
+        returns(argument('n'))
+    ], {warp: true}), [
+        flag(),
+        block('test_command', {
+            A: block('operator_equals', {OPERAND1: variable('a'), OPERAND2: call('complex %s', 'text')}),
+            B: block('operator_lt', {OPERAND1: variable('a'), OPERAND2: call('complex %s', 7)})
+        }),
+        block('data_replaceitemoflist', {
+            INDEX: block('operator_join', {STRING1: '', STRING2: 1}), ITEM: call('complex %s', 8)
+        }, {LIST: 'l'}),
+        block('test_command', {A: variable('a'), B: call('complex %s', 9)}),
+        block('data_insertatlist', {
+            INDEX: block('operator_join', {STRING1: '', STRING2: 1}), ITEM: call('complex %s', 10)
+        }, {LIST: 'l'}),
+        block('motion_gotoxy', {X: variable('a'), Y: call('complex %s', 11)}),
+        block('test_command', {A: call('complex %s', call('complex %s', 12)), B: call('complex %s', 13)})
+    ]]
+}], state => assert.deepStrictEqual(state.log.map(i => i.slice(1)), [[true, false], ['text', 9], [12, 13]]), {frames: 3});
