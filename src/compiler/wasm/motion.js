@@ -1,0 +1,476 @@
+// @ts-check
+
+const RenderedTarget = require('../../sprites/rendered-target');
+const Scratch3MotionBlocks = require('../../blocks/scratch3_motion');
+const Scratch3PenBlocks = require('../../extensions/scratch3_pen');
+const Cast = require('../../util/cast');
+const Color = require('../../util/color');
+const {WasmRenderedTarget, WasmPenState} = require('./target');
+const L = require('./layout');
+
+/**
+ * @fileoverview The JavaScript half of moving sprites and drawing with the pen in WebAssembly. The other half is in
+ * motion-functions.js.
+ *
+ * WebAssembly changes a target's properties in memory and remembers that this target is "dirty". It writes pen lines to
+ * a buffer. The renderer and the runtime are told about all of that by flush(), which runs before JavaScript could
+ * notice: when a script finishes or pauses, and before blocks written in JavaScript, except for those that are known
+ * not to care. So while a script moves a sprite 1000 times, its Drawable is only updated once.
+ *
+ * WebAssembly only does the simple cases. If TARGET_REACH_X or PEN_READY say that it can't, it calls the functions in
+ * helpers below. They either prepare what is missing or let the normal implementation of the block do it. That is also
+ * what happens if an extension replaced one of the functions that are not called anymore otherwise.
+ */
+
+/**
+ * Functions that WebAssembly does the work of. If one of them is replaced, the replacement has to run.
+ * @param {any} object
+ * @param {string[]} names
+ * @returns {Array<[string, Function]>}
+ */
+const originals = (object, names) => names.map(name => [name, object[name]]);
+
+/**
+ * @param {any} object
+ * @param {Array<[string, Function]>} functions
+ * @returns {boolean} true if one of the functions was replaced
+ */
+const isPatched = (object, functions) => {
+    for (const [name, func] of functions) {
+        if (object[name] !== func) return true;
+    }
+    return false;
+};
+
+const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, [
+    'setXY',
+    'setDirection',
+    'emitVisualChange',
+    '_getRenderedDirectionAndScale'
+]);
+
+const MOTION_FUNCTIONS = originals(Scratch3MotionBlocks.prototype, ['_moveSteps']);
+
+const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
+    '_getPenState',
+    '_getPenLayerID',
+    '_penDown',
+    '_penUp',
+    '_setPenColorToColor',
+    '_updatePenColor',
+    '_setOrChangeColorParam',
+    '_transparencyToAlpha',
+    '_clampColorParam',
+    '_wrapColor',
+    '_changePenSizeBy',
+    '_setPenSizeTo',
+    '_clampPenSize'
+]);
+
+/** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
+const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+
+class Motion {
+    /**
+     * @param {import('./store').Store} store
+     */
+    constructor (store) {
+        this.store = store;
+        this.runtime = store.runtime;
+
+        /** WebAssembly can move sprites. */
+        this.canMove = false;
+        /** WebAssembly can do the pen blocks. */
+        this.canUsePen = false;
+        /** WebAssembly can fence sprites. */
+        this.canFence = false;
+        this.fenceShape = new Float64Array(4);
+
+        // Settings that the values in memory were made for
+        this.renderer = null;
+        this.penExtension = null;
+        this.penSkin = null;
+        this.fencing = true;
+        this.miscLimits = true;
+        this.highQuality = false;
+        this.right = 0;
+        this.top = 0;
+        this.penQuality = 1;
+        this.interpolation = false;
+
+        this.penLines = store.alloc(L.PEN_LINES * L.PEN_LINE_SIZE);
+        store.I32[L.PENDING >>> 2] = 0;
+        store.I32[L.DIRTY_TARGETS >>> 2] = 0;
+        store.I32[L.PEN_NEXT >>> 2] = this.penLines;
+        store.I32[L.PEN_LIMIT >>> 2] = this.penLines + (L.PEN_LINES * L.PEN_LINE_SIZE);
+
+        /** Address of f64[256]: i / 255 */
+        this.divide255 = store.alloc(256 * 8);
+        for (let i = 0; i < 256; i++) store.F64[(this.divide255 >>> 3) + i] = i / 255;
+
+        /** Address of i32[PEN_COLORS][2], see penSetColor */
+        this.penColors = store.alloc(L.PEN_COLORS * 8);
+        store.I32.fill(0, this.penColors >>> 2, (this.penColors >>> 2) + (L.PEN_COLORS * 2));
+
+        this.checkFunctions();
+    }
+
+    /**
+     * Look for functions that were replaced by extensions. This is done before each frame and after running a block
+     * from an extension for the first time.
+     */
+    checkFunctions () {
+        const {runtime} = this;
+        const renderer = runtime.renderer || null;
+        const pen = runtime.ext_pen || null;
+        const motion = runtime.ext_scratch3_motion;
+        const canMove = !!renderer && !!motion &&
+            !isPatched(RenderedTarget.prototype, TARGET_FUNCTIONS) &&
+            !isPatched(WasmRenderedTarget.prototype, TARGET_FUNCTIONS) &&
+            !isPatched(motion, MOTION_FUNCTIONS);
+        this.canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
+        const canUsePen = canMove && pen !== null &&
+            typeof renderer.canDrawPenLines === 'function' &&
+            renderer.canDrawPenLines(pen._penSkinId) &&
+            !isPatched(pen, PEN_FUNCTIONS) &&
+            pen._onTargetMoved === pen._originalOnTargetMoved;
+        if (canMove !== this.canMove || canUsePen !== this.canUsePen || pen !== this.penExtension) {
+            this.canMove = canMove;
+            this.canUsePen = canUsePen;
+            this.penExtension = pen;
+            this.forgetEverything();
+        }
+        this.checkSettings();
+    }
+
+    /**
+     * Look for settings that changed. This has to run each time JavaScript might have changed them, so it has to be
+     * quick.
+     */
+    checkSettings () {
+        const {runtime} = this;
+        const {runtimeOptions} = runtime;
+        const renderer = runtime.renderer || null;
+        if (
+            runtimeOptions.fencing !== this.fencing ||
+            runtimeOptions.miscLimits !== this.miscLimits ||
+            runtime.interpolationEnabled !== this.interpolation ||
+            renderer !== this.renderer ||
+            (renderer !== null && (
+                renderer.useHighQualityRender !== this.highQuality ||
+                renderer._xRight !== this.right ||
+                renderer._yTop !== this.top
+            )) ||
+            (this.penSkin !== null && this.penSkin.renderQuality !== this.penQuality)
+        ) {
+            this.updateSettings();
+        }
+    }
+
+    updateSettings () {
+        const {runtime, store} = this;
+        const {runtimeOptions} = runtime;
+        const renderer = runtime.renderer || null;
+        this.fencing = runtimeOptions.fencing;
+        this.miscLimits = runtimeOptions.miscLimits;
+        this.interpolation = runtime.interpolationEnabled;
+        this.renderer = renderer;
+        if (renderer) {
+            this.highQuality = renderer.useHighQualityRender;
+            this.right = renderer._xRight;
+            this.top = renderer._yTop;
+        }
+        if (this.penSkin !== null) this.penQuality = this.penSkin.renderQuality;
+
+        store.I32[L.INTERPOLATION >>> 2] = this.interpolation ? 1 : 0;
+        store.F64[L.STAGE_RIGHT >>> 3] = this.right;
+        store.F64[L.STAGE_TOP >>> 3] = this.top;
+        store.I32[L.HIGH_QUALITY >>> 2] = this.highQuality ? 1 : 0;
+        store.F64[L.PEN_QUALITY >>> 3] = this.penQuality;
+        // Same as _clampPenSize in the pen extension
+        const isLimited = !this.highQuality && this.miscLimits;
+        store.F64[L.PEN_SIZE_MIN >>> 3] = isLimited ? Scratch3PenBlocks.PEN_SIZE_RANGE.min : 0;
+        store.F64[L.PEN_SIZE_MAX >>> 3] = isLimited ? Scratch3PenBlocks.PEN_SIZE_RANGE.max : Infinity;
+        this.forgetEverything();
+    }
+
+    /** Everything has to be prepared again. */
+    forgetEverything () {
+        const {store} = this;
+        for (const memory of store.targets) {
+            if (!memory) continue;
+            memory.target.forgetReach();
+            store.I32[(memory.address + L.PEN_READY) >>> 2] = 0;
+        }
+    }
+
+    /** Pass on everything that WebAssembly did so far. */
+    flush () {
+        const {store, runtime} = this;
+        const pending = store.I32[L.PENDING >>> 2];
+        if (pending === 0) return;
+        store.I32[L.PENDING >>> 2] = 0;
+
+        // The pen extension does nothing if it gets the same color as the last time.
+        if ((pending & L.PENDING_PEN_COLOR) !== 0) runtime.ext_pen._lastColorPenState = null;
+
+        let address = store.I32[L.DIRTY_TARGETS >>> 2];
+        store.I32[L.DIRTY_TARGETS >>> 2] = 0;
+        while (address !== 0) {
+            const dirty = store.I32[(address + L.TARGET_DIRTY) >>> 2];
+            const next = store.I32[(address + L.TARGET_NEXT_DIRTY) >>> 2];
+            store.I32[(address + L.TARGET_DIRTY) >>> 2] = 0;
+            const {target} = store.targets[store.I32[(address + L.TARGET_INDEX) >>> 2]];
+            const drawable = target._drawable;
+            if (drawable) {
+                if ((dirty & L.DIRTY_POSITION) !== 0) drawable.setPosition(target.x, target.y);
+                if ((dirty & L.DIRTY_DIRECTION) !== 0) {
+                    const {direction, scale} = target._getRenderedDirectionAndScale();
+                    runtime.renderer.updateDrawableDirectionScale(target.drawableID, direction, scale);
+                }
+                if (target.visible) runtime.requestRedraw();
+            }
+            runtime.requestTargetsUpdate(target);
+            address = next;
+        }
+
+        const end = store.I32[L.PEN_NEXT >>> 2];
+        if (end !== this.penLines) {
+            store.I32[L.PEN_NEXT >>> 2] = this.penLines;
+            const skinId = runtime.ext_pen._getPenLayerID();
+            runtime.renderer.penLines(skinId, store.F32, this.penLines >>> 2, end >>> 2);
+            runtime.requestRedraw();
+        }
+    }
+
+    /**
+     * Do what is needed before and after blocks from extensions.
+     * @param {any} control Has the functions that run them. Modified in place.
+     * @param {any[]} sites
+     */
+    watchSites (control, sites) {
+        const {startSite, resumeSite} = control;
+        control.startSite = (target, index) => {
+            this.flush();
+            const status = startSite(target, index);
+            const site = sites[index];
+            if (site.hasRun) {
+                this.checkSettings();
+            } else {
+                site.hasRun = true;
+                this.checkFunctions();
+            }
+            return status;
+        };
+        control.resumeSite = () => {
+            this.flush();
+            const status = resumeSite();
+            this.checkSettings();
+            return status;
+        };
+    }
+
+    /**
+     * Find out how far WebAssembly can move a target by itself.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareReach (target, address) {
+        const {F64} = this.store;
+        if (F64[(address + L.TARGET_REACH_X) >>> 3] !== -Infinity) return true;
+        const drawable = target._drawable;
+        if (
+            !this.canMove ||
+            target.isStage ||
+            target.dragging ||
+            target.onTargetVisualChange ||
+            // This finds functions that were replaced for this target only.
+            target.setXY !== RenderedTarget.prototype.setXY ||
+            !drawable ||
+            typeof drawable.getFenceReach !== 'function'
+        ) {
+            return false;
+        }
+        if (target.onTargetMoved && !this.preparePen(target, address)) return false;
+
+        drawable.fenceReachListener = target;
+        const reach = this.fencing ? drawable.getFenceReach() : Infinity;
+        F64[(address + L.TARGET_REACH_X) >>> 3] = this.right + reach;
+        F64[(address + L.TARGET_REACH_Y) >>> 3] = this.top + reach;
+        return reach !== -Infinity;
+    }
+
+    /**
+     * Allow WebAssembly to calculate the same as getFencedPositionOfDrawable if possible.
+     * @param {any} target prepareReach has to return true for it
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareFence (target, address) {
+        const drawable = target._drawable;
+        if (!this.canFence || drawable._highQuality !== this.highQuality) return false;
+        // Fencing starts from where the Drawable is. Something could have moved it without changing the target.
+        const position = drawable._position;
+        const round = this.highQuality ? Math.fround : Math.round;
+        if (
+            position[0] !== Math.fround(round(target.x)) ||
+            position[1] !== Math.fround(round(target.y)) ||
+            !drawable.getFenceShape(this.fenceShape)
+        ) {
+            return false;
+        }
+        const {F64, I32} = this.store;
+        for (let i = 0; i < 4; i++) F64[((address + L.FENCE_WIDTH) >>> 3) + i] = this.fenceShape[i];
+        I32[(address + L.FENCE_READY) >>> 2] = 1;
+        return true;
+    }
+
+    /**
+     * Allow WebAssembly to do a target's pen blocks if possible.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    preparePen (target, address) {
+        const {I32} = this.store;
+        if (I32[(address + L.PEN_READY) >>> 2] !== 0) return true;
+        if (!this.canUsePen) {
+            // The pen extension might have been loaded or made the skin just now.
+            this.checkFunctions();
+            if (!this.canUsePen) return false;
+        }
+        const pen = this.penExtension;
+        const listener = target.onTargetMoved;
+        if (listener && listener !== pen._onTargetMoved) return false;
+        // The extension creates it when it is used for the first time.
+        const state = target.getCustomState(Scratch3PenBlocks.STATE_KEY);
+        if (!state) return false;
+
+        if (!(state instanceof WasmPenState) || state._target !== target) {
+            target.setCustomState(Scratch3PenBlocks.STATE_KEY, new WasmPenState(target, state));
+            pen._lastColorPenState = null;
+        }
+        // WebAssembly only switches it on and off.
+        target._movedListener = pen._onTargetMoved;
+        if (this.penSkin === null && pen._penSkinId >= 0) {
+            this.penSkin = this.runtime.renderer._allSkins[pen._penSkinId];
+            this.checkSettings();
+        }
+        I32[(address + L.PEN_READY) >>> 2] = 1;
+        return true;
+    }
+
+    /**
+     * Run an implementation from the pen extension, and try to make the next time quicker.
+     * @param {number} address
+     * @param {(pen: any, target: any) => void} run
+     */
+    runPen (address, run) {
+        this.flush();
+        const {target} = this.store.targets[this.store.I32[(address + L.TARGET_INDEX) >>> 2]];
+        run(this.runtime.ext_pen, target);
+        this.preparePen(target, address);
+    }
+}
+
+/**
+ * Functions for WebAssembly, see helpers in blocks.js
+ * @type {Record<string, {params: string, result: string, make: (env: any) => Function}>}
+ */
+const helpers = {
+    // Returns 0 if it was done, 1 if WebAssembly can do it now, 2 if WebAssembly has to fence the position first.
+    setXYSlow: {
+        params: 'iff', result: 'i',
+        make: ({store, target}) => (T, x, y) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareReach(self, T)) {
+                if (
+                    Math.abs(x) <= store.F64[(T + L.TARGET_REACH_X) >>> 3] &&
+                    Math.abs(y) <= store.F64[(T + L.TARGET_REACH_Y) >>> 3]
+                ) {
+                    return 1;
+                }
+                if (x === x && y === y && motion.prepareFence(self, T)) return 2;
+            }
+            self.setXY(x, y);
+            return 0;
+        }
+    },
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
+    setDirectionSlow: {
+        params: 'if', result: 'i',
+        make: ({store, target}) => (T, direction) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareReach(self, T)) return 1;
+            self.setDirection(direction);
+            return 0;
+        }
+    },
+    // The first half of _moveSteps
+    turned: {
+        params: 'i', result: '',
+        make: ({store}) => T => {
+            const {F64} = store;
+            const direction = F64[(T + L.TARGET_DIRECTION) >>> 3];
+            const radians = (90 - direction) * Math.PI / 180;
+            F64[(T + L.TARGET_TURNED) >>> 3] = direction;
+            F64[(T + L.TARGET_COS) >>> 3] = Math.cos(radians);
+            F64[(T + L.TARGET_SIN) >>> 3] = Math.sin(radians);
+        }
+    },
+
+    flushMotion: {
+        params: '', result: '',
+        make: ({store}) => () => store.motion.flush()
+    },
+    penDownSlow: {
+        params: 'i', result: '',
+        make: ({store}) => T => store.motion.runPen(T, (pen, target) => pen._penDown(target))
+    },
+    penUpSlow: {
+        params: 'i', result: '',
+        make: ({store}) => T => store.motion.runPen(T, (pen, target) => pen._penUp(target))
+    },
+    penSetColorSlow: {
+        params: 'if', result: '',
+        make: ({store}) => (T, color) => store.motion.runPen(T, (pen, target) => {
+            pen._setPenColorToColor(color, target);
+        })
+    },
+    // For colors that are not numbers. Same as in _setPenColorToColor.
+    penColorToNumber: {
+        params: '', result: 'f',
+        make: ({arg}) => () => {
+            const color = arg(0);
+            if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
+                const rgb = Color.hexToRgb(color);
+                return rgb ? Color.rgbToDecimal(rgb) : 0;
+            }
+            return Cast.toNumber(color);
+        }
+    },
+    penSetParamSlow: {
+        params: 'ifii', result: '',
+        make: ({store}) => (T, value, isChange, param) => store.motion.runPen(T, (pen, target) => {
+            pen._setOrChangeColorParam(PEN_PARAMS[param], value, pen._getPenState(target), isChange !== 0);
+        })
+    },
+    penSetSizeSlow: {
+        params: 'ifi', result: '',
+        make: ({store}) => (T, size, isChange) => store.motion.runPen(T, (pen, target) => {
+            if (isChange === 0) pen._setPenSizeTo(size, target);
+            else pen._changePenSizeBy(size, target);
+        })
+    }
+};
+
+module.exports = {
+    Motion,
+    PEN_PARAMS,
+    helpers
+};

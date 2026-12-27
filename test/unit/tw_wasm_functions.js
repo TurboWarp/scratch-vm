@@ -4,6 +4,7 @@ const Variable = require('../../src/engine/variable');
 const Cast = require('../../src/util/cast');
 const jsexecute = require('../../src/compiler/jsexecute');
 const {createEnvironment} = require('../../src/compiler/wasm');
+const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const {WasmGenerator} = require('../../src/compiler/wasm/wasmgen');
 const {functions} = require('../../src/compiler/wasm/functions');
@@ -30,7 +31,7 @@ const STRINGS = [
 const OTHERS = [true, false, null, undefined, [], [5], [1, 2], {}];
 const VALUES = [...NUMBERS, ...STRINGS, ...OTHERS];
 
-const store = new Store({threads: [], debug: false});
+const store = new Store(new Runtime());
 const environment = createEnvironment(store, []);
 
 /**
@@ -106,7 +107,7 @@ checkOne('toBoolean', value => (Cast.toBoolean(value) ? 1 : 0));
 
 test('toString', () => {
     const func = getFunction('toString');
-    for (const value of VALUES) assert.strictEqual(store.strings[func(value)], '' + value, show(value));
+    for (const value of VALUES) assert.strictEqual(store.getString(func(value)), '' + value, show(value));
 });
 
 const compareEqual = getOriginal('compareEqual');
@@ -146,7 +147,7 @@ test('letter', () => {
         // Often enough to have the characters copied to memory
         for (let i = 0; i < 10; i++) {
             for (const index of [0, 1, 2, 4, 5, 299, 300, -1, -(2 ** 31), (2 ** 31) - 1]) {
-                assert.strictEqual(store.strings[func(handle, index)], string.charAt(index), `${show(string)} ${index}`);
+                assert.strictEqual(store.getString(func(handle, index)), string.charAt(index), `${show(string)} ${index}`);
             }
         }
     }

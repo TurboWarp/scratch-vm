@@ -3,7 +3,12 @@
 const {StackOpcode, InputOpcode} = require('../enums');
 const L = require('./layout');
 const Cast = require('../../util/cast');
+const Color = require('../../util/color');
 const Trig = require('../../util/tw-trig');
+const motion = require('./motion');
+
+/** Shorter strings are always copied to memory when their characters are needed. */
+const MAX_EAGER_LENGTH = 2000;
 
 /**
  * @fileoverview Blocks that generated WebAssembly runs by calling JavaScript.
@@ -30,6 +35,8 @@ const Trig = require('../../util/tw-trig');
  * @property {string} [result]
  * @property {string} [touches]
  * @property {boolean} [notStage] Does nothing in the stage
+ * @property {boolean} [ignoresMotion] Doesn't use Drawables, the pen layer, or runtime.redrawRequested, so it can run
+ *   without Motion.flush()
  * @property {(env: any) => Function} make The function gets the target's address and then the arguments
  */
 
@@ -80,11 +87,6 @@ const inputs = {
     [InputOpcode.OP_RANDOM]: {
         args: [['low', 'v'], ['high', 'v']], result: 'n',
         make: ({runtime, arg}) => () => runtime.ext_scratch3_operators._random(arg(0), arg(1))
-    },
-    [InputOpcode.OP_CONTAINS]: {
-        args: [['string', 's'], ['contains', 's']], result: 'b',
-        make: ({string}) => (T, a, b) => string(a).toLowerCase()
-            .indexOf(string(b).toLowerCase()) !== -1
     },
     [InputOpcode.SENSING_ANSWER]: {
         result: 'v',
@@ -435,26 +437,59 @@ const stacked = {
  */
 const helpers = {
     // Strings
+    flatten: {params: 'i', result: 'i', make: ({store}) => handle => store.flatten(handle)},
+    refillHandles: {params: '', result: 'i', make: ({store}) => () => store.refillHandles()},
+    nextTextBlock: {params: '', result: 'i', make: ({store}) => () => store.text.nextBlock()},
+    makeGrowable: {
+        params: 'ii', result: 'i',
+        make: ({store}) => (handle, extra) => store.makeGrowable(handle, extra)
+    },
     parse: {params: 'i', result: '', make: ({store}) => handle => store.parse(handle)},
-    fold: {params: 'i', result: 'i', make: ({store}) => handle => store.fold(handle)},
-    numberToString: {
-        params: 'f', result: 'i',
-        make: ({store}) => {
-            const {integers} = store;
-            const limit = integers.length;
-            return number => {
-                if (number >= 0 && number < limit) {
-                    const integer = number | 0;
-                    if (integer === number) return integers[integer];
-                }
-                return store.string(`${number}`);
-            };
+    writeNumber: {
+        params: 'if', result: 'i',
+        make: ({store}) => (address, number) => {
+            const string = `${number}`;
+            const start = address >>> 1;
+            const {U16} = store;
+            for (let i = 0; i < string.length; i++) U16[start + i] = string.charCodeAt(i);
+            return address + (string.length * 2);
         }
     },
-    // For values that are not strings or finite numbers
+    // These get two handles
+    equalText: {
+        params: 'ii', result: 'i',
+        make: ({store}) => (a, b) => store.getString(a).toLowerCase() === store.getString(b).toLowerCase()
+    },
+    compareText: {
+        params: 'ii', result: 'i',
+        make: ({store}) => (a, b) => {
+            const lowerA = store.getString(a).toLowerCase();
+            const lowerB = store.getString(b).toLowerCase();
+            if (lowerA === lowerB) return 0;
+            return lowerA < lowerB ? -1 : 1;
+        }
+    },
+    containsText: {
+        params: 'ii', result: 'i',
+        make: ({store}) => (a, b) => store.getString(a).toLowerCase()
+            .includes(store.getString(b).toLowerCase())
+    },
+    // For values from extensions
     otherToString: {params: '', result: 'i', make: ({store, arg}) => () => store.string('' + arg(0))},
     otherToNumber: {params: '', result: 'f', make: ({arg}) => () => +arg(0)},
     otherToBoolean: {params: '', result: 'i', make: ({arg}) => () => Cast.toBoolean(arg(0))},
+    // Same as _setPenColorToColor in the pen extension
+    colorToNumber: {
+        params: '', result: 'f',
+        make: ({arg}) => () => {
+            const color = arg(0);
+            if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
+                const rgb = Color.hexToRgb(color);
+                return rgb ? Color.rgbToDecimal(rgb) : 0;
+            }
+            return Cast.toNumber(color);
+        }
+    },
     toColor: {
         params: '', result: 'i',
         make: ({arg}) => () => {
@@ -464,24 +499,27 @@ const helpers = {
     },
     join: {
         params: 'ii', result: 'i',
-        make: ({store}) => (a, b) => store.string(store.strings[a] + store.strings[b])
+        make: ({store}) => (a, b) => store.string(store.getString(a) + store.getString(b))
     },
-    character: {params: 'i', result: 'i', make: ({store}) => code => store.string(String.fromCharCode(code))},
-    letter: {
+    // The character exists, but is not in memory
+    letterCode: {
         params: 'ii', result: 'i',
         make: ({store}) => {
-            // Copy strings when they get used more than once
+            // Only copy long strings when they get used more than once
             let lastHandle = -1;
             let uses = 0;
             return (handle, index) => {
-                if (handle === lastHandle) {
-                    uses++;
-                    if (uses === 4) store.flatten(handle);
-                } else {
+                const string = store.strings[handle];
+                if (handle !== lastHandle) {
                     lastHandle = handle;
                     uses = 0;
                 }
-                return store.string(store.strings[handle].charAt(index));
+                uses++;
+                if (uses === 4 || string.length < MAX_EAGER_LENGTH) {
+                    store.flatten(handle);
+                    lastHandle = -1;
+                }
+                return string.charCodeAt(index);
             };
         }
     },
@@ -539,7 +577,7 @@ const helpers = {
 
     // Math
     refillRandom: {
-        params: '', result: 'i',
+        params: '', result: 'f',
         make: ({store}) => {
             let seen = null;
             let isUsual = false;
@@ -551,10 +589,12 @@ const helpers = {
                     seen = random;
                     isUsual = /\[native code\]/.test(Function.prototype.toString.call(random));
                 }
-                const count = isUsual ? L.RANDOM_COUNT : 1;
-                const {F64} = store;
-                for (let i = 0; i < count; i++) F64[(L.RANDOM_NUMBERS >>> 3) + i] = Math.random();
-                return count;
+                if (isUsual) {
+                    const {F64} = store;
+                    for (let i = 0; i < L.RANDOM_COUNT; i++) F64[(L.RANDOM_NUMBERS >>> 3) + i] = Math.random();
+                    store.I32[L.RANDOM_LEFT >>> 2] = L.RANDOM_COUNT;
+                }
+                return Math.random();
             };
         }
     },
@@ -576,9 +616,10 @@ const helpers = {
     growFrames: {params: 'i', result: 'i', make: ({control}) => control.growFrames},
     deleteClone: {
         params: 'i', result: 'i',
-        make: ({runtime, target}) => T => {
+        make: ({store, runtime, target}) => T => {
             const self = target(T);
             if (self.isOriginal) return 0;
+            store.motion.flush();
             runtime.disposeTarget(self);
             runtime.stopForTarget(self);
             return 1;
@@ -588,6 +629,7 @@ const helpers = {
         params: '', result: '',
         make: ({runtime, store}) => () => {
             store.syncThread();
+            store.motion.flush();
             runtime.stopAll();
         }
     },
@@ -637,5 +679,16 @@ const helpers = {
         }
     }
 };
+
+// Everything about targets can be read at any time. Only the renderer can be behind.
+for (const [opcode, definition] of Object.entries(inputs)) {
+    definition.ignoresMotion = (
+        opcode !== InputOpcode.SENSING_TOUCHING_OBJECT &&
+        opcode !== InputOpcode.SENSING_TOUCHING_COLOR &&
+        opcode !== InputOpcode.SENSING_COLOR_TOUCHING_COLOR
+    );
+}
+
+Object.assign(helpers, motion.helpers);
 
 module.exports = {inputs, stacked, helpers};

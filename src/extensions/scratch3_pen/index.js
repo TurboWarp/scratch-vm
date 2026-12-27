@@ -140,6 +140,13 @@ class Scratch3PenBlocks {
         this._onTargetCreated = this._onTargetCreated.bind(this);
         this._onTargetMoved = this._onTargetMoved.bind(this);
 
+        /**
+         * To find out whether _onTargetMoved was replaced.
+         * @type {Function}
+         * @private
+         */
+        this._originalOnTargetMoved = this._onTargetMoved;
+
         runtime.on('targetWasCreated', this._onTargetCreated);
         runtime.on('RUNTIME_DISPOSED', this.clear.bind(this));
     }

@@ -515,6 +515,25 @@ const serializeVariables = function (variables) {
     return obj;
 };
 
+/**
+ * Lists that were typed or imported contain text even if all items are numbers. Projects can't tell the difference
+ * between a number and its text, but calculating with numbers is much faster.
+ * @param {any[]} list Changed in place
+ */
+const convertNumericText = list => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (typeof item !== 'string' || item.length === 0 || item.length > 25) continue;
+        const first = item.charCodeAt(0);
+        // - or 0 to 9
+        if (first !== 45 && !(first >= 48 && first <= 57)) continue;
+        const number = +item;
+        // -Infinity can't be saved as a number
+        if (Number.isFinite(number) && `${number}` === item) list[i] = number;
+    }
+};
+
 const serializeComments = function (comments) {
     const obj = Object.create(null);
     for (const commentId in comments) {
@@ -1315,6 +1334,7 @@ const parseScratchObject = function (object, runtime, extensions, zip, assets) {
                 false
             );
             newList.value = list[1];
+            if (runtime.compilerOptions.wasm) convertNumericText(list[1]);
             target.variables[newList.id] = newList;
         }
     }

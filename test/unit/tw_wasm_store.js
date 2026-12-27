@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 const VirtualMachine = require('../../src/virtual-machine');
 const Variable = require('../../src/engine/variable');
+const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const L = require('../../src/compiler/wasm/layout');
 const {getStore} = require('../../src/compiler/wasm');
@@ -41,10 +42,11 @@ test('memory does not grow when a project is started again and again', async () 
     };
     for (let i = 0; i < 3; i++) start();
     assert.strictEqual(runtime.targets.length, 4);
-    const {top, targets, lists} = store;
+    const {targets, lists} = store;
+    const {top} = store.allocator;
     const counts = [top, targets.length, lists.length];
     for (let i = 0; i < 20; i++) start();
-    assert.deepStrictEqual([store.top, store.targets.length, store.lists.length], counts);
+    assert.deepStrictEqual([store.allocator.top, store.targets.length, store.lists.length], counts);
     assert.strictEqual(store.scripts.filter(i => i).length, runtime.threads.length);
     vm.stopAll();
     runtime._step();
@@ -93,7 +95,7 @@ const makeTarget = (variables, sprite = {}) => {
     }
     return target;
 };
-const makeStore = () => new Store({threads: [], debug: false});
+const makeStore = () => new Store(new Runtime());
 const VALUES = [
     0, -0, 1.5, NaN, Infinity, -Infinity, 2 ** 53, 5e-324, '', 'a', '\xff', '\u0100', 'text', '0', true, false, null, void 0,
     ['array']
@@ -269,7 +271,8 @@ test('the same strings in a list share their memory', () => {
     variable.value = items;
     const strings = store.strings.length;
     store.moveListToWasm(address);
-    assert.strictEqual(store.strings.length, strings + 10);
+    // Handles are made in groups
+    assert.ok(store.strings.length <= strings + 4096);
     assert.deepStrictEqual(variable.peek(), items.map(i => i ?? ''));
 });
 
@@ -450,48 +453,79 @@ test('garbage collection', () => {
         const garbage = [];
         for (let i = 0; i < 1000; i++) garbage.push(store.string(`garbage ${i}`));
         store.flatten(garbage[5]);
-        store.fold(garbage[6]);
         store.parse(garbage[7]);
-        const {top} = store;
+        const {top} = store.allocator;
         const count = store.strings.length;
         store.collect();
         assert.ok(garbage.every(i => store.strings[i] === null));
         assert.strictEqual(store.strings.length, count);
-        assert.strictEqual(store.top, top);
+        assert.strictEqual(store.allocator.top, top);
         // Handles are used again and don't remember anything about the previous string
         const again = store.string('12');
         assert.ok(again < count);
         const entry = (store.stringTable + (again << L.STRING_SHIFT)) >>> 2;
         assert.strictEqual(store.I32[entry + (L.STRING_LENGTH >>> 2)], 2);
         assert.strictEqual(store.I32[entry + (L.STRING_CHARS >>> 2)], 0);
-        assert.strictEqual(store.I32[entry + (L.STRING_FOLD >>> 2)], 0);
+        assert.strictEqual(store.I32[entry + (L.STRING_BUFFER >>> 2)], 0);
         assert.strictEqual(store.I32[entry + (L.STRING_FLAGS >>> 2)], 0);
 
         assert.strictEqual(text.value, 'a scalar');
         assert.deepStrictEqual(list.peek(), ['in memory', 5, true]);
         assert.strictEqual(list._array, null);
         assert.deepStrictEqual(js.value, ['in an array']);
-        assert.strictEqual(store.strings[constant], 'a constant');
+        assert.strictEqual(store.getString(constant), 'a constant');
         assert.strictEqual(store.constant('a constant'), constant);
         assert.strictEqual(store.read(buffer + L.SCRIPT_HEADER + 16), 'paused');
         assert.strictEqual(store.read(L.RESULT), 'returned');
         for (let i = 0; i < 100; i++) assert.strictEqual(target.variables[`later${i}`].value, `late text ${i}`);
-        for (let i = 0; i < 1000; i++) assert.strictEqual(store.strings[store.integers[i]], String(i));
+        for (let i = 10; i < L.SMALL_INTEGERS; i++) {
+            assert.strictEqual(store.getString(i + L.HANDLE_INTEGERS), String(i));
+        }
     }
 });
 
-test('strings are only equal after garbage collection if they were before', () => {
+test('characters are moved and their memory is used again', () => {
     const store = makeStore();
-    const target = makeTarget({list: ['Apple', 'apple', 'APPLE', 'pear', 'PEAR']});
+    const COUNT = 10000;
+    const target = makeTarget({list: Array.from({length: COUNT}, (_, i) => `this is item ${i}`)});
     store.getTarget(target);
-    store.moveListToWasm(target.variables.list._address);
-    const data = store.U32[target.variables.list._address >>> 2];
-    const folds = () => [0, 1, 2, 3, 4].map(i => store.fold(store.U32[(data + (i * 8)) >>> 2]));
-    const check = ([a, b, c, d, e]) => {
-        assert.ok(a === b && b === c && d === e && a !== d);
+    const {list} = target.variables;
+    store.moveListToWasm(list._address);
+    const data = store.U32[(list._address + L.LIST_DATA) >>> 2];
+    // Strings that are only in memory
+    const onlyInMemory = () => {
+        for (let i = 0; i < list.peek().length; i++) {
+            const handle = store.U32[(data + (i * 8)) >>> 2];
+            const entry = (store.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+            if (store.U32[entry + (L.STRING_CHARS >>> 2)] === 0) store.flatten(handle);
+            store.strings[handle] = null;
+        }
     };
-    check(folds());
-    for (let i = 0; i < 10; i++) store.fold(store.string(`other ${i}`));
+    onlyInMemory();
+    const used = store.text.bytesUsed;
+    for (let i = 0; i < COUNT; i++) if (i % 20 !== 0) store.write(data + (i * 8), i);
     store.collect();
-    check(folds());
+    assert.ok(store.text.bytesUsed < used / 4, `${store.text.bytesUsed} of ${used}`);
+    onlyInMemory();
+    list.peek().forEach((value, i) => assert.strictEqual(value, i % 20 === 0 ? `this is item ${i}` : i));
+
+    const {top} = store.allocator;
+    for (let round = 0; round < 5; round++) {
+        for (let i = 0; i < 5000; i++) store.flatten(store.string(`something else ${i}`));
+        store.collect();
+    }
+    assert.ok(store.allocator.top - top < 1000000);
+});
+
+test('fixed addresses are only used for one thing', () => {
+    const names = [
+        'FREE_RANGE', 'BUDGET', 'SP', 'SP_LIMIT', 'STRING_TABLE', 'FREE_HANDLE', 'TEXT_TOP', 'RESULT', 'NOW', 'WAKE_AT',
+        'TEXT_END', 'FREE_HANDLES_END', 'ARGS', 'MOUSE_X', 'MOUSE_Y', 'MOUSE_DOWN', 'RANDOM_LEFT', 'BRANCH_IS_LOOP',
+        'CURRENT', 'EVENT', 'REDRAW', 'PASSES', 'PASS_INDEX', 'PASS_STATUS', 'PENDING', 'DIRTY_TARGETS', 'PEN_NEXT',
+        'PEN_LIMIT', 'INTERPOLATION', 'PEN_QUALITY', 'PEN_SIZE_MIN', 'PEN_SIZE_MAX', 'STAGE_RIGHT', 'STAGE_TOP',
+        'HIGH_QUALITY', 'HSV', 'RANDOM_NUMBERS', 'SIN_TABLE', 'POWER_TABLE'
+    ];
+    const addresses = names.map(name => L[name]);
+    assert.ok(addresses.every(i => Number.isInteger(i) && i > 0 && i < L.HEAP));
+    assert.strictEqual(new Set(addresses).size, names.length);
 });

@@ -3,13 +3,15 @@
 const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
+const {IntermediateInput} = require('../intermediate');
 const {I32, F64, VOID, Label, Func, Module, op} = require('./encoder');
-const {functions, lowWord, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
+const {functions} = require('./functions');
+const {MAX_JOIN} = require('./text');
+const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const blocks = require('./blocks');
+const motion = require('./motion-functions');
 const L = require('./layout');
-
-/** @typedef {import('../intermediate').IntermediateInput} IntermediateInput */
 
 /**
  * @fileoverview Convert intermediate representations to WebAssembly.
@@ -94,13 +96,13 @@ class WasmGenerator {
     // Used by functions.js
 
     /**
-     * @param {string} name Name of something in functions.js
+     * @param {string} name Name of something in functions.js or motion-functions.js
      * @returns {Func}
      */
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
-        const definition = functions[name];
+        const definition = functions[name] || motion.functions[name];
         const func = new Func(name, definition.params, definition.results);
         this.used.set(name, func);
         this.module.add(func);
@@ -151,6 +153,8 @@ class WasmGenerator {
     addressOf (variable) {
         if (variable.scope === 'other') {
             const other = this.store.getTarget(variable.target);
+            // The address is part of the code now
+            other.keep = true;
             return {base: op.i32(0), offset: this.store.addressOf(other, this.store.addVariable(other, variable.id))};
         }
         const isStage = variable.scope === 'stage' || this.target === this.stage;
@@ -193,6 +197,19 @@ class WasmGenerator {
         }
         this.ofVariables.set(input, result);
         return result;
+    }
+
+    /**
+     * @param {string} name Name of a sprite or _stage_
+     * @returns {number} Address of the original target, 0 if it doesn't exist (yet).
+     */
+    addressOfTarget (name) {
+        const target = name === '_stage_' ? this.stage : this.store.runtime.getSpriteTargetByName(name);
+        if (!target) return 0;
+        const memory = this.store.getTarget(target);
+        // The address is part of the code now
+        memory.keep = true;
+        return memory.address;
     }
 
     /**
@@ -944,10 +961,18 @@ class FunctionGenerator {
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.f64load(L.MOUSE_Y)];
 
-        case InputOpcode.OP_LENGTH:
+        case InputOpcode.OP_LENGTH: {
+            // No need to make a string only to get its length
+            const parts = this.joinedParts(inputs.string);
+            const handles = this.operands(parts.map(i => [i, 's']));
             return [
-                this.stringEntry(this.string(inputs.string)), op.i32load(L.STRING_LENGTH), op.f64converts
+                parts.length === 0 ? op.i32(0) : [],
+                handles.map((handle, i) => [
+                    stringEntry(handle), op.i32load(L.STRING_LENGTH), i === 0 ? [] : op.i32add
+                ]),
+                op.f64converts
             ];
+        }
 
         case InputOpcode.LIST_LENGTH: {
             const {length, prepare} = this.listLocals(inputs.list);
@@ -1044,13 +1069,23 @@ class FunctionGenerator {
                 [left, op.if(I32, [skipped, op.i32(1)], right)];
         }
 
-        case InputOpcode.OP_EQUALS: return this.compare(inputs.left, inputs.right, op.f64eq, 'equal');
+        case InputOpcode.OP_EQUALS:
+            return (
+                this.equalsLetter(inputs.left, inputs.right) ||
+                this.equalsLetter(inputs.right, inputs.left) ||
+                this.compare(inputs.left, inputs.right, op.f64eq, 'equal')
+            );
         case InputOpcode.OP_LESS: return this.compare(inputs.left, inputs.right, op.f64lt, 'less');
         case InputOpcode.OP_GREATER: return this.compare(inputs.left, inputs.right, op.f64gt, 'greater');
 
         case InputOpcode.SENSING_MOUSE_DOWN:
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.i32load(L.MOUSE_DOWN)];
+
+        case InputOpcode.OP_CONTAINS: {
+            const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);
+            return [string, part, op.call(generator.use('containsText'))];
+        }
 
         case InputOpcode.LIST_CONTAINS: {
             const item = this.value(inputs.item);
@@ -1089,7 +1124,8 @@ class FunctionGenerator {
             const isText = input => (
                 input.opcode === InputOpcode.CONSTANT &&
                 typeof input.inputs.value === 'string' &&
-                Number.isNaN(+input.inputs.value)
+                (Number.isNaN(+input.inputs.value) || Cast.compare(input.inputs.value, 0) !== 0) &&
+                !(+input.inputs.value)
             );
             const constant = isText(left) ? left : right;
             if (isText(constant)) {
@@ -1131,9 +1167,141 @@ class FunctionGenerator {
         return op.i32(this.generator.store.constant(string));
     }
 
-    /** @param {any} handle code */
-    stringEntry (handle) {
-        return [handle, op.i32(L.STRING_SHIFT), op.i32shl, op.i32(0), op.i32load(L.STRING_TABLE), op.i32add];
+    /**
+     * Compile the comparison of something with a constant that has at most one letter. This doesn't need any strings.
+     * @param {IntermediateInput} input
+     * @param {IntermediateInput} constant
+     * @returns {any} code that leaves i32, or null if this isn't such a comparison
+     */
+    equalsLetter (input, constant) {
+        if (constant.opcode !== InputOpcode.CONSTANT) return null;
+        const {value} = constant.inputs;
+        const isEmpty = value === '';
+
+        if (input.opcode === InputOpcode.OP_LETTER_OF) {
+            // Not sure what to do with other characters
+            if (!/^[\0-\x7f]*$/.test(`${value}`)) return null;
+            const codes = [];
+            for (let code = 0; code < 128; code++) {
+                if (Cast.compare(String.fromCharCode(code), value) === 0) codes.push(code);
+            }
+            // The only other character that has one of these as lower case, the sign of the unit kelvin
+            if (codes.includes(107 /* k */)) codes.push(0x212a);
+            if (isEmpty) codes.push(-1);
+            return this.isOneOf(this.letter(input, 'letterCode'), codes);
+        }
+
+        // See layout.js for why comparing handles is enough
+        const isLetter = typeof value === 'string' && /^[ -/:-~]$/.test(value) && !/k/i.test(value);
+        if (!isEmpty && !isLetter) return null;
+        const handles = isEmpty ? [L.HANDLE_EMPTY] : [value.toLowerCase(), value.toUpperCase()].map(i => i.charCodeAt(0));
+        const kind = this.kind(input);
+        if (kind === 's') return this.isOneOf(this.string(input), handles);
+        if (kind !== 'v') return null;
+        const code = this.value(input);
+        const local = this.temporary(F64);
+        const tag = this.temporary(I32);
+        return [
+            code, op.set(local),
+            highWord(op.get(local)), op.tee(tag), op.i32(L.TAG_STRING), op.i32eq,
+            op.if(I32, this.isOneOf(lowWord(op.get(local)), handles), [
+                op.get(tag), op.i32(L.TAG_OBJECT), op.i32eq,
+                op.ifUnlikely(
+                    I32,
+                    [op.get(local), this.constantHandle(value), op.call(this.generator.use('equalToText'))],
+                    op.i32(0)
+                )
+            ])
+        ];
+    }
+
+    /**
+     * @param {any} code that leaves i32
+     * @param {number[]} values
+     * @returns {any} code that leaves i32: 0 or 1
+     */
+    isOneOf (code, values) {
+        const all = [...new Set(values)];
+        if (all.length === 0) return [code, op.drop, op.i32(0)];
+        if (all.length === 1) return [code, op.i32(all[0]), op.i32eq];
+        const local = this.temporary(I32);
+        return [
+            code, op.set(local),
+            all.map((value, i) => [op.get(local), op.i32(value), op.i32eq, i === 0 ? [] : op.i32or])
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} input OP_LETTER_OF
+     * @param {string} func letter or letterCode
+     * @returns {any} code that leaves i32: the result of that function
+     */
+    letter (input, func) {
+        const {inputs} = input;
+        const parts = this.joinedParts(inputs.string);
+        const call = op.call(this.generator.use(func));
+        if (parts.length < 2 || parts.length > 4) {
+            const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
+            return [string, letter, op.i32(1), op.i32sub, call];
+        }
+        // Find the part with this letter instead of making a string.
+        const codes = this.operands([
+            .../** @type {Array<[IntermediateInput, string]>} */ (parts.map(i => [i, 's'])),
+            [inputs.letter, 'i']
+        ]);
+        const letterCode = /** @type {any} */ (codes.pop());
+        const locals = codes.map(() => this.temporary(I32));
+        const index = this.temporary(I32);
+        const length = this.temporary(I32);
+        const get = i => {
+            const here = [op.get(locals[i]), op.get(index), call];
+            if (i === locals.length - 1) return here;
+            return [
+                op.get(index), stringEntry(op.get(locals[i])), op.i32load(L.STRING_LENGTH), op.tee(length), op.i32ltu,
+                op.if(I32, here, [op.get(index), op.get(length), op.i32sub, op.set(index), get(i + 1)])
+            ];
+        };
+        return [
+            codes.map((code, i) => [code, op.set(locals[i])]),
+            letterCode, op.i32(1), op.i32sub, op.set(index),
+            get(0)
+        ];
+    }
+
+    /**
+     * Find out which strings are joined to make one.
+     * @param {IntermediateInput} input Its value is a string.
+     * @returns {IntermediateInput[]} Values of any type. The result is their text in this order.
+     */
+    joinedParts (input) {
+        /** @type {IntermediateInput[]} */
+        const parts = [];
+        const add = node => {
+            if (node.opcode === InputOpcode.OP_JOIN) {
+                add(node.inputs.left);
+                add(node.inputs.right);
+            } else if (node.opcode === InputOpcode.CAST_STRING) {
+                add(node.inputs.target);
+            } else if (node.opcode === InputOpcode.CONSTANT) {
+                const text = `${node.inputs.value}`;
+                const last = parts[parts.length - 1];
+                if (text === '') return;
+                if (last && last.opcode === InputOpcode.CONSTANT) {
+                    parts[parts.length - 1] = this.constantText(`${last.inputs.value}${text}`);
+                } else {
+                    parts.push(this.constantText(text));
+                }
+            } else if (node.opcode !== InputOpcode.NOP) {
+                parts.push(node);
+            }
+        };
+        add(input);
+        return parts;
+    }
+
+    /** @param {string} string */
+    constantText (string) {
+        return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING, {value: string});
     }
 
     /**
@@ -1156,18 +1324,29 @@ class FunctionGenerator {
             if (kind === 'b') {
                 return [op.i32(L.HANDLE_TRUE), op.i32(L.HANDLE_FALSE), this.boolean(target), op.select];
             }
-            if (kind === 'n') return [this.number(target), op.call(generator.js('numberToString'))];
+            if (kind === 'n') return [this.number(target), op.call(generator.use('numberToString'))];
             return [this.value(target), op.call(generator.use('toString'))];
         }
 
         case InputOpcode.OP_JOIN: {
-            const [left, right] = this.operands([[inputs.left, 's'], [inputs.right, 's']]);
-            return [left, right, op.call(generator.js('join'))];
+            const parts = this.joinedParts(input);
+            if (parts.length === 0) return op.i32(L.HANDLE_EMPTY);
+            if (parts.length === 1) return this.string(parts[0]);
+            const values = this.operands(parts.map(i => [i, 'v']));
+            let code = [];
+            for (let i = 0; i < values.length;) {
+                // Joins what there is so far with the next ones
+                const count = Math.min(values.length - i, i === 0 ? MAX_JOIN : MAX_JOIN - 1);
+                code = [
+                    i === 0 ? [] : boxString(code), values.slice(i, i + count),
+                    op.call(generator.use(`join${count + (i === 0 ? 0 : 1)}`))
+                ];
+                i += count;
+            }
+            return code;
         }
-        case InputOpcode.OP_LETTER_OF: {
-            const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
-            return [string, letter, op.i32(1), op.i32sub, op.call(generator.use('letter'))];
-        }
+        case InputOpcode.OP_LETTER_OF:
+            return this.letter(input, 'letter');
         case InputOpcode.LIST_CONTENTS: {
             const list = this.list(inputs.list);
             return [
@@ -1282,6 +1461,8 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64 for numbers and values, i32 for booleans
      */
     jsInput (input) {
+        const quick = motion.compileInput(this, input);
+        if (quick) return quick;
         const definition = blocks.inputs[input.opcode];
         const args = this.jsArguments(input, definition);
         const before = this.prepareForDefinition(definition);
@@ -1869,7 +2050,11 @@ class FunctionGenerator {
             this.usedModulo = false;
             const code = this.changeAfterInput(block) || this.jsStacked(block);
             if (!this.usedModulo) return code;
-            return [code, op.get(0), op.call(generator.js('resetInterpolation'))];
+            return [
+                code,
+                op.i32(0), op.i32load(L.INTERPOLATION),
+                op.if(VOID, [op.get(0), op.call(generator.js('resetInterpolation'))])
+            ];
         }
         }
 
@@ -1879,6 +2064,8 @@ class FunctionGenerator {
 
     /** @param {any} block */
     jsStacked (block) {
+        const quick = motion.compileStacked(this, block);
+        if (quick) return quick;
         const definition = blocks.stacked[block.opcode];
         if (definition.notStage && this.generator.target.isStage) return [];
         const args = this.jsArguments(block, definition);
