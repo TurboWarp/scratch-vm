@@ -756,6 +756,8 @@ class Store {
         if (this.targetsToFree.length > 0) {
             for (const memory of this.targetsToFree) {
                 if (memory.target._wasmMemory !== memory) continue;
+                // Running scripts of other sprites could still read the variables of a sprite that was deleted.
+                if (memory.target.isOriginal) continue;
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
                 for (const chunk of memory.chunks) this.free(chunk);
                 const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
