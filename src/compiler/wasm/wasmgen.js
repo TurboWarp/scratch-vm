@@ -64,6 +64,9 @@ const ARITHMETIC = new Set([
     InputOpcode.OP_SIN, InputOpcode.OP_COS
 ]);
 
+/** Some of these that take longer */
+const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]);
+
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
 const MAX_INLINE_SIZE = 60;
 /** How many blocks a function can get that way */
@@ -468,6 +471,11 @@ const isPowerOfTwo = input => (
 
 /** @param {import('./facts').Fact|undefined} fact */
 const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
+
+/** @param {IntermediateInput} input */
+const isShortDivisor = ({opcode, inputs: {value}}) => (
+    opcode === InputOpcode.CONSTANT && value >= 1e-60 && value < (Number.isInteger(+value) ? 2 ** 26 : 1e60)
+);
 
 const NO_FACTS = new Map();
 const NOTHING = new Set();
@@ -1080,9 +1088,12 @@ class FunctionGenerator {
             // See integerCode()
             const {value} = inputs;
             const target = value.opcode === InputOpcode.CAST_NUMBER ? value.inputs.target : value;
-            if (target.opcode !== InputOpcode.OP_DIVIDE || !this.isInteger(target.inputs.left)) return false;
-            const {low, high} = this.factOf(target.inputs.right);
-            return low > 0 && low === high && Number.isInteger(Math.log2(low)) && fitsI32(this.factOf(input));
+            if (target.opcode !== InputOpcode.OP_DIVIDE || !fitsI32(this.factOf(input))) return false;
+            const {left, right} = target.inputs;
+            if (!this.isInteger(left)) return false;
+            const {low, high} = this.factOf(right);
+            if (low === high && Number.isInteger(Math.log2(low))) return true;
+            return low > 0 && this.factOf(left).low >= 0 && this.isInteger(right);
         }
         }
         return false;
@@ -1165,17 +1176,28 @@ class FunctionGenerator {
             // Shifting to the right rounds down
             const target = inputs.value.opcode === InputOpcode.CAST_NUMBER ? inputs.value.inputs.target : inputs.value;
             if (target.opcode === InputOpcode.OP_DIVIDE && canUse(target.inputs.left, target.inputs.right)) {
-                const {low, high} = this.factOf(target.inputs.right);
+                const {left, right} = target.inputs;
+                const {low, high} = this.factOf(right);
                 const shift = Math.log2(low);
                 if (low === high && Number.isInteger(shift)) {
-                    return [this.integerCode(target.inputs.left), op.i32(shift), op.i32shrs];
+                    return [this.integerCode(left), op.i32(shift), op.i32shrs];
+                }
+                if (low > 0 && this.indexFact(left).low >= 0) {
+                    return [this.integerCode(left), this.integerCode(right), op.i32divu];
                 }
             }
             break;
         }
         case InputOpcode.OP_MOD:
-            // Neither can be negative, see factOf()
-            if (canUse(inputs.left, inputs.right)) return binary(op.i32remu);
+            if (canUse(inputs.left, inputs.right) && this.indexFact(inputs.right).low > 0) {
+                if (this.indexFact(inputs.left).low >= 0) return binary(op.i32remu);
+                const divisor = this.temporary(I32);
+                const result = this.temporary(I32);
+                return [
+                    this.integerCode(inputs.left), this.integerCode(inputs.right), op.tee(divisor), op.i32rems,
+                    op.tee(result), op.get(result), op.i32(31), op.i32shrs, op.get(divisor), op.i32and, op.i32add
+                ];
+            }
             break;
         }
         return [this.number(input), TO_I32];
@@ -1481,10 +1503,16 @@ class FunctionGenerator {
             return [operands, this.instruction(node)];
         };
 
+        /** Expensive parts of the calculation. Their results don't have to be calculated again unless they are NaN. */
+        const expensive = new Map();
         const quick = node => {
             if (ARITHMETIC.has(node.opcode)) {
                 const integer = this.integer(node, false);
-                return integer ? once(node, [integer, op.f64converts]) : combine(node, quick);
+                if (integer) return once(node, [integer, op.f64converts]);
+                if (node === input || !EXPENSIVE.has(node.opcode)) return combine(node, quick);
+                const local = this.temporary(F64);
+                expensive.set(node, local);
+                return [combine(node, quick), op.tee(local)];
             }
             if (node.opcode === InputOpcode.CAST_NUMBER) {
                 const {target} = node.inputs;
@@ -1505,6 +1533,10 @@ class FunctionGenerator {
         const exact = node => {
             const local = values.get(node);
             if (typeof local === 'number') return op.get(local);
+            const known = expensive.get(node);
+            if (typeof known === 'number') {
+                return [op.get(known), op.get(known), op.f64eq, op.if(F64, op.get(known), combine(node, exact))];
+            }
             if (ARITHMETIC.has(node.opcode)) return combine(node, exact);
             if (node.opcode === InputOpcode.CAST_NUMBER) {
                 const {target} = node.inputs;
@@ -1556,12 +1588,50 @@ class FunctionGenerator {
                     op.get(result), op.f64(0), op.f64ne, op.select
                 ];
             }
+            if (isShortDivisor(input.inputs.right)) {
+                // Same as the most frequent cases of the function, but less has to be checked.
+                const divisor = +input.inputs.right.inputs.value;
+                const number = this.temporary(F64);
+                const result = this.temporary(F64);
+                const otherwise = [op.get(number), op.f64(divisor), op.call(generator.use('mod'))];
+                const isSmall = [op.f64(divisor * (2 ** 26)), op.f64lt, op.i32and];
+                if (Number.isInteger(divisor)) {
+                    return [
+                        op.drop, op.tee(number),
+                        op.get(number), op.f64(divisor), op.f64div, op.f64floor, op.f64(divisor), op.f64mul,
+                        op.f64sub, op.tee(result), op.f64(0), op.f64gt,
+                        op.get(number), op.f64abs, isSmall,
+                        op.if(F64, op.get(result), otherwise)
+                    ];
+                }
+                const quotient = this.temporary(F64);
+                const product = divisor * ((2 ** 27) + 1);
+                const high = product - (product - divisor);
+                return [
+                    op.drop, op.tee(number),
+                    op.get(number), op.f64(divisor), op.f64div, op.f64trunc, op.tee(quotient),
+                    op.f64(high), op.f64mul, op.f64sub,
+                    op.get(quotient), op.f64(divisor - high), op.f64mul, op.f64sub, op.tee(result), op.f64(0), op.f64gt,
+                    op.get(number), op.f64(0), op.f64gt, op.i32and,
+                    op.get(number), isSmall,
+                    op.if(F64, op.get(result), otherwise)
+                ];
+            }
             return op.call(generator.use('mod'));
         case InputOpcode.OP_ABS: return op.f64abs;
         case InputOpcode.OP_FLOOR: return op.f64floor;
         case InputOpcode.OP_CEILING: return op.f64ceil;
         case InputOpcode.OP_SQRT: return op.f64sqrt;
-        case InputOpcode.OP_ROUND: return op.call(generator.use('round'));
+        case InputOpcode.OP_ROUND: {
+            // Same as the function
+            const number = this.temporary(F64);
+            const floor = this.temporary(F64);
+            return [
+                op.tee(number), op.f64floor, op.tee(floor),
+                op.f64(1), op.f64(0), op.get(number), op.get(floor), op.f64sub, op.f64(0.5), op.f64ge, op.select,
+                op.f64add, op.get(number), op.f64copysign
+            ];
+        }
         case InputOpcode.OP_SIN: return op.call(generator.use('sin'));
         case InputOpcode.OP_COS: return op.call(generator.use('cos'));
         }
@@ -1887,6 +1957,13 @@ class FunctionGenerator {
                 const handle = this.string(constant);
                 if (this.kind(other) === 's') {
                     return [this.string(other), handle, op.call(this.generator.use('equalText'))];
+                }
+                const {value} = constant.inputs;
+                 
+                if (/^[\0-\x7f]*$/.test(value)) {
+                    return [
+                        this.value(other), handle, op.i32(value.length), op.call(this.generator.use('equalToASCII'))
+                    ];
                 }
                 return [this.value(other), handle, op.call(this.generator.use('equalToText'))];
             }

@@ -135,7 +135,11 @@ module.exports = {
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
     POWER_TABLE: 4096 + (1280 * 8),
     POWERS: 32,
-    HEAP: 4096 + (1280 * 8) + (72 * 8),
+    /** {f64 angle, f64 result}[2 ** TRIG_CACHE_BITS] */
+    SIN_CACHE: 4096 + (1280 * 8) + (72 * 8),
+    COS_CACHE: 4096 + (1280 * 8) + (72 * 8) + 1024,
+    TRIG_CACHE_BITS: 6,
+    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048,
 
     // Paused scripts. What the functions of the script saved comes after this header.
     /** i32: index in Store.table */

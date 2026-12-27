@@ -199,6 +199,8 @@ class Store {
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
+        // The entry for 0 looks as if it was already used. That is only wrong for cos.
+        this.F64[(L.COS_CACHE >>> 3) + 1] = 1;
         this.allocator = new Allocator(this);
         /** @type {any[]} Every list that is attached, by the number in LIST_OWNER */
         this.lists = [];

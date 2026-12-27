@@ -232,6 +232,7 @@ const calculateFact = (input, environment) => {
         const right = factOf(inputs.right, environment);
         // The result for negative numbers could be -0.
         if (left.low >= 0 && right.low > 0) return wholeFact(0, Math.min(left.high, right.high - 1));
+        if (environment.ignoresZeroSign && isWhole(left) && right.low > 0) return wholeFact(0, right.high - 1);
         return calculated(left, right);
     }
 
