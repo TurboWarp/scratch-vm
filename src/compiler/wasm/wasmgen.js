@@ -1520,9 +1520,10 @@ class FunctionGenerator {
      * @param {any} node
      * @param {boolean} hasResult
      * @param {boolean} useFlags See generateCompatibilityLayerCall in jsgen
+     * @param {number} [stackFrame] For blocks with branches: local variable with the object that they use as stack frame
      * @returns {Atom[]}
      */
-    site (node, hasResult, useFlags) {
+    site (node, hasResult, useFlags, stackFrame = -1) {
         const {generator} = this;
         const {inputs, opcode} = node;
         /** @type {any} */
@@ -1534,7 +1535,9 @@ class FunctionGenerator {
             isWarp: this.script.isWarp,
             stuckAddress: this.stuckCounter(),
             hasResult,
-            useFlags
+            useFlags,
+            hasBranches: stackFrame !== -1,
+            isLoop: inputs.blockType === BlockType.LOOP
         };
         let args = inputs.inputs;
         if (opcode === StackOpcode.ADDON_CALL) {
@@ -1547,7 +1550,7 @@ class FunctionGenerator {
             args = {BROADCAST_OPTION: inputs.broadcast};
         }
         site.names = Object.keys(args);
-        if (site.names.length > L.MAX_ARGS) throw new UnsupportedError('too many inputs');
+        if (site.names.length >= L.MAX_ARGS) throw new UnsupportedError('too many inputs');
         const index = generator.sites.length;
         generator.sites.push(site);
 
@@ -1556,6 +1559,7 @@ class FunctionGenerator {
         const start = [
             codes.map((code, i) => [code, op.set(locals[i])]),
             locals.map((local, i) => storeArg(i, op.get(local))),
+            stackFrame === -1 ? [] : storeArg(locals.length, op.get(stackFrame)),
             this.prepareFor(WRITE_ALL),
             op.get(0), op.i32(index), op.call(generator.js('startSite'))
         ];
@@ -1787,7 +1791,8 @@ class FunctionGenerator {
 
         case StackOpcode.COMPATIBILITY_LAYER:
             if (inputs.blockType === BlockType.CONDITIONAL || inputs.blockType === BlockType.LOOP) {
-                throw new UnsupportedError(`block type ${inputs.blockType}`);
+                this.branches(block, isLast);
+                return [];
             }
             this.before.push(...this.site(block, false, isLast));
             return [];
@@ -1795,6 +1800,14 @@ class FunctionGenerator {
         case StackOpcode.EVENT_BROADCAST_AND_WAIT:
             this.before.push(...this.site(block, false, false));
             return [];
+
+        case StackOpcode.VISUAL_REPORT:
+            return [
+                storeArg(0, this.value(inputs.input)),
+                op.get(0), this.constantHandle(`${this.script.topBlockId}`), op.call(generator.js('visualReport'))
+            ];
+        case StackOpcode.DEBUGGER:
+            return [op.call(generator.js('debugger'))];
 
         case StackOpcode.HAT_EDGE:
         case StackOpcode.HAT_PREDICATE: {
@@ -2095,6 +2108,68 @@ class FunctionGenerator {
             this.state = new VariableState();
             this.state.unreachable = true;
         }
+    }
+
+    /**
+     * An extension block that has branches. See StackOpcode.COMPATIBILITY_LAYER in jsgen
+     * @param {any} block
+     * @param {boolean} isLast
+     */
+    branches (block, isLast) {
+        const {generator} = this;
+        const stackFrame = this.savedTemporary(F64);
+        const branch = this.savedTemporary(F64);
+        const isLoop = this.savedTemporary(I32);
+        this.before.push(this.atom([
+            // The block can do anything, so there is no point in keeping variables.
+            this.prepareFor(WRITE_ALL),
+            op.call(generator.js('createStackFrame')), op.i32(0), op.f64load(L.RESULT), op.set(stackFrame)
+        ]));
+        const header = this.state.clone();
+
+        const label = new Label();
+        const end = new Label();
+        const next = new Label();
+        const atoms = this.site(block, false, false, stackFrame);
+        atoms.push(this.atom([
+            op.i32(0), op.f64load(L.RESULT), op.set(branch),
+            op.i32(0), op.i32load(L.BRANCH_IS_LOOP), op.set(isLoop),
+            // 0 and NaN mean that there is nothing left to do
+            op.get(branch), op.f64abs, op.f64(0), op.f64gt, op.i32eqz, op.brIf(end)
+        ]));
+
+        this.loops.push(next);
+        for (const index of Object.keys(block.inputs.substacks)) {
+            atoms.push(this.ifAtom(
+                [op.get(branch), op.f64(+index), op.f64eq],
+                () => this.stack(block.inputs.substacks[index], isLast)
+            ));
+        }
+        this.loops.pop();
+
+        const place = ++this.places;
+        const flush = this.flush();
+        atoms.push(this.atom([
+            flush,
+            op.get(isLoop), op.i32eqz, op.brIf(end),
+            this.pauseLoop(place, header, this.script.warpTimer),
+            op.br(label)
+        ]));
+
+        this.before.push({
+            first: atoms.find(i => i.first !== -1).first,
+            last: place,
+            code: op.block(end, VOID,
+                op.loop(label, VOID,
+                    op.block(next, VOID, this.assemble(atoms, place), op.unreachable),
+                    // The last block of a branch just resumed from a promise. That can only happen if this block is also
+                    // the last one of a loop, which then goes on without pausing again.
+                    op.get(isLoop), op.brIf(label),
+                    isLast ? op.br(this.loops[this.loops.length - 1]) : op.unreachable
+                )
+            )
+        });
+        this.state = header;
     }
 
     /**

@@ -4,6 +4,7 @@ const {StackOpcode, InputOpcode} = require('../enums');
 const L = require('./layout');
 const Cast = require('../../util/cast');
 const Trig = require('../../util/tw-trig');
+const L = require('./layout');
 
 /**
  * @fileoverview Blocks that generated WebAssembly runs by calling JavaScript.
@@ -598,6 +599,21 @@ const helpers = {
     // Blocks that can pause. These return 0 if the block is done, otherwise see RunningScript
     startSite: {params: 'ii', result: 'i', make: ({control}) => control.startSite},
     resumeSite: {params: '', result: 'i', make: ({control}) => control.resumeSite},
+    createStackFrame: {params: '', result: '', make: ({store}) => () => store.write(L.RESULT, {})},
+    visualReport: {
+        params: 'ii', result: '',
+        make: ({runtime, target, string, arg}) => (T, blockId) => {
+            const value = arg(0);
+            // Some legacy blocks return undefined
+            if (typeof value !== 'undefined') runtime.visualReport(target(T), string(blockId), value);
+        }
+    },
+    debugger: {
+        params: '', result: '',
+        make: () => () => {
+            debugger; // eslint-disable-line no-debugger
+        }
+    },
     updateCloud: {
         params: 'i', result: '',
         make: ({runtime, string, arg}) => name => {

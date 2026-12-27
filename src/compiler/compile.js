@@ -55,8 +55,6 @@ class CompiledScript {
  * @returns {boolean} false if something needs scripts to be JavaScript
  */
 const canUseWasm = thread => !(
-    // Scripts started by clicking on them can report values
-    thread.stackClick ||
     // Extensions that generate JavaScript
     oldCompilerCompatibility.enabled ||
     // The profiler

@@ -398,6 +398,22 @@ const createEnvironment = (store, sites) => {
     };
 
     /**
+     * Store the value that a block returned.
+     */
+    const finishBlock = (site, value) => {
+        if (site.hasBranches) {
+            // See finish() in executeInCompatibilityLayer() in jsexecute.
+            let isLoop = site.isLoop;
+            const {_startedBranch: started} = globalState.blockUtility;
+            if (typeof value === 'undefined' && started) [value, isLoop] = started;
+            store.write(L.RESULT, +value);
+            store.I32[L.BRANCH_IS_LOOP >>> 2] = isLoop ? 1 : 0;
+        } else if (site.hasResult) {
+            store.write(L.RESULT, value);
+        }
+    };
+
+    /**
      * Run a script's pending generator.
      */
     const step = () => {
@@ -410,7 +426,7 @@ const createEnvironment = (store, sites) => {
         const site = script.pendingSite;
         script.pending = null;
         script.pendingSite = null;
-        if (site.hasResult) store.write(L.RESULT, value);
+        finishBlock(site, value);
         if (script.resumedFromPromise) {
             script.resumedFromPromise = false;
             return STATUS_RESUMED_FROM_PROMISE;
@@ -469,11 +485,12 @@ const createEnvironment = (store, sites) => {
             const blockFunction = site.kind === 'addon' ?
                 runtime.getAddonBlock(site.opcode).callback :
                 site.blockFunction;
-            const stackFrame = {};
+            // Blocks with branches keep theirs from one iteration to the next
+            const stackFrame = site.hasBranches ? arg(site.names.length) : {};
             blockUtility.init(thread, site.id, stackFrame);
             const returnValue = blockFunction(inputs, blockUtility);
             if (thread.status === 0 /* STATUS_RUNNING */ && !isPromise(returnValue)) {
-                if (site.hasResult) store.write(L.RESULT, returnValue);
+                finishBlock(site, returnValue);
                 return 0;
             }
             script.pending = continueBlock(script, site, blockFunction, inputs, stackFrame, returnValue);

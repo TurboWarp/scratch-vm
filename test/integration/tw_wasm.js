@@ -1,7 +1,8 @@
 const {test} = require('node:test');
 const assert = require('node:assert');
 const {
-    block, variable, setVariable, changeVariable, argument, flag, call, define, returns, project, compare
+    block, variable, setVariable, changeVariable, argument, flag, call, define, returns, project, compare,
+    addToList, run
 } = require('../fixtures/wasm-compare');
 
 /**
@@ -24,7 +25,7 @@ const stress = store => {
 const same = (name, targets, check, options = {}) => {
     for (const [mode, prepareStore] of [['', null], [' with stress', stress]]) {
         test(`${name}${mode}`, async () => {
-            const result = await compare(project(targets), {prepareStore, ...options});
+            const result = await compare(project(targets), {prepareStore, frames: 40, ...options});
             assert.strictEqual(result.difference, null);
             assert.strictEqual(result.js.compileErrors, 0);
             check(result.wasm.states[result.wasm.states.length - 1], result.wasm);
@@ -49,4 +50,48 @@ same('strings survive garbage collection while a later input pauses', [{
     ]]
 }], state => {
     assert.strictEqual(state.targets[0]['variable result'], 'xyyz');
+});
+
+same('branches of extension blocks', [{variables: {steps: 0, i: 0, a: 0}, lists: {log: []}}, {
+    scripts: [slow, [
+        flag(),
+        block('test_ifBlock', {A: 'true', SUBSTACK: [addToList('log', 'yes')], SUBSTACK2: [addToList('log', 'no')]}),
+        block('test_ifBlock', {
+            A: call('slow %s', 'false'),
+            SUBSTACK: [addToList('log', 'yes')],
+            SUBSTACK2: [setVariable('a', 5), block('control_wait', {DURATION: 0}), addToList('log', variable('a'))]
+        }),
+        block('test_repeatBlock', {
+            N: 3,
+            SUBSTACK: [
+                changeVariable('i', 1),
+                block('test_repeatBlock', {N: 2, SUBSTACK: [addToList('log', variable('i'))]}),
+                block('test_ifBlock', {A: 'false'})
+            ]
+        }),
+        block('control_repeat', {TIMES: 3, SUBSTACK: [
+            changeVariable('i', 1),
+            block('test_ifBlock', {A: 'true', SUBSTACK: [
+                addToList('log', variable('i')), block('test_yields', {N: 2}), addToList('log', variable('a'))
+            ]})
+        ]})
+    ]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list log'], ['yes', 5, 1, 1, 2, 2, 3, 3, 4, 5, 5, 5, 6, 5]);
+});
+
+test('an extension block with a promise at the end of a branch at the end of a loop', async () => {
+    // JavaScript would run the extension block again instead of continuing with the outer loop.
+    const {states} = await run(project([{variables: {i: 0}, lists: {log: []}}, {
+        scripts: [[
+            flag(),
+            block('control_repeat', {TIMES: 3, SUBSTACK: [
+                changeVariable('i', 1),
+                block('test_ifBlock', {A: 'true', SUBSTACK: [
+                    addToList('log', variable('i')), block('test_promiseCommand', {FRAMES: 1})
+                ]})
+            ]})
+        ]]
+    }]), true);
+    assert.deepStrictEqual(states[states.length - 1].targets[0]['list log'], [1, 2, 3]);
 });

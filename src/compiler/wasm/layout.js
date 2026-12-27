@@ -26,6 +26,8 @@ module.exports = {
     STRING_TABLE: 20,
     /** f64: value returned by custom blocks and by blocks that may pause */
     RESULT: 32,
+    /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
+    BRANCH_IS_LOOP: 40,
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
