@@ -92,6 +92,19 @@ test('facts are true for all possible values', () => {
     assert.ok(whole > 500);
 });
 
+test('results can be NaN if an operand can be', () => {
+    const position = new IntermediateInput(InputOpcode.MOTION_Y_GET, InputType.NUMBER);
+    const ten = new IntermediateInput(InputOpcode.CONSTANT, InputType.NUMBER_POS_INT, {value: 10});
+    const environment = {variables: new Map(), arguments: []};
+    for (const opcode of Object.keys(CALCULATE)) {
+        const inputs = UNARY.includes(opcode) ? {value: position} : {left: ten, right: position};
+        const input = new IntermediateInput(opcode, TYPES[opcode], inputs);
+        assert.ok(factOf(input, environment).type & InputType.NUMBER_NAN, opcode);
+        const sum = new IntermediateInput(InputOpcode.OP_ADD, InputType.NUMBER, {left: input, right: ten});
+        assert.ok(factOf(sum, environment).type & InputType.NUMBER_NAN, opcode);
+    }
+});
+
 test('combining facts', () => {
     assert.deepStrictEqual(either(wholeFact(1, 2), wholeFact(-1, 0)), wholeFact(-1, 2));
     assert.ok(!isWhole(either(wholeFact(1, 2), typeFact(InputType.NUMBER))));

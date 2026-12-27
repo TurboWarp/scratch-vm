@@ -998,7 +998,7 @@ class FunctionGenerator {
      * @param {number} type
      */
     isAlways (input, type) {
-        return (this.factOf(input).type & ~type) === 0;
+        return input.isAlwaysType(type) || (this.factOf(input).type & ~type) === 0;
     }
 
     /**
@@ -1809,7 +1809,9 @@ class FunctionGenerator {
         if (isSimple && this.isInteger(left) && this.isInteger(right) && facts.every(fitsI32)) {
             return [this.integerCode(left), this.integerCode(right), WHOLE_COMPARISONS.get(instruction)];
         }
-        if (facts.every(i => (i.type & ~InputType.NUMBER) === 0)) return this.arithmetic(left, right, instruction);
+        if ([left, right].every((input, i) => (
+            input.isAlwaysType(InputType.NUMBER) || (facts[i].type & ~InputType.NUMBER) === 0
+        ))) return this.arithmetic(left, right, instruction);
         if (slowName === 'equal') {
             // Text that can't be a number is only equal to the same text.
             const isText = input => (
