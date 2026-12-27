@@ -231,6 +231,11 @@ class Runtime extends EventEmitter {
 
         this.threadMap = new Map();
 
+        /**
+         * Index in this.threads of the last thread that was restarted
+         */
+        this._lastRestartedIndex = -1;
+
         /** @type {!Sequencer} */
         this.sequencer = new Sequencer(this);
 
@@ -2079,8 +2084,11 @@ class Runtime extends EventEmitter {
         if (!newThread.stackClick && !newThread.updateMonitor) {
             this.threadMap.set(newThread.getId(), newThread);
         }
-        const i = this.threads.indexOf(thread);
+        // Usually a lot of threads are restarted in the same order.
+        let i = this._lastRestartedIndex + 1;
+        if (i >= this.threads.length || this.threads[i] !== thread) i = this.threads.indexOf(thread);
         if (i > -1) {
+            this._lastRestartedIndex = i;
             this.threads[i] = newThread;
             return newThread;
         }
@@ -2542,6 +2550,20 @@ class Runtime extends EventEmitter {
     }
 
     updateThreadMap () {
+        // Usually nothing changed.
+        let count = 0;
+        let isSame = true;
+        for (const thread of this.threads) {
+            if (!thread.stackClick && !thread.updateMonitor) {
+                count++;
+                if (this.threadMap.get(thread.getId()) !== thread) {
+                    isSame = false;
+                    break;
+                }
+            }
+        }
+        if (isSame && this.threadMap.size === count) return;
+
         this.threadMap.clear();
         for (const thread of this.threads) {
             if (!thread.stackClick && !thread.updateMonitor) {
