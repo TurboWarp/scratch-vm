@@ -670,6 +670,12 @@ class Store {
         const slot = memory.layout.add(id, variable.type);
         for (const other of this.targets) {
             if (other && other.layout === memory.layout) {
+                const old = other.variables.get(id);
+                if (old && old === other.target.variables[id]) {
+                    // Only the variables of other clones were replaced. New scripts expect this one in the new place too.
+                    if (old.type === Variable.LIST_TYPE && old._array === null) this.moveListToJS(old);
+                    this.detachVariable(old);
+                }
                 other.variables.delete(id);
                 this.attachSlot(other, slot);
             }
