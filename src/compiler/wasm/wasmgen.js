@@ -2500,7 +2500,7 @@ class FunctionGenerator {
         /** @type {Array<number|undefined>} */
         const integers = [];
         let all;
-        if (facts.length !== 0 && this.canInline(inputs.variant)) {
+        if (facts.length !== 0 && procedure.stack !== null && this.canInline(inputs.variant)) {
             // Nothing here can pause, so the order doesn't matter.
             all = inputs.arguments.map((input, i) => {
                 if (input.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
