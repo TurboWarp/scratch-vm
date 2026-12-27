@@ -49,7 +49,8 @@ const AMBIGUOUS = 0xffff;
 const NUMBERS = {};
 [
     'offsetX', 'offsetY', 'minX', 'maxX', 'minY', 'maxY', 'scale', 'm0', 'm1', 'm4', 'm5', 'i0', 'i1', 'i4', 'i5',
-    'left', 'right', 'bottom', 'top', 'x', 'y', 'size', 'red', 'green', 'blue'
+    'left', 'right', 'bottom', 'top', 'x', 'y', 'size', 'red', 'green', 'blue',
+    'firstColumn', 'lastColumn', 'firstRow', 'lastRow'
 ].forEach((name, i) => {
     NUMBERS[name] = L.TOUCHING_NUMBERS + (i * 8);
 });
@@ -345,12 +346,12 @@ class Touching {
      * @param {any} state
      * @returns {boolean} Whether prepareShape() was last called for the same state
      */
-    isPrepared ({shape, scene}) {
+    isPrepared ({shape, scene, isClamped}) {
         const {renderer, last} = this;
         return (
             last.shape === shape && last.version === shape.version &&
             last.silhouetteVersion === shape.silhouetteVersion && last.codes === this.codes &&
-            last.width === scene.width && last.xLeft === renderer._xLeft && last.xRight === renderer._xRight &&
+            last.width === scene.width && last.isClamped === isClamped && last.xLeft === renderer._xLeft && last.xRight === renderer._xRight &&
             last.yBottom === renderer._yBottom && last.yTop === renderer._yTop
         );
     }
@@ -360,7 +361,7 @@ class Touching {
      * @param {any} target
      * @param {any} state from RenderWebGL#getTouchingState
      */
-    prepareShape (target, {shape, scene}) {
+    prepareShape (target, {shape, scene, isClamped}) {
         // This can make the memory larger, so do that first.
         const silhouette = this.getSilhouette(target._drawable.skin._silhouette);
         const {store, renderer} = this;
@@ -378,10 +379,17 @@ class Touching {
             shape.offsetX, shape.offsetY,
             shape.minX, shape.maxX, shape.minY, shape.maxY,
             shape.scale, shape.m0, shape.m1, shape.m4, shape.m5, shape.i0, shape.i1, shape.i4, shape.i5,
-            renderer._xLeft, renderer._xRight, renderer._yBottom, renderer._yTop
+            isClamped ? renderer._xLeft : -Infinity, isClamped ? renderer._xRight : Infinity,
+            isClamped ? renderer._yBottom : -Infinity, isClamped ? renderer._yTop : Infinity
         ];
         for (let i = 0; i < values.length; i++) f64[(L.TOUCHING_NUMBERS >>> 3) + i] = values[i];
+        // The pixels in the table of colors
+        f64[NUMBERS.firstColumn >>> 3] = scene.left;
+        f64[NUMBERS.lastColumn >>> 3] = scene.left + scene.width - 1;
+        f64[NUMBERS.firstRow >>> 3] = scene.bottom;
+        f64[NUMBERS.lastRow >>> 3] = scene.bottom + scene.height - 1;
         this.last = {
+            isClamped,
             shape,
             version: shape.version,
             silhouetteVersion: shape.silhouetteVersion,
@@ -482,6 +490,9 @@ const functions = {
                     op.get(right), op.get(left), op.f64sub, op.f64(1), op.f64add,
                     op.get(top), op.get(bottom), op.f64sub, op.f64(1), op.f64add, op.f64mul,
                     global(L.TOUCHING_MAX_AREA), op.f64converts, op.f64gt, op.brIf(useJS),
+                    op.get(left), number('firstColumn'), op.f64lt, op.get(right), number('lastColumn'), op.f64gt, op.i32or,
+                    op.get(bottom), number('firstRow'), op.f64lt, op.i32or, op.get(top), number('lastRow'), op.f64gt, op.i32or,
+                    op.brIf(useJS),
 
                     // See Shape#prepare
                     number('scale'),

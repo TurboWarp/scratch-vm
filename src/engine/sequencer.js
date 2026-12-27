@@ -108,6 +108,8 @@ class Sequencer {
             numActiveThreads = 0;
             // Whether running all threads again would do anything
             let isIdle = true;
+            // Unless it is at least this late
+            let wakeTime = Infinity;
             // Index of the first thread to run
             let firstIndex = 0;
             // This one already ran in this pass
@@ -116,7 +118,9 @@ class Sequencer {
             // Usually something requested a redraw already. If not, a lot of passes can follow.
             if (ranFirstTick && this._canUseScheduler()) {
                 const {scheduler} = this.runtime.wasmStore;
-                if (scheduler.run(threads, this.passLimit - passes, !this.runtime.turboMode)) {
+                if (scheduler.run(
+                    threads, this.passLimit - passes, !this.runtime.turboMode, this.timer.startTime + WORK_TIME
+                )) {
                     passes += scheduler.passes;
                     if (scheduler.isIdle) break;
                     if (scheduler.index === -1) {
@@ -174,7 +178,12 @@ class Sequencer {
                     }
                     this.stepThread(activeThread);
                     activeThread.warpTimer = null;
-                    if (!(activeThread.generator && activeThread.generator.isIdle)) isIdle = false;
+                    const {generator} = activeThread;
+                    if (!(generator && generator.isIdle)) {
+                        isIdle = false;
+                    } else if (generator.sleep) {
+                        wakeTime = Math.min(wakeTime, generator.getWakeTime());
+                    }
                 }
                 if (activeThread.status === Thread.STATUS_RUNNING) {
                     numActiveThreads++;
@@ -215,7 +224,7 @@ class Sequencer {
 
             // Time and input only change between steps. If no thread did anything in this tick, then they wouldn't in
             // the next one either.
-            if (isIdle) break;
+            if (isIdle && wakeTime >= this.timer.startTime + WORK_TIME) break;
         }
 
         this.activeThread = null;

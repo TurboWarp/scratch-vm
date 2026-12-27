@@ -131,7 +131,7 @@ class ScriptTreeGenerator {
 
         /**
          * See needsText()
-         * @type {Set<string>|null}
+         * @type {import('./wasm/text-uses').TextUses|null}
          * @private
          */
         this.textUses = null;
@@ -242,7 +242,7 @@ class ScriptTreeGenerator {
     needsText (use) {
         if (!this.runtime.compilerOptions.wasm) return true;
         if (this.textUses === null) this.textUses = getTextUses(this.runtime);
-        return this.textUses.has(use);
+        return this.textUses.text.has(use);
     }
 
     /**
@@ -396,8 +396,9 @@ class ScriptTreeGenerator {
             });
         case 'operator_letter_of':
             return new IntermediateInput(InputOpcode.OP_LETTER_OF, InputType.STRING, {
-                letter: this.descendInputOfBlock(block, 'LETTER').toType(InputType.NUMBER_INDEX),
-                string: this.descendInputOfBlock(block, 'STRING').toType(InputType.STRING)
+                // The text is calculated first, and that can change variables that the letter depends on.
+                string: this.descendInputOfBlock(block, 'STRING').toType(InputType.STRING),
+                letter: this.descendInputOfBlock(block, 'LETTER').toType(InputType.NUMBER_INDEX)
             });
         case 'operator_lt':
             return new IntermediateInput(InputOpcode.OP_LESS, InputType.BOOLEAN, {

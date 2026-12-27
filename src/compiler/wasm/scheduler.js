@@ -141,8 +141,11 @@ class Scheduler {
 
         /** @type {number[]} Indexes of the threads in the list */
         this.indexes = [];
-        /** How many threads wait for others. They are not in the list. */
-        this.waiting = 0;
+        /** @type {number[]} Indexes of threads that wait for others or sleep. They are not in the list. */
+        this.waiting = [];
+
+        /** When the first script that sleeps has to run again, in the same unit as Date.now(). They are not in the list. */
+        this.wakeTime = Infinity;
 
         /** Don't try in so many of the next passes */
         this.pause = 0;
@@ -163,9 +166,10 @@ class Scheduler {
      * @returns {boolean} false if there is something that can't run in here
      */
     prepare (threads) {
-        const {store, indexes} = this;
+        const {store, indexes, waiting} = this;
         indexes.length = 0;
-        this.waiting = 0;
+        waiting.length = 0;
+        this.wakeTime = Infinity;
         if (threads.length > this.capacity) {
             if (this.list !== 0) store.free(this.list);
             this.capacity = threads.length * 2;
@@ -179,14 +183,20 @@ class Scheduler {
             const script = thread.generator;
             if (
                 status !== 0 /* STATUS_RUNNING */ || !thread.isCompiled || !script ||
-                script.isPausedInWasm !== true || script.pending !== null
+                script.isPausedInWasm !== true
             ) {
                 return false;
             }
+            if (script.sleep !== null) {
+                this.wakeTime = Math.min(this.wakeTime, script.getWakeTime());
+                waiting.push(i);
+                continue;
+            }
+            if (script.pending !== null) return false;
             if (script.waitingFor !== null) {
                 // If something about it is going to change, then other scripts could have to know that.
                 if (!script.isWaitingForRunning()) return false;
-                this.waiting++;
+                waiting.push(i);
                 continue;
             }
             I32[(this.list >>> 2) + indexes.length] = script.address;
@@ -199,9 +209,10 @@ class Scheduler {
      * @param {any[]} threads All threads. The sequencer has to have run all of them once in this frame.
      * @param {number} maximum How many passes there can be
      * @param {boolean} checkRedraw Stop when a redraw is requested
+     * @param {number} endTime When the sequencer stops, in the same unit as Date.now()
      * @returns {boolean} false if the sequencer has to do the next pass
      */
-    run (threads, maximum, checkRedraw) {
+    run (threads, maximum, checkRedraw, endTime) {
         const {store} = this;
         if (this.pause > 0) {
             this.pause--;
@@ -216,9 +227,15 @@ class Scheduler {
         this.passes = 0;
         this.isIdle = false;
         this.index = -1;
+        let maximumTime = MAX_TIME;
+        const wakesInThisFrame = this.wakeTime < endTime;
+        if (wakesInThisFrame) {
+            maximumTime = Math.min(maximumTime, this.wakeTime - Date.now());
+            if (!(maximumTime > 0)) return false;
+        }
         if (this.indexes.length === 0) {
-            this.isIdle = true;
-            return true;
+            this.isIdle = !wakesInThisFrame;
+            return !wakesInThisFrame;
         }
 
         // Frames can be long, and nothing is running here.
@@ -230,15 +247,16 @@ class Scheduler {
         const time = performance.now();
         try {
             const result = this.runPasses(
-                this.list, this.indexes.length, Math.min(maximum, MAX_PASSES), checkRedraw ? 1 : 0, time, time + MAX_TIME
+                this.list, this.indexes.length, Math.min(maximum, MAX_PASSES), checkRedraw ? 1 : 0, time, time + maximumTime
             );
             this.passes = store.I32[L.PASSES >>> 2];
             if (result === RESULT_IDLE) {
-                this.isIdle = true;
+                this.isIdle = !wakesInThisFrame;
             } else if (result === RESULT_EVENT) {
                 const index = store.I32[L.PASS_INDEX >>> 2];
                 this.index = this.indexes[index];
-                this.active = index + this.waiting;
+                // The sequencer looks at the ones after it.
+                this.active = index + this.waiting.filter(i => i < this.index).length;
                 if (this.passes === 0) this.pause = 4;
                 store.syncThread();
                 const script = store.getCurrentScript();

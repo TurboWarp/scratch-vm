@@ -38,7 +38,7 @@ const switchCostume = value => block('looks_switchcostumeto', {COSTUME: value});
 
 test('finds everything that can get to a block that needs text', async () => {
     const vm = new VirtualMachine();
-    const variables = Object.fromEntries('abcdefghijk'.split('').map(i => [i, '']));
+    const variables = Object.fromEntries('abcdefghijkl'.split('').map(i => [i, '']));
     await vm.loadProject(project([{variables, lists: {A: [], B: [], C: [], D: []}}, {
         scripts: [
             define('one %s %s', ['p', 'q'], [switchCostume(argument('p')), setVariable('a', argument('q'))]),
@@ -57,6 +57,7 @@ test('finds everything that can get to a block that needs text', async () => {
                 switchCostume(block('operator_add', {NUM1: variable('g'), NUM2: item('D')})),
                 block('looks_say', {MESSAGE: call('two')}),
                 block('looks_setsizeto', {SIZE: variable('i')}),
+                block('data_showvariable', {}, {VARIABLE: 'l'}),
                 block('looks_changesizeby', {CHANGE: variable('j')}),
                 block('operator_equals', {OPERAND1: variable('k'), OPERAND2: 1})
             ]
@@ -66,10 +67,13 @@ test('finds everything that can get to a block that needs text', async () => {
     const {blocks} = vm.runtime.targets[1];
     Object.values(blocks._blocks).find(i => i.opcode === 'looks_changesizeby').opcode = 'extension_block';
     blocks.resetCache();
-    assert.deepStrictEqual([...getTextUses(vm.runtime)].sort(), [
-        'argument:p', 'list:A', 'list:B', 'return', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:f',
-        'variable:j'
-    ]);
+    const {text, fractions} = getTextUses(vm.runtime);
+    const all = [
+        'argument:p', 'list:A', 'list:B', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:j'
+    ];
+    assert.deepStrictEqual([...text].sort(), all);
+    // These are only rounded.
+    assert.deepStrictEqual([...fractions].sort(), [...all, 'return', 'variable:f', 'variable:l'].sort());
 });
 
 test('text that is a name or shown to the user stays text', async () => {

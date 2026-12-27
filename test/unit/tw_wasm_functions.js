@@ -206,7 +206,7 @@ test('itemToNumber', () => {
         true, '0', '123456789012', '9007199254740993'
     ];
     const expected = items.map(item => (
-        typeof item === 'string' && /^-?\d+(\.\d{1,6})?$/.test(item) && `${+item}` === item ? +item : item
+        typeof item === 'string' && /^-?\d+(\.\d{1,14})?$/.test(item) && `${+item}` === item ? +item : item
     ));
     list.value = items.slice();
     listLength(header);

@@ -129,6 +129,20 @@ class _StackFrame {
 }
 
 /**
+ * IDs of the threads of a target
+ */
+class ThreadIds {
+    constructor (targetId) {
+        this.targetId = targetId;
+        /**
+         * Keys are IDs of top blocks.
+         * @type {Map<string, string>}
+         */
+        this.map = new Map();
+    }
+}
+
+/**
  * A thread is a running stack context and all the metadata needed.
  * @param {?string} firstBlock First block to execute in the thread.
  * @constructor
@@ -283,8 +297,18 @@ class Thread {
      * @returns {string} A unique ID for this target and thread.
      */
     static getIdFromTargetAndBlock (target, topBlock) {
-        // & should never appear in any IDs, so we can use it as a separator
-        return `${target.id}&${topBlock}`;
+        // Making a string and its hash takes longer than everything else that starting a script needs, so remember them.
+        let ids = target._threadIds;
+        if (!ids || ids.targetId !== target.id) {
+            ids = target._threadIds = new ThreadIds(target.id);
+        }
+        let id = ids.map.get(topBlock);
+        if (typeof id === 'undefined') {
+            // & should never appear in any IDs, so we can use it as a separator
+            id = `${target.id}&${topBlock}`;
+            ids.map.set(topBlock, id);
+        }
+        return id;
     }
 
     getId () {
@@ -296,6 +320,12 @@ class Thread {
      * @param {string} blockId Block ID to push to stack.
      */
     pushStack (blockId) {
+        if (this.stack.length === 0 && this.stackFrames.length === 0) {
+            // Compiled scripts never need more, and push() would make space for a lot more.
+            this.stack = [blockId];
+            this.stackFrames = [_StackFrame.create(false)];
+            return;
+        }
         this.stack.push(blockId);
         // Push an empty stack frame, if we need one.
         // Might not, if we just popped the stack.
@@ -481,23 +511,28 @@ class Thread {
      * @returns {import('../compiler/compile').CompiledScript|null} null if error
      */
     getCompiledScript () {
-        // importing the compiler here avoids circular dependency issues
-        const compile = require('../compiler/compile');
-
         const {runtime} = this.target;
         // This can find out that cached scripts are outdated.
         if (runtime.compilerOptions.wasm && !runtime.areTextUsesKnown) getTextUses(runtime);
 
         // clicked scripts get compiled uniquely so they never use the cache
         if (this.stackClick) {
-            return compile(this);
+            return this._compile();
         }
 
         const {compiledScripts} = this.blockContainer._cache;
-        if (!compiledScripts.has(this.topBlock)) {
-            compiledScripts.set(this.topBlock, compile(this));
+        let script = compiledScripts.get(this.topBlock);
+        if (typeof script === 'undefined') {
+            script = this._compile();
+            compiledScripts.set(this.topBlock, script);
         }
-        return compiledScripts.get(this.topBlock);
+        return script;
+    }
+
+    _compile () {
+        // importing the compiler here avoids circular dependency issues
+        const compile = require('../compiler/compile');
+        return compile(this);
     }
 
     /**
