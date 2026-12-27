@@ -316,3 +316,25 @@ same('temporary variables of custom blocks that are written into the script', [{
         block('test_command', {A: call('complex %s', call('complex %s', 12)), B: call('complex %s', 13)})
     ]]
 }], state => assert.deepStrictEqual(state.log.map(i => i.slice(1)), [[true, false], ['text', 9], [12, 13]]), {frames: 3});
+
+same('custom blocks that set variables on the right side of "and" and "or"', [{variables: {a: 0, b: 0}}, {
+    scripts: [define('set %s', ['value'], [
+        changeVariable('a', 1), returns(argument('value'))
+    ], {warp: true}), [
+        flag(),
+        ...['operator_and', 'operator_or'].flatMap(opcode => ['true', 'false'].flatMap(left => [
+            changeVariable('b', 1),
+            block('test_command', {
+                A: block(opcode, {
+                    OPERAND1: block('operator_equals', {OPERAND1: left, OPERAND2: 'true'}),
+                    OPERAND2: block('operator_equals', {
+                        OPERAND1: call('set %s', variable('b')), OPERAND2: variable('a')
+                    })
+                }),
+                B: variable('a')
+            })
+        ]))
+    ]]
+}], state => {
+    assert.deepStrictEqual(state.log.map(i => i.slice(1)), [[true, 1], [false, 1], [true, 1], [false, 2]]);
+}, {frames: 3});

@@ -1034,8 +1034,10 @@ class FunctionGenerator {
             }
             // The right side only runs sometimes, so not everything it does to variables is certain after it.
             const stateBefore = this.state.clone();
-            const right = this.boolean(inputs.right);
-            const {state, endOfB: skipped} = this.merge(this.state, stateBefore);
+            const rightValue = this.boolean(inputs.right);
+            const {state, endOfA, endOfB: skipped} = this.merge(this.state, stateBefore);
+            // Custom blocks that are written into this function can set variables.
+            const right = [rightValue, endOfA];
             this.state = state;
             return isAnd ?
                 [left, op.if(I32, right, [skipped, op.i32(0)])] :
