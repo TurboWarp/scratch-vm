@@ -52,11 +52,6 @@ const MAX_INLINE_SIZE = 60;
 /** How many blocks a function can get that way */
 const MAX_INLINED_BLOCKS = 1500;
 
-/** Iterations of loops until the next call of check() */
-const LOOP_BUDGET = 1000;
-/** Iterations of loops until they check whether they are stuck. Same as in JavaScript. */
-const STUCK_BUDGET = 100;
-
 /**
  * A piece of a stack of blocks.
  * @typedef Atom
@@ -1956,7 +1951,7 @@ class FunctionGenerator {
             const count = this.temporary(I32);
             return [
                 op.i32(0), op.i32(0), op.i32load(counter), op.i32(1), op.i32add, op.tee(count), op.i32store(counter),
-                op.get(count), op.i32(STUCK_BUDGET), op.i32eq,
+                op.get(count), op.i32(generator.store.stuckBudget), op.i32eq,
                 op.ifUnlikely(VOID, [
                     op.i32(0), op.i32(0), op.i32store(counter),
                     op.call(generator.js('checkStuck')),
@@ -1968,7 +1963,7 @@ class FunctionGenerator {
         return [
             op.get(this.budget), op.i32(1), op.i32sub, op.tee(this.budget), op.i32eqz,
             op.ifUnlikely(VOID, [
-                op.i32(LOOP_BUDGET), op.set(this.budget),
+                op.i32(generator.store.loopBudget), op.set(this.budget),
                 op.call(generator.js('check')),
                 op.if(VOID, pause)
             ])
@@ -2152,7 +2147,7 @@ class FunctionGenerator {
             op.get(pointer), op.get(local), type === F64 ? op.f64store((i + 1) * 8) : op.i32store((i + 1) * 8)
         ]);
         this.func.code = [
-            this.budget === -1 ? [] : [op.i32(LOOP_BUDGET), op.set(this.budget)],
+            this.budget === -1 ? [] : [op.i32(this.generator.store.loopBudget), op.set(this.budget)],
             op.get(1),
             op.if(VOID, [
                 op.i32(0), op.i32(0), op.i32load(L.SP), op.i32(size), op.i32sub, op.tee(pointer), op.i32store(L.SP),

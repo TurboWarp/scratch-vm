@@ -298,6 +298,11 @@ class RunningScript {
     [Symbol.iterator] () {
         return this;
     }
+
+    // Threads can be converted to JSON, see getPlaygroundData()
+    toJSON () {
+        return {};
+    }
 }
 
 const isPromise = value => (
@@ -366,7 +371,7 @@ const createEnvironment = (store, sites) => {
                 // Yield back to the event loop when stuck or not in warp mode.
                 if (site.isWarp) {
                     const counter = site.stuckAddress >>> 2;
-                    if (++store.I32[counter] === 100) {
+                    if (++store.I32[counter] === store.stuckBudget) {
                         store.I32[counter] = 0;
                         if (runtime.sequencer.timer.timeElapsed() > WARP_TIME) yield;
                     }

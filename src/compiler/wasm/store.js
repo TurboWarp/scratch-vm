@@ -181,6 +181,16 @@ class Store {
         this.setTime(runtime.currentMSecs);
         /** How many scripts are currently on the stack */
         this.depth = 0;
+
+        // Tests change these to make rare things happen all the time.
+        /** Iterations of loops until the next call of check() in index.js */
+        this.loopBudget = 1000;
+        /** Iterations of loops until they check whether they are stuck. JavaScript uses the same number. */
+        this.stuckBudget = 100;
+        /** Leave and enter functions again whenever check() is called */
+        this.restartAlways = false;
+        /** Don't collect garbage before this many strings were made */
+        this.minimumGarbage = 100000;
     }
 
     refreshViews () {
@@ -846,7 +856,7 @@ class Store {
         this.nextFold = 1;
         this.freeHandles = freeHandles;
         this.stringsMade = 0;
-        this.stringsUntilCollection = Math.max(100000, this.strings.length - freeHandles.length);
+        this.stringsUntilCollection = Math.max(this.minimumGarbage, this.strings.length - freeHandles.length);
         if (this.runtime.debug) log.info(`wasm: ${freeHandles.length} of ${this.strings.length} strings were garbage`);
     }
 }
