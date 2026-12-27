@@ -67,6 +67,7 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
     '_changePenSizeBy',
     '_setPenSizeTo',
     '_clampPenSize',
+    '_stamp',
     '_setPenHueToNumber',
     '_changePenHueBy',
     '_setPenShadeToNumber',
@@ -76,6 +77,10 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
 
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+/** In the order of StampBuffer in scratch-render */
+const STAMP_UNIFORMS = [
+    'u_color', 'u_brightness', 'u_ghost', 'u_fisheye', 'u_whirl', 'u_pixelate', 'u_mosaic'
+];
 /** Bits for penSetLegacy */
 const LEGACY_CHANGE = 1;
 const LEGACY_SHADE = 2;
@@ -129,6 +134,12 @@ class Motion {
         store.I32[L.DIRTY_TARGETS >>> 2] = 0;
         store.I32[L.PEN_NEXT >>> 2] = this.penLines;
         store.I32[L.PEN_LIMIT >>> 2] = this.penLines + (L.PEN_LINES * L.PEN_LINE_SIZE);
+        /** Address of the first stamp. 0 until something is stamped. */
+        this.stamps = 0;
+        store.I32[L.STAMP_NEXT >>> 2] = 0;
+        store.I32[L.STAMP_LIMIT >>> 2] = 0;
+        store.I32[L.STAMP_START >>> 2] = 0;
+        store.I32[L.CAN_STAMP >>> 2] = 0;
 
         /** Address of f64[256]: i / 255 */
         this.divide255 = store.alloc(256 * 8);
@@ -139,9 +150,9 @@ class Motion {
          * @type {WeakSet<any>}
          */
         this.watchedBubbles = new WeakSet();
-        /** Address of i32[PEN_COLORS][2], see penSetColor */
-        this.penColors = store.alloc(L.PEN_COLORS * 8);
-        store.I32.fill(0, this.penColors >>> 2, (this.penColors >>> 2) + (L.PEN_COLORS * 2));
+        /** Address of a table with recently used colors, see penColorEntry */
+        this.penColors = store.alloc(L.PEN_COLORS * L.PEN_COLOR_SIZE);
+        store.I32.fill(0, this.penColors >>> 2, (this.penColors + (L.PEN_COLORS * L.PEN_COLOR_SIZE)) >>> 2);
 
         this.checkFunctions();
     }
@@ -236,6 +247,7 @@ class Motion {
             this.skinVersion = renderer.skinVersion;
             this.store.I32[L.SKIN_VERSION >>> 2] = this.skinVersion;
         }
+        if (this.stamps !== 0) this.checkStamps();
     }
 
     updateSettings () {
@@ -301,10 +313,20 @@ class Motion {
         }
 
         const end = store.I32[L.PEN_NEXT >>> 2];
-        if (end !== this.penLines) {
+        const lastStamp = store.I32[L.STAMP_NEXT >>> 2];
+        if (end !== this.penLines || lastStamp !== this.stamps) {
             store.I32[L.PEN_NEXT >>> 2] = this.penLines;
+            store.I32[L.STAMP_NEXT >>> 2] = this.stamps;
             const skinId = runtime.ext_pen._getPenLayerID();
-            runtime.renderer.penLines(skinId, store.F32, this.penLines >>> 2, end >>> 2);
+            const start = this.penLines >>> 2;
+            if (lastStamp === this.stamps) {
+                runtime.renderer.penLines(skinId, store.F32, start, end >>> 2);
+            } else {
+                const count = (lastStamp - this.stamps) / L.STAMP_SIZE;
+                runtime.renderer.penLinesAndStamps(
+                    skinId, store.F32, start, end >>> 2, store.I32, this.stamps >>> 2, count
+                );
+            }
         }
         if (store.I32[L.REDRAW >>> 2] !== 0) runtime.requestRedraw();
     }
@@ -358,6 +380,13 @@ class Motion {
             const value = this.store.F64[((address + L.TARGET_EFFECTS) >>> 3) + i];
             target.effects[EFFECTS[i]] = value;
             this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
+        }
+        if ((dirty & L.DIRTY_CLEARED) !== 0) {
+            for (const name of Object.keys(target.effects)) {
+                if (EFFECTS.includes(name)) continue;
+                target.effects[name] = 0;
+                this.runtime.renderer.updateDrawableEffect(target.drawableID, name, 0);
+            }
         }
     }
 
@@ -452,6 +481,9 @@ class Motion {
         F64[(address + L.COSTUME_X) >>> 3] = rotationCenter[0] - (size[0] / 2);
         F64[(address + L.COSTUME_Y) >>> 3] = rotationCenter[1] - (size[1] / 2);
         I32[(address + L.COSTUME_VERSION) >>> 2] = this.skinVersion;
+        // Not known
+        F64[(address + L.COSTUME_STAMP_LOW) >>> 3] = Infinity;
+        F64[(address + L.COSTUME_STAMP_HIGH) >>> 3] = -Infinity;
     }
 
     /**
@@ -663,10 +695,7 @@ class Motion {
         // It is made when something is drawn for the first time. Lines depend on its quality.
         const skin = pen._penSkinId >= 0 ? this.runtime.renderer._allSkins[pen._penSkinId] : null;
         if (!skin) return false;
-        if (skin !== this.penSkin) {
-            this.penSkin = skin;
-            this.checkSettings();
-        }
+        this.usePenSkin(skin);
 
         attachPenState(target, state);
         pen._lastColorPenState = null;
@@ -674,6 +703,70 @@ class Motion {
         target._movedListener = pen._onTargetMoved;
         I32[(address + L.PEN_READY) >>> 2] = 1;
         return true;
+    }
+
+    /**
+     * Allow WebAssembly to stamp a target if possible. Call flush() before.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareStamp (target, address) {
+        const {renderer} = this;
+        const pen = this.penExtension;
+        if (!this.canUsePen || pen._penSkinId < 0 || typeof renderer.canAddStamps !== 'function') return false;
+        this.usePenSkin(renderer._allSkins[pen._penSkinId]);
+        if (
+            !this.prepareSimple(target, address) ||
+            this.store.I32[(address + L.TARGET_COSTUMES) >>> 2] === 0 ||
+            !this.checkPlace(target, address)
+        ) {
+            return false;
+        }
+        if (this.stamps === 0) {
+            const {store} = this;
+            const size = L.STAMPS * L.STAMP_SIZE;
+            this.stamps = store.alloc(size);
+            store.I32.fill(0, this.stamps >>> 2, (this.stamps + size) >>> 2);
+            store.I32[L.STAMP_NEXT >>> 2] = this.stamps;
+            store.I32[L.STAMP_START >>> 2] = this.stamps;
+            store.I32[L.STAMP_LIMIT >>> 2] = this.stamps + size;
+        }
+        this.checkStamps();
+        const {F64, F32, I32} = this.store;
+        if (I32[L.CAN_STAMP >>> 2] === 0) return false;
+        // This does not make a texture if there is none yet.
+        const range = renderer.getStampRange(pen._penSkinId, target.drawableID);
+        if (range === null) return false;
+
+        const costume = I32[(address + L.TARGET_COSTUMES) >>> 2] +
+            L.COSTUMES_FIRST + (target.currentCostume * L.COSTUME_SIZE);
+        if (I32[(costume + L.COSTUME_VERSION) >>> 2] !== this.skinVersion) this.loadCostume(target);
+        F64[(costume + L.COSTUME_STAMP_LOW) >>> 3] = range[0];
+        F64[(costume + L.COSTUME_STAMP_HIGH) >>> 3] = range[1];
+
+        const {enabledEffects, _uniforms: uniforms} = target._drawable;
+        const effects = (address + L.TARGET_STAMP_EFFECTS) >>> 2;
+        I32[effects] = enabledEffects;
+        STAMP_UNIFORMS.forEach((name, i) => {
+            F32[effects + 1 + i] = uniforms[name];
+        });
+        I32[(address + L.TARGET_CAN_STAMP) >>> 2] = 1;
+        return true;
+    }
+
+    /** Find out whether stamps can currently wait until they are drawn together. */
+    checkStamps () {
+        this.store.I32[L.CAN_STAMP >>> 2] = this.canUsePen && this.renderer.canAddStamps(this.penExtension._penSkinId) ? 1 : 0;
+    }
+
+    /**
+     * @param {any} skin of the pen layer
+     */
+    usePenSkin (skin) {
+        if (skin === this.penSkin) return;
+        this.penSkin = skin;
+        this.checkSettings();
     }
 
     /**
@@ -798,6 +891,17 @@ const helpers = {
             return 0;
         }
     },
+    clearEffectsSlow: {
+        params: 'i', result: 'i',
+        make: ({store, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T)) return 1;
+            self.clearEffects();
+            return 0;
+        }
+    },
     // The value of an effect that WebAssembly didn't change since the last flush()
     getEffect: {
         params: 'ii', result: 'f',
@@ -879,6 +983,18 @@ const helpers = {
     flushMotion: {
         params: '', result: '',
         make: ({store}) => () => store.motion.flush()
+    },
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
+    stampSlow: {
+        params: 'i', result: 'i',
+        make: ({store, runtime, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareStamp(self, T)) return 1;
+            runtime.ext_pen._stamp(self);
+            return 0;
+        }
     },
     penDownSlow: {
         params: 'i', result: '',

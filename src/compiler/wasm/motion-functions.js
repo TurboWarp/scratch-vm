@@ -25,6 +25,17 @@ const forgetShape = [
     self, op.i32(0), op.i32store(L.FENCE_READY)
 ];
 
+/**
+ * Rounding errors are larger far away, and something could be infinite. JavaScript does the fencing then.
+ * @param {any} size code for the sum of all sizes
+ * @returns {any} code that leaves i32: 1 if WebAssembly can do it
+ */
+const canBeFenced = size => [
+    size, op.f64(Infinity), op.f64lt,
+    self, op.f64load(L.TARGET_X), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
+    self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and
+];
+
 const requestRedraw = [op.i32(0), op.i32(1), op.i32store(L.REDRAW)];
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: any) => any}>} */
@@ -91,22 +102,24 @@ const functions = {
                 ])
             ];
 
-            return [
+            const isInReach = [
                 op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
                 op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
-                op.i32and, op.i32eqz,
+                op.i32and
+            ];
+
+            return [
+                isInReach, op.i32eqz,
                 op.ifUnlikely(VOID, [
-                    self, op.i32load(L.FENCE_READY), op.i32eqz,
-                    op.if(I32, [self, op.call(m.use('fitShape'))], op.i32(1)),
-                    // Positions that are NaN can't be fenced here
-                    op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
-                    op.if(I32, [
-                        // fitShape might have found out that this position is fine
-                        op.i32(1), op.i32(2),
-                        op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
-                        op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
-                        op.i32and, op.select
-                    ], [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))]),
+                    self, op.f64load(L.TARGET_REACH_X), op.f64(-Infinity), op.f64eq,
+                    op.if(I32, [self, op.call(m.use('fitReach')), op.if(I32, isInReach, op.i32(0))], op.i32(0)),
+                    op.if(I32, op.i32(1), [
+                        self, op.i32load(L.FENCE_READY), op.i32eqz,
+                        op.if(I32, [self, op.call(m.use('fitShape'))], op.i32(1)),
+                        // Positions that are NaN can't be fenced here
+                        op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
+                        op.if(I32, op.i32(2), [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))])
+                    ]),
                     op.tee(how), op.i32eqz, op.if(VOID, op.return),
                     op.get(how), op.i32(2), op.i32eq,
                     op.if(VOID, [
@@ -166,7 +179,64 @@ const functions = {
         }
     },
 
-    // Calculate everything that setXY needs from the size, costume, and direction of a target, like Drawable does.
+    // Find out where a target certainly doesn't have to be fenced. This does not depend on its direction.
+    // (target) -> 1, or 0 if only JavaScript can do it
+    fitReach: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const costume = f.local(I32);
+            const size = f.local(F64);
+            const width = f.local(F64);
+            const height = f.local(F64);
+            const centerX = f.local(F64);
+            const centerY = f.local(F64);
+            const half = f.local(F64);
+            const outsideX = f.local(F64);
+            const outsideY = f.local(F64);
+            const reach = f.local(F64);
+            const scaled = [op.get(size), op.f64mul, op.f64abs];
+            return [
+                self, op.i32load(L.TARGET_COSTUMES), op.i32eqz,
+                self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
+                op.if(VOID, [op.i32(0), op.return]),
+
+                op.i32(0), op.i32load(L.FENCING), op.i32eqz,
+                op.if(VOID, [
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
+                    op.i32(1), op.return
+                ]),
+
+                // Drawable._calculateFenceReach. This doesn't have to be exact, only never too large.
+                self, op.call(m.use('costume')), op.set(costume),
+                self, op.f64load(L.TARGET_SIZE), op.f64(100), op.f64div, op.set(size),
+                op.get(costume), op.f64load(L.COSTUME_WIDTH), scaled, op.f64(2), op.f64div, op.set(width),
+                op.get(costume), op.f64load(L.COSTUME_HEIGHT), scaled, op.f64(2), op.f64div, op.set(height),
+                op.get(costume), op.f64load(L.COSTUME_X), scaled, op.set(centerX),
+                op.get(costume), op.f64load(L.COSTUME_Y), scaled, op.set(centerY),
+                op.get(width), op.get(height), op.f64add, op.set(half),
+                canBeFenced([op.get(half), op.get(centerX), op.f64add, op.get(centerY), op.f64add]),
+                op.i32eqz, op.if(VOID, [op.i32(0), op.return]),
+
+                op.get(centerX), op.get(width), op.f64sub, op.set(outsideX),
+                op.get(centerY), op.get(height), op.f64sub, op.set(outsideY),
+                op.get(outsideX), op.get(outsideY), op.f64max, op.f64(0), op.f64le,
+                op.if(F64, [op.get(outsideX), op.get(outsideY), op.f64max, op.f64neg], [
+                    op.get(outsideX), op.f64(0), op.f64max, op.tee(outsideX), op.get(outsideX), op.f64mul,
+                    op.get(outsideY), op.f64(0), op.f64max, op.tee(outsideY), op.get(outsideY), op.f64mul,
+                    op.f64add, op.f64sqrt, op.f64neg
+                ]),
+                op.f64(15), op.get(half), op.f64min, op.f64sub,
+                op.get(centerX), op.get(centerY), op.f64add, op.f64neg, op.f64max,
+                op.f64(1), op.get(half), op.f64(1e-5), op.f64mul, op.f64max, op.f64sub, op.set(reach),
+                self, op.i32(0), op.f64load(L.STAGE_RIGHT), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_X),
+                self, op.i32(0), op.f64load(L.STAGE_TOP), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_Y),
+                op.i32(1)
+            ];
+        }
+    },
+
+    // Calculate everything that fencing a target needs from its size, costume, and direction, like Drawable does.
     // (target) -> 1, or 0 if only JavaScript can do it
     fitShape: {
         params: [I32], results: [I32],
@@ -182,10 +252,6 @@ const functions = {
             const centerY = f.local(F64);
             const cos = f.local(F64);
             const sin = f.local(F64);
-            const half = f.local(F64);
-            const outsideX = f.local(F64);
-            const outsideY = f.local(F64);
-            const reach = f.local(F64);
             const f32 = [op.f32demote, op.f64promote];
             const halfOf = (size, part) => [
                 op.f64(0.5), op.get(size), op.get(part), op.f64mul, f32, op.f64mul, op.f64abs
@@ -194,13 +260,6 @@ const functions = {
                 self, op.i32load(L.TARGET_COSTUMES), op.i32eqz,
                 self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
                 op.if(VOID, [op.i32(0), op.return]),
-
-                op.i32(0), op.i32load(L.FENCING), op.i32eqz,
-                op.if(VOID, [
-                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
-                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
-                    op.i32(1), op.return
-                ]),
 
                 // RenderedTarget._getRenderedDirectionAndScale
                 self, op.i32load(L.TARGET_ROTATION_STYLE), op.set(style),
@@ -225,6 +284,11 @@ const functions = {
                 op.set(centerX),
                 op.get(costume), op.f64load(L.COSTUME_Y), op.get(scaleY), op.f64mul, op.f64(100), op.f64div, op.f64neg,
                 f32, op.set(centerY),
+                canBeFenced([
+                    op.get(width), op.f64abs, op.get(height), op.f64abs, op.f64add,
+                    op.get(centerX), op.f64abs, op.f64add, op.get(centerY), op.f64abs, op.f64add
+                ]),
+                op.i32eqz, op.if(VOID, [op.i32(0), op.return]),
 
                 // Drawable._calculateTransform and getFenceShape
                 self, op.f64load(L.TARGET_ROTATED), op.get(direction), op.f64ne,
@@ -237,32 +301,6 @@ const functions = {
                 op.f64add, op.f64store(L.FENCE_X),
                 self, op.get(sin), op.get(centerX), op.f64mul, op.get(cos), op.get(centerY), op.f64mul,
                 op.f64add, op.f64store(L.FENCE_Y),
-
-                // Drawable._calculateFenceReach. This doesn't have to be exact, only never too large.
-                op.get(width), op.f64abs, op.f64(2), op.f64div, op.set(width),
-                op.get(height), op.f64abs, op.f64(2), op.f64div, op.set(height),
-                op.get(centerX), op.f64abs, op.set(centerX),
-                op.get(centerY), op.f64abs, op.set(centerY),
-                op.get(width), op.get(height), op.f64add, op.set(half),
-                // Rounding errors are larger far away, and something could be infinite.
-                op.get(half), op.get(centerX), op.f64add, op.get(centerY), op.f64add, op.f64(Infinity), op.f64lt,
-                self, op.f64load(L.TARGET_X), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
-                self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
-                op.i32eqz, op.if(VOID, [forgetShape, op.i32(0), op.return]),
-
-                op.get(centerX), op.get(width), op.f64sub, op.set(outsideX),
-                op.get(centerY), op.get(height), op.f64sub, op.set(outsideY),
-                op.get(outsideX), op.get(outsideY), op.f64max, op.f64(0), op.f64le,
-                op.if(F64, [op.get(outsideX), op.get(outsideY), op.f64max, op.f64neg], [
-                    op.get(outsideX), op.f64(0), op.f64max, op.tee(outsideX), op.get(outsideX), op.f64mul,
-                    op.get(outsideY), op.f64(0), op.f64max, op.tee(outsideY), op.get(outsideY), op.f64mul,
-                    op.f64add, op.f64sqrt, op.f64neg
-                ]),
-                op.f64(15), op.get(half), op.f64min, op.f64sub,
-                op.get(centerX), op.get(centerY), op.f64add, op.f64neg, op.f64max,
-                op.f64(1), op.get(half), op.f64(1e-5), op.f64mul, op.f64max, op.f64sub, op.set(reach),
-                self, op.i32(0), op.f64load(L.STAGE_RIGHT), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_X),
-                self, op.i32(0), op.f64load(L.STAGE_TOP), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_Y),
                 self, op.i32(1), op.i32store(L.FENCE_READY),
                 op.i32(1)
             ];
@@ -471,8 +509,140 @@ const functions = {
             op.get(1), op.i32(EFFECTS.indexOf('brightness')), op.i32eq,
             op.if(VOID, [op.get(2), op.f64(-100), op.f64max, op.f64(100), op.f64min, op.set(2)]),
             self, op.get(1), op.i32(3), op.i32shl, op.i32add, op.get(2), op.f64store(L.TARGET_EFFECTS),
+            self, op.i32load(L.TARGET_CAN_STAMP),
+            op.if(VOID, [self, op.get(1), op.get(2), op.call(m.use('setStampEffect'))]),
             self, op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.call(m.use('markDirty'))
         ]
+    },
+
+    // RenderedTarget.clearEffects
+    clearEffects: {
+        params: [I32], results: [],
+        make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
+            op.ifUnlikely(VOID, [self, op.call(m.js('clearEffectsSlow')), op.i32eqz, op.if(VOID, op.return)]),
+            EFFECTS.map((_, i) => [self, op.f64(0), op.f64store(L.TARGET_EFFECTS + (i * 8))]),
+            self, op.i32load(L.TARGET_CAN_STAMP),
+            op.if(VOID, [
+                self, op.i32(0), op.i32store(L.TARGET_STAMP_EFFECTS),
+                // Same as setStampEffect with 0
+                [0, 0, 1, 1, -0, 0, 1].map((uniform, i) => [
+                    self, op.f64(uniform), op.f32demote, op.f32store(L.TARGET_STAMP_EFFECTS + 4 + (i * 4))
+                ])
+            ]),
+            self, op.i32(L.DIRTY_CLEARED | (((1 << EFFECTS.length) - 1) * L.DIRTY_EFFECT)), op.call(m.use('markDirty'))
+        ]
+    },
+
+    // (target, index in EFFECTS, value): what Drawable.updateEffect does with the bits and uniforms for shaders. The
+    // calculations are from ShaderManager in scratch-render.
+    setStampEffect: {
+        params: [I32, I32, F64], results: [],
+        make: (m, f) => {
+            const uniform = f.local(F64);
+            const value = [op.get(2)];
+            const limited = (low, high) => [value, op.f64(low), op.f64max, op.f64(high), op.f64min];
+            /** Order in StampBuffer, and code for the value of the uniform */
+            const converters = {
+                color: [0, [
+                    // Remainder of the division by 1
+                    value, op.f64(200), op.f64div, op.tee(uniform),
+                    op.get(uniform), op.f64trunc, op.f64sub, op.get(uniform), op.f64copysign
+                ]],
+                fisheye: [3, [op.f64(0), value, op.f64(100), op.f64add, op.f64(100), op.f64div, op.f64max]],
+                whirl: [4, [value, op.f64neg, op.f64(Math.PI), op.f64mul, op.f64(180), op.f64div]],
+                pixelate: [5, [value, op.f64abs, op.f64(10), op.f64div]],
+                mosaic: [6, [
+                    value, op.f64abs, op.f64(10), op.f64add, op.f64(10), op.f64div, op.call(m.use('round')),
+                    op.f64(512), op.f64min, op.f64(1), op.f64max
+                ]],
+                brightness: [1, [limited(-100, 100), op.f64(100), op.f64div]],
+                ghost: [2, [op.f64(1), limited(0, 100), op.f64(100), op.f64div, op.f64sub]]
+            };
+            return [
+                self,
+                self, op.i32load(L.TARGET_STAMP_EFFECTS), op.i32(1), op.get(1), op.i32shl, op.i32(-1), op.i32xor, op.i32and,
+                // 0 and NaN switch the effect off.
+                value, op.f64abs, op.f64(0), op.f64gt, op.get(1), op.i32shl, op.i32or,
+                op.i32store(L.TARGET_STAMP_EFFECTS),
+                EFFECTS.map((name, i) => {
+                    const [place, code] = converters[name];
+                    return [
+                        op.get(1), op.i32(i), op.i32eq,
+                        op.if(VOID, [
+                            self, code, op.f32demote, op.f32store(L.TARGET_STAMP_EFFECTS + 4 + (place * 4)), op.return
+                        ])
+                    ];
+                })
+            ];
+        }
+    },
+
+    // Scratch3PenBlocks._stamp
+    stamp: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const costume = f.local(I32);
+            const direction = f.local(F64);
+            const size = f.local(F64);
+            const width = f.local(F64);
+            const scale = f.local(F64);
+            // See Drawable.setPosition
+            const rounded = property => [
+                op.i32(0), op.i32load(L.HIGH_QUALITY),
+                op.if(F64, [self, op.f64load(property)], [self, op.f64load(property), op.call(m.use('round'))]),
+                op.f32demote
+            ];
+            return [
+                op.i32(0), op.i32load(L.CAN_STAMP), self, op.i32load(L.TARGET_CAN_STAMP), op.i32and,
+                self, op.i32load(L.TARGET_IN_PLACE), op.i32and,
+                op.if(I32, [
+                    self, op.call(m.use('costume')), op.set(costume),
+                    self, op.f64load(L.TARGET_SIZE), op.f64abs, op.f32demote, op.f64promote,
+                    op.i32(0), op.f64load(L.PEN_QUALITY), op.f64mul, op.tee(scale),
+                    op.get(costume), op.f64load(L.COSTUME_STAMP_LOW), op.f64gt,
+                    op.get(scale), op.get(costume), op.f64load(L.COSTUME_STAMP_HIGH), op.f64le, op.i32and
+                ], op.i32(0)),
+                op.i32eqz,
+                op.ifUnlikely(VOID, [
+                    self, op.call(m.js('stampSlow')), op.i32eqz, op.if(VOID, op.return),
+                    self, op.call(m.use('costume')), op.set(costume)
+                ]),
+
+                op.i32(0), op.i32load(L.STAMP_NEXT), op.tee(at),
+                op.i32(0), op.i32load(L.STAMP_LIMIT), op.i32eq,
+                op.ifUnlikely(VOID, [op.call(m.js('flushMotion')), op.i32(0), op.i32load(L.STAMP_NEXT), op.set(at)]),
+                addPending(L.PENDING_CHANGES),
+                requestRedraw,
+
+                // RenderedTarget._getRenderedDirectionAndScale
+                self, op.f64load(L.TARGET_DIRECTION), op.set(direction),
+                self, op.f64load(L.TARGET_SIZE), op.tee(size), op.set(width),
+                self, op.i32load(L.TARGET_ROTATION_STYLE),
+                op.if(VOID, [
+                    self, op.i32load(L.TARGET_ROTATION_STYLE), op.i32(L.ROTATION_LEFT_RIGHT), op.i32eq,
+                    op.get(direction), op.f64(0), op.f64lt, op.i32and,
+                    op.if(VOID, [op.get(size), op.f64neg, op.set(width)]),
+                    op.f64(90), op.set(direction)
+                ]),
+
+                op.get(at), op.get(costume), op.i32load(L.COSTUME_SKIN), op.i32store(L.STAMP_SKIN),
+                // In floats
+                op.get(at),
+                op.i32(0), op.i32load(L.PEN_NEXT), op.i32(m.store.motion.penLines), op.i32sub, op.i32(2), op.i32shru,
+                op.i32store(L.STAMP_LINES_BEFORE),
+                op.get(at), op.get(direction), op.f64store(L.STAMP_DIRECTION),
+                op.get(at), rounded(L.TARGET_X), op.f32store(L.STAMP_X),
+                op.get(at), rounded(L.TARGET_Y), op.f32store(L.STAMP_Y),
+                op.get(at), op.get(width), op.f32demote, op.f32store(L.STAMP_SCALE_X),
+                op.get(at), op.get(size), op.f32demote, op.f32store(L.STAMP_SCALE_Y),
+                [0, 8, 16, 24].map(i => [
+                    op.get(at), self, op.i64load(L.TARGET_STAMP_EFFECTS + i), op.i64store(L.STAMP_EFFECTS + i)
+                ]),
+                op.i32(0), op.get(at), op.i32(L.STAMP_SIZE), op.i32add, op.i32store(L.STAMP_NEXT)
+            ];
+        }
     },
 
     // (target, index in EFFECTS) -> value
@@ -654,50 +824,88 @@ const functions = {
     // Color.hsvToRgb
     hsvToColor: {
         params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.i32(L.HSV_FACTORS), op.call(m.use('hsvFactors')),
+            op.i32(L.HSV_FACTORS), op.get(0), op.f64load(16), op.call(m.use('brightnessToColor'))
+        ]
+    },
+
+    // (address of color and saturation from 0 to 100, address for the result): the part of Color.hsvToRgb that does not
+    // depend on the brightness. Writes how much of the brightness red, green, and blue get.
+    hsvFactors: {
+        params: [I32, I32], results: [],
         make: (m, f) => {
             const h = f.local(F64);
             const s = f.local(F64);
-            const v = f.local(F64);
-            const p = f.local(F64);
             const fraction = f.local(F64);
             const i = f.local(I32);
-            const component = code => [code, op.f64(255), op.f64mul, op.f64floor, op.i32truncs];
-            const clamped = offset => [
-                op.f64(0), op.get(0), op.f64load(offset), op.f64(100), op.f64div, op.f64(1), op.f64min, op.f64max
+            const p = [op.f64(1), op.get(s), op.f64sub];
+            const q = [op.f64(1), op.get(s), op.get(fraction), op.f64mul, op.f64sub];
+            const t = [op.f64(1), op.get(s), op.f64(1), op.get(fraction), op.f64sub, op.f64mul, op.f64sub];
+            const factors = (red, green, blue) => [
+                op.get(1), red, op.f64store(0), op.get(1), green, op.f64store(8), op.get(1), blue, op.f64store(16),
+                op.return
             ];
-            const q = [op.get(v), op.f64(1), op.get(s), op.get(fraction), op.f64mul, op.f64sub, op.f64mul];
-            const t = [
-                op.get(v), op.f64(1), op.get(s), op.f64(1), op.get(fraction), op.f64sub, op.f64mul, op.f64sub, op.f64mul
-            ];
-            const color = (red, green, blue) => [
-                component(red), op.i32(16), op.i32shl,
-                component(green), op.i32(8), op.i32shl, op.i32or,
-                component(blue), op.i32or, op.return
-            ];
+            const v = op.f64(1);
             return [
-                // All parts are the same for grays.
-                op.get(0), op.f64load(8), op.f64(0), op.f64le,
-                op.if(VOID, [
-                    component(clamped(16)), op.i32(0x010101), op.i32mul, op.return
-                ]),
+                // Grays
+                op.get(0), op.f64load(8), op.f64(0), op.f64le, op.if(VOID, factors(v, v, v)),
+
                 op.get(0), op.f64load(0), op.f64(360), op.f64mul, op.f64(100), op.f64div, op.tee(h),
                 op.f64(0), op.f64lt, op.get(h), op.f64(360), op.f64ge, op.i32or,
                 op.if(VOID, [
                     op.get(h), op.f64(360), op.call(m.js('fmod')), op.tee(h), op.f64(0), op.f64lt,
                     op.if(VOID, [op.get(h), op.f64(360), op.f64add, op.set(h)])
                 ]),
-                clamped(8), op.set(s),
-                clamped(16), op.set(v),
+                op.get(0), op.f64load(8), op.f64(100), op.f64div, op.f64(1), op.f64min, op.set(s),
                 op.get(h), op.f64(60), op.f64div, op.tee(fraction), op.f64floor, op.i32truncs, op.set(i),
                 op.get(fraction), op.get(fraction), op.f64floor, op.f64sub, op.set(fraction),
-                op.get(v), op.f64(1), op.get(s), op.f64sub, op.f64mul, op.set(p),
-                op.get(i), op.i32(1), op.i32eq, op.if(VOID, color(q, op.get(v), op.get(p))),
-                op.get(i), op.i32(2), op.i32eq, op.if(VOID, color(op.get(p), op.get(v), t)),
-                op.get(i), op.i32(3), op.i32eq, op.if(VOID, color(op.get(p), q, op.get(v))),
-                op.get(i), op.i32(4), op.i32eq, op.if(VOID, color(t, op.get(p), op.get(v))),
-                op.get(i), op.i32(5), op.i32eq, op.if(VOID, color(op.get(v), op.get(p), q)),
-                color(op.get(v), t, op.get(p)),
-                op.unreachable
+                op.get(i), op.i32(1), op.i32eq, op.if(VOID, factors(q, v, p)),
+                op.get(i), op.i32(2), op.i32eq, op.if(VOID, factors(p, v, t)),
+                op.get(i), op.i32(3), op.i32eq, op.if(VOID, factors(p, q, v)),
+                op.get(i), op.i32(4), op.i32eq, op.if(VOID, factors(t, p, v)),
+                op.get(i), op.i32(5), op.i32eq, op.if(VOID, factors(v, p, q)),
+                factors(v, t, p)
+            ];
+        }
+    },
+
+    // (address of the result of hsvFactors, brightness from 0 to 100) -> 0xRRGGBB. The rest of Color.hsvToRgb
+    brightnessToColor: {
+        params: [I32, F64], results: [I32],
+        make: () => {
+            const component = i => [
+                op.get(1), op.get(0), op.f64load(i * 8), op.f64mul, op.f64(255), op.f64mul, op.f64floor, op.i32truncs
+            ];
+            return [
+                op.f64(0), op.get(1), op.f64(100), op.f64div, op.f64(1), op.f64min, op.f64max, op.set(1),
+                component(0), op.i32(16), op.i32shl,
+                component(1), op.i32(8), op.i32shl, op.i32or,
+                component(2), op.i32or
+            ];
+        }
+    },
+
+    // (0xRRGGBB) -> address of what is known about this color, see PEN_COLOR_*
+    penColorEntry: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.PEN_COLORS)), op.i32shru,
+                op.i32(L.PEN_COLOR_SIZE), op.i32mul, op.i32(m.store.motion.penColors), op.i32add, op.tee(entry),
+                op.i32load(L.PEN_COLOR_KEY), op.get(0), op.i32(1), op.i32add, op.i32ne,
+                op.if(VOID, [
+                    op.get(0), op.get(entry), op.i32(L.PEN_COLOR_HSV), op.i32add, op.call(m.use('colorToHsv')),
+                    op.get(entry), op.i32(L.PEN_COLOR_HSV), op.i32add,
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add, op.call(m.use('hsvFactors')),
+                    op.get(entry),
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add,
+                    op.get(entry), op.f64load(L.PEN_COLOR_HSV + 16), op.call(m.use('brightnessToColor')),
+                    op.i32store(L.PEN_COLOR_DRAWN),
+                    op.get(entry), op.get(0), op.i32(1), op.i32add, op.i32store(L.PEN_COLOR_KEY)
+                ]),
+                op.get(entry)
             ];
         }
     },
@@ -715,12 +923,19 @@ const functions = {
 
     // calculatePenColor in target.js
     penCalculate: {
-        params: [I32], results: [],
-        make: m => [
-            self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
-            self, op.i32load(L.PEN_SOURCE), self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('colorToHsv')),
-            self, self, op.f64load(L.PEN_BRIGHTNESS), op.f64(2), op.f64div, op.f64store(L.PEN_SHADE)
-        ]
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
+                self, op.i32load(L.PEN_SOURCE), op.i32(0xffffff), op.i32and, op.call(m.use('penColorEntry')), op.set(entry),
+                [0, 8, 16].map(i => [
+                    self, op.get(entry), op.f64load(L.PEN_COLOR_HSV + i), op.f64store(L.PEN_COLOR + i)
+                ]),
+                self, self, op.f64load(L.PEN_BRIGHTNESS), op.f64(2), op.f64div, op.f64store(L.PEN_SHADE),
+                op.get(entry)
+            ];
+        }
     },
 
     // (target, value): Scratch3PenBlocks._setPenColorToColor
@@ -743,9 +958,7 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const source = f.local(I32);
-            const rgb = f.local(I32);
-            const entry = f.local(I32);
-            const drawn = f.local(I32);
+            const alpha = f.local(I32);
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz,
                 // Conversion to i64 is only the same as JavaScript's conversion to int32 for numbers that fit
@@ -761,28 +974,16 @@ const functions = {
                 self, op.i32(1), op.i32store(L.PEN_IS_LAZY),
                 addPending(L.PENDING_PEN_COLOR),
 
-                // Scratch converts the color to HSV and back, which changes some colors a bit. The table has the result
-                // for recently used colors: 0xRRGGBB + 1, and what it becomes.
-                op.get(source), op.i32(0xffffff), op.i32and, op.tee(rgb),
-                op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.PEN_COLORS)), op.i32shru,
-                op.i32(3), op.i32shl, op.tee(entry),
-                op.i32load(m.store.motion.penColors), op.get(rgb), op.i32(1), op.i32add, op.i32eq,
-                op.if(VOID, [
-                    op.get(entry), op.i32load(m.store.motion.penColors + 4), op.set(drawn)
-                ], [
-                    op.get(rgb), op.i32(L.HSV), op.call(m.use('colorToHsv')),
-                    op.i32(L.HSV), op.call(m.use('hsvToColor')), op.set(drawn),
-                    op.get(entry), op.get(rgb), op.i32(1), op.i32add, op.i32store(m.store.motion.penColors),
-                    op.get(entry), op.get(drawn), op.i32store(m.store.motion.penColors + 4)
-                ]),
-                self, op.get(drawn), op.call(m.use('penSetDrawnColor')),
+                self,
+                op.get(source), op.i32(0xffffff), op.i32and, op.call(m.use('penColorEntry')), op.i32load(L.PEN_COLOR_DRAWN),
+                op.call(m.use('penSetDrawnColor')),
 
-                op.get(source), op.i32(24), op.i32shru, op.tee(rgb), op.i32eqz,
+                op.get(source), op.i32(24), op.i32shru, op.tee(alpha), op.i32eqz,
                 op.if(VOID, [
                     self, op.f64(0), op.f64store(L.PEN_TRANSPARENCY),
                     self, op.f64(1), op.f64store(L.PEN_COLOR4F + 24)
                 ], [
-                    self, op.f64(100), op.f64(1), op.get(rgb), op.f64convertu, op.f64(255), op.f64div, op.f64sub,
+                    self, op.f64(100), op.f64(1), op.get(alpha), op.f64convertu, op.f64(255), op.f64div, op.f64sub,
                     op.f64mul, op.f64store(L.PEN_TRANSPARENCY),
                     self, op.call(m.use('penUpdateAlpha'))
                 ])
@@ -803,10 +1004,29 @@ const functions = {
         params: [I32, F64, I32, I32], results: [],
         make: (m, f) => {
             const at = f.local(I32);
+            const entry = f.local(I32);
             const slow = [self, op.get(1), op.get(2), op.get(3), op.call(m.js('penSetParamSlow')), op.return];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate'))]),
+                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.set(entry)]),
+
+                // Many 3D projects change the brightness of each pixel's color. Everything else about the color is in the
+                // table then.
+                op.get(entry), op.i32(0), op.i32ne,
+                op.get(3), op.i32(PEN_PARAMS.indexOf('brightness')), op.i32eq, op.i32and,
+                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.i32and,
+                op.if(VOID, [
+                    self,
+                    op.get(1), self, op.f64load(L.PEN_BRIGHTNESS), op.f64(0), op.get(2), op.select, op.f64add,
+                    op.f64(0), op.f64max, op.f64(100), op.f64min, op.tee(1),
+                    op.f64store(L.PEN_BRIGHTNESS),
+                    addPending(L.PENDING_PEN_COLOR),
+                    self,
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add, op.get(1), op.call(m.use('brightnessToColor')),
+                    op.call(m.use('penSetDrawnColor')),
+                    self, op.call(m.use('penUpdateAlpha')),
+                    op.return
+                ]),
 
                 self, op.get(3), op.i32(3), op.i32shl, op.i32add, op.set(at),
                 op.get(1), op.get(at), op.f64load(L.PEN_COLOR), op.f64(0), op.get(2), op.select, op.f64add, op.set(1),
@@ -851,7 +1071,7 @@ const functions = {
             ];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, isFinite, op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate'))]),
+                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.drop]),
 
                 op.get(2), op.i32(LEGACY_SHADE), op.i32and,
                 op.if(VOID, [
@@ -1054,6 +1274,7 @@ const stacked = {
     },
     [StackOpcode.LOOKS_SHOW]: ({generator}) => [self, op.i32(1), op.call(generator.use('setVisible'))],
     [StackOpcode.LOOKS_HIDE]: ({generator}) => [self, op.i32(0), op.call(generator.use('setVisible'))],
+    [StackOpcode.LOOKS_EFFECT_CLEAR]: ({generator}) => [self, op.call(generator.use('clearEffects'))],
     [StackOpcode.LOOKS_EFFECT_SET]: (func, {inputs: {effect, value}}) => {
         const index = EFFECTS.indexOf(effect);
         if (index === -1) return null;
@@ -1073,6 +1294,7 @@ const stacked = {
 
     [StackOpcode.PEN_DOWN]: ({generator}) => [self, op.call(generator.use('penDown'))],
     [StackOpcode.PEN_UP]: ({generator}) => [self, op.call(generator.use('penUp'))],
+    [StackOpcode.PEN_STAMP]: ({generator}) => [self, op.call(generator.use('stamp'))],
     [StackOpcode.PEN_COLOR_SET]: (func, {inputs: {color}}) => (
         func.kind(color) === 'n' ?
             [self, func.number(color), op.call(func.generator.use('penSetColor'))] :

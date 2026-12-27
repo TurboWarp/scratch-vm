@@ -97,6 +97,12 @@ module.exports = {
     MAX_HEIGHT: 2280,
     /** i32: a new number each time any skin changes */
     SKIN_VERSION: 2288,
+    /** i32: address for the next stamp, and the end and start of the space for stamps. 0 until something is stamped. */
+    STAMP_NEXT: 2296,
+    STAMP_LIMIT: 2300,
+    STAMP_START: 2308,
+    /** i32: 1 if targets with TARGET_CAN_STAMP can be stamped */
+    CAN_STAMP: 2304,
     /** f64: runtime.currentMSecs when the project timer was 0 */
     TIMER_START: 2400,
     /** i32: 1 if the project timer is paused */
@@ -120,8 +126,10 @@ module.exports = {
     TOUCHING_MAX_AREA: 2456,
     /** f64[21] */
     TOUCHING_NUMBERS: 2464,
-    /** f64[3]: result of colorToHsv */
+    /** f64[3]: for legacy pen blocks */
     HSV: 2224,
+    /** f64[3]: result of hsvFactors for hsvToColor */
+    HSV_FACTORS: 2312,
     /** f64[1280]: sinTable from tw-trig.js */
     SIN_TABLE: 4096,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
@@ -291,12 +299,19 @@ module.exports = {
     ROTATION_SIN: 268,
     /** f64[7]: in the order of EFFECTS in motion.js. Only valid if TARGET_DIRTY has the bit for it. */
     TARGET_EFFECTS: 272,
-    TARGET_PROPERTIES_END: 328,
+    /**
+     * i32: 1 if WebAssembly can stamp this target: the Drawable has nothing unusual, its convex hull is unknown, and the
+     * effects below are valid.
+     */
+    TARGET_CAN_STAMP: 328,
+    /** Same as the 8 words from EFFECTS to MOSAIC in scratch-render's StampBuffer: i32 with bits, and then f32[7] */
+    TARGET_STAMP_EFFECTS: 336,
+    TARGET_PROPERTIES_END: 368,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
-    TARGET_CHUNK_POINTERS: 352,
+    TARGET_CHUNK_POINTERS: 368,
     TARGET_CHUNKS: 16,
     /** Variables start here */
-    TARGET_VARIABLES: 416,
+    TARGET_VARIABLES: 432,
 
     DIRTY_POSITION: 1,
     /** Direction or size */
@@ -310,6 +325,8 @@ module.exports = {
     DIRTY_VISIBLE: 16,
     /** The bits for the other effects follow */
     DIRTY_EFFECT: 32,
+    /** All effects, also those that extensions added */
+    DIRTY_CLEARED: 32 << 7,
 
     ROTATION_ALL_AROUND: 0,
     ROTATION_NONE: 1,
@@ -324,7 +341,7 @@ module.exports = {
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
     COSTUMES_FIRST: 8 + (64 * 16),
-    COSTUME_SIZE: 48,
+    COSTUME_SIZE: 64,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,
     COSTUME_HEIGHT: 8,
@@ -337,12 +354,36 @@ module.exports = {
     COSTUME_SKIN: 36,
     /** i32: handle of the name, or 0 */
     COSTUME_NAME: 40,
+    /** f64: it has a texture if the scale is above the first one and at most the second one. See getStampRange */
+    COSTUME_STAMP_LOW: 48,
+    COSTUME_STAMP_HIGH: 56,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,
     PEN_LINES: 1024,
-    /** Entries of the table that remembers colors, see penSetColor */
-    PEN_COLORS: 4096,
+
+    /** See StampBuffer in scratch-render. All other bytes are 0. */
+    STAMP_SIZE: 80,
+    STAMPS: 1024,
+    STAMP_SKIN: 0,
+    STAMP_LINES_BEFORE: 4,
+    STAMP_DIRECTION: 8,
+    STAMP_X: 16,
+    STAMP_Y: 20,
+    STAMP_SCALE_X: 24,
+    STAMP_SCALE_Y: 28,
+    STAMP_EFFECTS: 32,
+    /** Entries of the table that remembers colors, see penColorEntry */
+    PEN_COLORS: 2048,
+    PEN_COLOR_SIZE: 64,
+    /** i32: 0xRRGGBB + 1, or 0 if there is nothing */
+    PEN_COLOR_KEY: 0,
+    /** i32: the color after Scratch converted it to HSV and back, which changes some colors a bit */
+    PEN_COLOR_DRAWN: 4,
+    /** f64[3]: color, saturation, and brightness from 0 to 100 */
+    PEN_COLOR_HSV: 8,
+    /** f64[3]: result of hsvFactors */
+    PEN_COLOR_FACTORS: 32,
 
     /** Size of the first one. See chunkSize() in store.js */
     CHUNK_SIZE: 512

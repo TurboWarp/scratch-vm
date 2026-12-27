@@ -18,6 +18,7 @@ class TestRenderer {
         this._xRight = 240;
         this._yTop = 180;
         this.useHighQualityRender = false;
+        this.skinVersion = 1;
         this._allDrawables = [];
         this._allSkins = [{renderQuality: 1}];
         this.lines = [];
@@ -32,6 +33,8 @@ class TestRenderer {
             _direction: 90,
             _scale: [100, 100],
             _skin: null,
+            enabledEffects: 0,
+            _uniforms: {},
             _highQuality: false,
             reach: 10,
             getFenceReach: () => drawable.reach,
@@ -532,4 +535,53 @@ test('functions of blocks that are replaced', async () => {
         runtime.ext_scratch3_looks._setCostume = (self, costume) => log.push(self === target, costume);
         runtime.ext_pen._setPenColorToColor = color => log.push(color);
     });
+});
+
+test('stamps', async () => {
+    const results = [];
+    for (const wasm of [false, true]) {
+        const vm = new VM();
+        const {runtime} = vm;
+        const renderer = new TestRenderer();
+        const stamps = [];
+        let slowStamps = 0;
+        renderer.canAddStamps = () => true;
+        renderer.getStampRange = () => [40, 60];
+        renderer.penStamp = (skinId, id) => {
+            slowStamps++;
+            const {_position: position, _direction, _scale: scale} = renderer._allDrawables[id];
+            stamps.push([...position.map(Math.round), _direction, ...scale]);
+        };
+        renderer.penLinesAndStamps = (skinId, lines, start, end, records, first, count) => {
+            const {F32, F64} = runtime.wasmStore;
+            for (let word = first; count > 0; word += L.STAMP_SIZE >>> 2, count--) {
+                const at = word << 2;
+                stamps.push([
+                    F32[(at + L.STAMP_X) >>> 2], F32[(at + L.STAMP_Y) >>> 2], F64[(at + L.STAMP_DIRECTION) >>> 3],
+                    F32[(at + L.STAMP_SCALE_X) >>> 2], F32[(at + L.STAMP_SCALE_Y) >>> 2]
+                ]);
+            }
+        };
+        vm.attachRenderer(renderer);
+        vm.setCompilerOptions({wasm});
+        vm.extensionManager.loadExtensionIdSync('pen');
+        const stamp = () => block('pen_stamp');
+        await vm.loadProject(project([{}, {scripts: [[
+            flag(), block('looks_setsizeto', {SIZE: 50}), setX(3.7), stamp(), setX(-20), stamp(),
+            block('motion_pointindirection', {DIRECTION: -30}), stamp(),
+            block('motion_setrotationstyle', {}, {STYLE: 'left-right'}), stamp(),
+            // Outside of the range
+            block('looks_setsizeto', {SIZE: 70}), stamp(), block('looks_setsizeto', {SIZE: 50}), stamp(), stamp()
+        ]]}]));
+        renderer._allSkins = [{renderQuality: 1, size: [40, 40], rotationCenter: [20, 20]}];
+        const target = runtime.targets[1];
+        for (const costume of target.sprite.costumes) costume.skinId = 0;
+        target.updateAllDrawableProperties();
+        vm.greenFlag();
+        runtime._step();
+        assert.strictEqual(stamps.length, 7);
+        if (wasm) assert.ok(slowStamps < 4, `${slowStamps}`);
+        results.push(stamps);
+    }
+    assert.deepStrictEqual(results[1], results[0]);
 });
