@@ -886,25 +886,49 @@ const functions = {
                     [op.get(a), op.get(end), op.i32ltu],
                     op.get(a), op.i32load16u(), op.set(codeA),
                     op.get(b), op.i32load16u(), op.set(codeB),
-                    op.get(seen), op.get(codeA), op.i32or, op.get(codeB), op.i32or, op.set(seen),
+                    op.get(codeA), op.get(codeB), op.i32or, op.i32(128), op.i32geu,
+                    op.ifUnlikely(VOID, [
+                        op.get(codeA), op.call(m.use('canHaveCase')), op.get(codeB), op.call(m.use('canHaveCase')),
+                        op.i32or, op.get(seen), op.i32or, op.set(seen)
+                    ]),
                     op.get(codeA), op.get(codeB), op.i32ne,
                     op.if(VOID, [
                         op.i32(1), op.set(isDifferent),
                         toLowerCase(codeA, codeA), toLowerCase(codeB, codeB),
                         op.get(codeA), op.get(codeB), op.i32ne,
                         op.if(VOID, [
-                            // Until here everything was ASCII, or JavaScript has to decide.
-                            op.get(seen), op.i32(128), op.i32ltu,
+                            // Until here everything was simple, or JavaScript has to decide.
+                            op.get(seen), op.i32eqz,
                             op.ifLikely(VOID, [op.i32(0), op.return]),
                             op.get(0), op.get(1), op.call(m.js('equalText')), op.return
                         ])
                     ]),
                     increase(a, 2), increase(b, 2)
                 ),
-                op.get(seen), op.i32(128), op.i32geu,
+                op.get(seen),
                 op.get(lengthA), op.get(lengthB), op.i32ne, op.get(isDifferent), op.i32or, op.i32and,
                 op.ifUnlikely(VOID, [op.get(0), op.get(1), op.call(m.js('equalText')), op.return]),
                 op.get(lengthA), op.get(lengthB), op.i32eq
+            ];
+        }
+    },
+
+    // (UTF-16 code unit) -> 0 if it can't change when converting to lower case and nothing else becomes it, or if it is
+    // ASCII, for which toLowerCase() exists
+    canHaveCase: {
+        params: [I32], results: [I32],
+        make: () => {
+            // Most languages without upper case, and symbols
+            const ranges = [
+                [0, 0x7f], [0x588, 0x109f], [0x13fe, 0x1c7f], [0x2185, 0x24b5], [0x24ea, 0x2bff], [0x2d2e, 0xa63f],
+                [0xabc0, 0xd7ff], [0xe000, 0xfaff]
+            ];
+            return [
+                ranges.map(([from, to]) => [
+                    op.get(0), op.i32(from), op.i32sub, op.i32(to - from), op.i32leu,
+                    op.if(VOID, [op.i32(0), op.return])
+                ]),
+                op.i32(1)
             ];
         }
     },
@@ -933,7 +957,11 @@ const functions = {
                     op.get(a), op.i32load16u(), op.set(codeA),
                     op.get(b), op.i32load16u(), op.set(codeB),
                     op.get(codeA), op.get(codeB), op.i32or, op.i32(128), op.i32geu,
-                    op.ifUnlikely(VOID, [op.get(0), op.get(1), op.call(m.js('compareText')), op.return]),
+                    op.ifUnlikely(VOID, [
+                        op.get(codeA), op.call(m.use('canHaveCase')), op.get(codeB), op.call(m.use('canHaveCase')),
+                        op.i32or,
+                        op.if(VOID, [op.get(0), op.get(1), op.call(m.js('compareText')), op.return])
+                    ]),
                     toLowerCase(codeA, codeA), toLowerCase(codeB, codeB),
                     op.get(codeA), op.get(codeB), op.i32ne,
                     op.if(VOID, [op.get(codeA), op.get(codeB), op.i32sub, op.return]),
@@ -959,7 +987,10 @@ const functions = {
             const search = new Label();
             const next = new Label();
             const useJS = [op.get(0), op.get(1), op.call(m.js('containsText')), op.return];
-            const isNotASCII = local => [op.get(local), op.i32(128), op.i32geu, op.ifUnlikely(VOID, useJS)];
+            const checkCase = local => [
+                op.get(local), op.i32(128), op.i32geu,
+                op.ifUnlikely(VOID, [op.get(local), op.call(m.use('canHaveCase')), op.if(VOID, useJS)])
+            ];
             return [
                 op.get(1), op.i32(L.HANDLE_EMPTY), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
                 // JavaScript is faster with long strings if it has them already.
@@ -970,20 +1001,20 @@ const functions = {
                 entryOf(1), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.set(length),
                 op.get(0), op.call(m.use('chars')), op.tee(at),
                 entryOf(0), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
-                op.get(text), op.i32load16u(), op.set(first), isNotASCII(first), toLowerCase(first, first),
+                op.get(text), op.i32load16u(), op.set(first), checkCase(first), toLowerCase(first, first),
                 op.loop(search, VOID, op.block(next, VOID,
                     op.get(at), op.get(end), op.i32geu, op.if(VOID, [op.i32(0), op.return]),
-                    op.get(at), op.i32load16u(), op.set(code), isNotASCII(code), toLowerCase(code, code),
+                    op.get(at), op.i32load16u(), op.set(code), checkCase(code), toLowerCase(code, code),
                     op.get(code), op.get(first), op.i32ne, op.brIf(next),
                     op.i32(2), op.set(offset),
                     whileLoop(
                         [op.get(offset), op.get(length), op.i32ltu],
-                        // Even if the rest is too short, something that isn't ASCII could change that.
+                        // Even if the rest is too short, something with an unusual case could change that.
                         op.get(text), op.get(offset), op.i32add, op.i32load16u(), op.set(other),
-                        isNotASCII(other), toLowerCase(other, other),
+                        checkCase(other), toLowerCase(other, other),
                         op.get(at), op.get(offset), op.i32add, op.get(end), op.i32geu, op.brIf(next),
                         op.get(at), op.get(offset), op.i32add, op.i32load16u(), op.set(code),
-                        isNotASCII(code), toLowerCase(code, code),
+                        checkCase(code), toLowerCase(code, code),
                         op.get(code), op.get(other), op.i32ne, op.brIf(next),
                         increase(offset, 2)
                     ),

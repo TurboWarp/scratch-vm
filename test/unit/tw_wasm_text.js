@@ -125,7 +125,7 @@ const makeHandle = string => {
 
 const wasm = makeExports([
     'numberToString', 'parse', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
-    'equal', 'less', 'greater', 'equalText', 'equalToText', 'compareText', 'containsText',
+    'equal', 'less', 'greater', 'equalText', 'equalToText', 'compareText', 'containsText', 'canHaveCase',
     'letter', 'letterCode', 'listFind', 'colorToNumber', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
 ]);
 const text = handle => {
@@ -173,7 +173,7 @@ const randomNumber = () => {
 };
 const CHARACTERS = [
     'a', 'A', 'b', 'k', 'K', 'z', 'Z', ' ', '\t', '\0', '0', '1', '.', '-', '@', '[', '`', '{', '\x7f', '\x80', 'é', 'É',
-    'ß', 'İ', 'ı', '\u212a', 'Σ', 'σ', 'ς', '\ud83d', '\ude00', '\ufeff', '\xa0', '\u2028', 'Ω', '\uffff'
+    'ß', 'İ', 'ı', '\u212a', 'Σ', 'σ', 'ς', '\ud83d', '\ude00', '\ufeff', '\xa0', '\u2028', 'Ω', '\uffff', '日', 'ラ', '↪', 'ע', '한', '\ue000'
 ];
 const randomText = () => {
     let result = '';
@@ -285,6 +285,21 @@ test('casts', () => {
         same(text(wasm.join2(value, 'a')), `${value}a`, 'join2', [value]);
         same(wasm.equal(value, `${value}`), +(Cast.compare(value, `${value}`) === 0), 'equal', [value]);
     }
+});
+
+test('characters that never change their case', () => {
+    const changes = new Set();
+    for (let i = 0; i < 65536; i++) {
+        const lower = String.fromCharCode(i).toLowerCase();
+        if (lower === String.fromCharCode(i)) continue;
+        changes.add(i);
+        for (let j = 0; j < lower.length; j++) changes.add(lower.charCodeAt(j));
+    }
+    for (let i = 128; i < 65536; i++) {
+        if (wasm.canHaveCase(i) === 0) assert.ok(!changes.has(i) && !(i >= 0xd800 && i < 0xe000), i.toString(16));
+    }
+    assert.strictEqual(wasm.canHaveCase('日'.charCodeAt(0)), 0);
+    assert.strictEqual(wasm.canHaveCase('é'.charCodeAt(0)), 1);
 });
 
 test('comparisons', () => {
