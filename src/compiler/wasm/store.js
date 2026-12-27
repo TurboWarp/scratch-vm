@@ -167,6 +167,8 @@ class Store {
         this.threads = new Set();
         /** Whether any script reads the mouse from memory */
         this.usesMouse = false;
+        /** @type {Map<any, number>} */
+        this.watchedKeys = new Map();
         this.setTime(runtime.currentMSecs);
         /** How many scripts are currently on the stack */
         this.depth = 0;
@@ -188,10 +190,27 @@ class Store {
         this.F64[L.NOW >>> 3] = currentMSecs;
     }
 
-    /** Get the current state of the mouse. Call this whenever it could have changed. */
-    updateMouse () {
+    /**
+     * @param {*} key Input of the key pressed block
+     * @returns {number} Address of an i32 that is 1 while the key is pressed
+     */
+    watchKey (key) {
+        let address = this.watchedKeys.get(key);
+        if (typeof address === 'undefined') {
+            address = this.alloc(8);
+            this.watchedKeys.set(key, address);
+            this.I32[address >>> 2] = this.runtime.ioDevices.keyboard.getKeyIsDown(key) ? 1 : 0;
+        }
+        return address;
+    }
+
+    /** Get the current state of keyboard and mouse. Call this whenever it could have changed. */
+    updateInput () {
+        const {mouse, keyboard} = this.runtime.ioDevices;
+        for (const [key, address] of this.watchedKeys) {
+            this.I32[address >>> 2] = keyboard.getKeyIsDown(key) ? 1 : 0;
+        }
         if (!this.usesMouse) return;
-        const {mouse} = this.runtime.ioDevices;
         this.F64[L.MOUSE_X >>> 3] = mouse.getScratchX();
         this.F64[L.MOUSE_Y >>> 3] = mouse.getScratchY();
         this.I32[L.MOUSE_DOWN >>> 2] = mouse.getIsDown() ? 1 : 0;

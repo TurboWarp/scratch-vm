@@ -3,7 +3,13 @@
 const log = require('../../util/log');
 const jsexecute = require('../jsexecute');
 const {Store} = require('./store');
-const {WasmGenerator, UnsupportedError, STATUS_PAUSED, STATUS_RESUMED_FROM_PROMISE} = require('./wasmgen');
+const {
+    WasmGenerator,
+    UnsupportedError,
+    STATUS_PAUSED,
+    STATUS_RESUMED_FROM_PROMISE,
+    STATUS_IDLE
+} = require('./wasmgen');
 const blocks = require('./blocks');
 const L = require('./layout');
 
@@ -71,6 +77,8 @@ class RunningScript {
         this.capacity = 0;
         this.used = 0;
 
+        /** Resuming the script does nothing until something else changes. */
+        this.isIdle = false;
         /** The script has nothing to do before runtime.currentMSecs is this. */
         this.wakeAt = 0;
 
@@ -105,13 +113,14 @@ class RunningScript {
                 store.I32[L.SP >>> 2] = this.buffer + this.used;
                 store.I32[L.SP_LIMIT >>> 2] = this.buffer + this.capacity;
                 const status = this.func(this.target, this.used === 0 ? 0 : 1);
-                if (status !== STATUS_PAUSED) {
+                if (status !== STATUS_PAUSED && status !== STATUS_IDLE) {
                     success = true;
                     this.finished = true;
                     break;
                 }
                 this.used = store.I32[L.SP >>> 2] - this.buffer;
                 if (!this.isInternalPause) {
+                    this.isIdle = status === STATUS_IDLE;
                     this.wakeAt = store.F64[L.WAKE_AT >>> 3];
                     store.F64[L.WAKE_AT >>> 3] = 0;
                     success = true;
@@ -322,9 +331,11 @@ const createEnvironment = (store, sites) => {
     const step = () => {
         const script = current();
         const {done, value} = /** @type {Generator} */ (script.pending).next();
-        if (!done) return STATUS_PAUSED;
+        if (!done) {
+            // This waits for other scripts. If they don't do anything there is no reason to check again.
+            return script.pendingSite.kind === 'broadcastAndWait' ? STATUS_IDLE : STATUS_PAUSED;
+        }
         const site = script.pendingSite;
-        store.updateMouse();
         script.pending = null;
         script.pendingSite = null;
         if (site.hasResult) store.write(L.RESULT, value);
@@ -381,7 +392,6 @@ const createEnvironment = (store, sites) => {
             const stackFrame = {};
             blockUtility.init(thread, site.id, stackFrame);
             const returnValue = blockFunction(inputs, blockUtility);
-            store.updateMouse();
             if (thread.status === 0 /* STATUS_RUNNING */ && !isPromise(returnValue)) {
                 if (site.hasResult) store.write(L.RESULT, returnValue);
                 return 0;
@@ -510,7 +520,7 @@ const compileToWasm = (thread, ir) => {
             blocks.helpers[name].make(env) :
             createBlockFunction(env, (module === 'input' ? blocks.inputs : blocks.stacked)[name]);
     }
-    store.updateMouse();
+    store.updateInput();
     const module = new WebAssembly.Module(bytes);
     const instance = new WebAssembly.Instance(module, imports);
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));

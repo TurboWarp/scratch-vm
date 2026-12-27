@@ -91,6 +91,8 @@ class Mouse {
             const previousDownState = this._isDown;
             this._isDown = data.isDown;
 
+            if (this.runtime.wasmStore) this.runtime.wasmStore.updateInput();
+
             // Do not trigger if down state has not changed
             if (previousDownState === this._isDown) return;
 

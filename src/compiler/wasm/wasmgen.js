@@ -34,6 +34,12 @@ const STATUS_RETIRED = 2;
 /** The block is done, but its promise only just resolved. See StackOpcode.COMPATIBILITY_LAYER in jsgen */
 const STATUS_RESUMED_FROM_PROMISE = 3;
 
+/**
+ * Same as STATUS_PAUSED, but the script did nothing since it was resumed at the same place. It will do nothing again
+ * until something changes, like a variable or the time.
+ */
+const STATUS_IDLE = 4;
+
 /** Blocks whose result is NaN if one of their inputs is NaN */
 const ARITHMETIC = new Set([
     InputOpcode.OP_ADD, InputOpcode.OP_SUBTRACT, InputOpcode.OP_MULTIPLY, InputOpcode.OP_DIVIDE, InputOpcode.OP_MOD,
@@ -266,6 +272,12 @@ class FunctionGenerator {
         /** Where to resume. 0 when running normally. */
         this.place = this.exits ? this.func.local(I32) : -1;
         this.status = this.exits ? this.func.local(I32) : -1;
+        // To know when to use STATUS_IDLE. Blocks that run without screen refresh don't need it.
+        this.canBeIdle = this.exits && !script.isWarp;
+        /** Whether anything happened that could make the next iteration different */
+        this.busy = this.canBeIdle ? this.func.local(I32) : -1;
+        /** Place where the function was resumed */
+        this.resumedAt = this.canBeIdle ? this.func.local(I32) : -1;
         this.budget = -1;
         this.exitLabel = new Label();
         /** How many places there are */
@@ -430,6 +442,15 @@ class FunctionGenerator {
         return {state, endOfA: lost(a), endOfB: lost(b)};
     }
 
+    /**
+     * @param {any} node
+     * @returns {any} code to run before node. See STATUS_IDLE.
+     */
+    noteChanges (node) {
+        if (this.canBeIdle && this.analysis.effectsOf(node).changes) return [op.i32(1), op.set(this.busy)];
+        return [];
+    }
+
     // --- Atoms ---
 
     /**
@@ -538,7 +559,7 @@ class FunctionGenerator {
                 op.get(this.place), op.i32eqz,
                 op.if(VOID, [
                     flush,
-                    op.i32(STATUS_PAUSED), op.set(this.status),
+                    op.i32(this.canBeIdle ? STATUS_IDLE : STATUS_PAUSED), op.set(this.status),
                     op.i32(place), op.set(this.place),
                     op.br(this.exitLabel)
                 ]),
@@ -969,6 +990,9 @@ class FunctionGenerator {
         }
         }
 
+        if (input.opcode === InputOpcode.SENSING_KEY_DOWN && inputs.key.opcode === InputOpcode.CONSTANT) {
+            return [op.i32(0), op.i32load(generator.store.watchKey(inputs.key.inputs.value))];
+        }
         if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
         if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
         return [this.value(input), op.call(generator.use('toBoolean'))];
@@ -1402,6 +1426,11 @@ class FunctionGenerator {
             const {temporaries, savedTemporaries} = this;
             this.temporaries = [];
             this.savedTemporaries = [];
+            // Those with other blocks inside of them do this for their inputs.
+            const {opcode} = list[i];
+            if (opcode !== StackOpcode.CONTROL_IF_ELSE && opcode !== StackOpcode.CONTROL_WHILE) {
+                atoms.push(this.atom(this.noteChanges(list[i])));
+            }
             const [before, code] = this.collect(() => this.stacked(list[i], isLast && i === list.length - 1));
             atoms.push(...before);
             if (code.length) atoms.push(this.atom(code));
@@ -1426,6 +1455,7 @@ class FunctionGenerator {
             return [];
 
         case StackOpcode.CONTROL_IF_ELSE: {
+            this.before.push(this.atom(this.noteChanges(inputs.condition)));
             const condition = this.boolean(inputs.condition);
             this.before.push(this.ifAtom(
                 condition,
@@ -1475,7 +1505,7 @@ class FunctionGenerator {
             return [];
         }
         case StackOpcode.CONTROL_WAIT_UNTIL:
-            this.waitLoop(() => [this.boolean(inputs.condition), op.i32eqz]);
+            this.waitLoop(() => [this.boolean(inputs.condition), op.i32eqz], this.noteChanges(inputs.condition));
             return [];
 
         case StackOpcode.VAR_SET: {
@@ -1696,7 +1726,7 @@ class FunctionGenerator {
         const pause = [
             beforePause,
             this.storeVariables(header.dirty),
-            op.i32(STATUS_PAUSED), op.set(this.status),
+            op.i32(this.canBeIdle ? STATUS_IDLE : STATUS_PAUSED), op.set(this.status),
             op.i32(place), op.set(this.place),
             op.br(this.exitLabel)
         ];
@@ -1730,6 +1760,8 @@ class FunctionGenerator {
         const {inputs} = block;
         const canBeStuck = this.script.warpTimer || !!inputs.warpTimer;
         const nodes = [block];
+        // Counting is a change
+        const busy = this.canBeIdle ? [op.i32(1), op.set(this.busy)] : [];
 
         /** @type {any} Code at the end of an iteration */
         let step = [];
@@ -1747,7 +1779,7 @@ class FunctionGenerator {
                 const counter = this.savedTemporary(I32);
                 this.before.push(this.atom([op.i32(Math.round(+times.inputs.value)), op.set(counter)]));
                 condition = () => [op.get(counter), op.i32(0), op.i32gts];
-                step = [op.get(counter), op.i32(1), op.i32sub, op.set(counter)];
+                step = [busy, op.get(counter), op.i32(1), op.i32sub, op.set(counter)];
             } else {
                 const code = this.number(times);
                 const counter = this.savedTemporary(F64);
@@ -1756,7 +1788,7 @@ class FunctionGenerator {
                     code, isWhole ? [] : op.call(this.generator.use('round')), op.set(counter)
                 ]));
                 condition = () => [op.get(counter), op.f64(0), op.f64gt];
-                step = [op.get(counter), op.f64(1), op.f64sub, op.set(counter)];
+                step = [busy, op.get(counter), op.f64(1), op.f64sub, op.set(counter)];
             }
             break;
         }
@@ -1768,12 +1800,13 @@ class FunctionGenerator {
                 return [op.get(counter), count, op.f64lt];
             };
             start = () => [
-                op.get(counter), op.f64(1), op.f64add, op.set(counter),
+                busy, op.get(counter), op.f64(1), op.f64add, op.set(counter),
                 this.writeVariable(inputs.variable, op.get(counter))
             ];
             break;
         }
         case StackOpcode.CONTROL_WHILE:
+            step = this.noteChanges(inputs.condition);
             if (inputs.condition.opcode !== InputOpcode.CONSTANT || !Cast.toBoolean(inputs.condition.inputs.value)) {
                 condition = () => this.boolean(inputs.condition);
             }
@@ -1901,8 +1934,10 @@ class FunctionGenerator {
             op.if(VOID, [
                 op.i32(0), op.i32(0), op.i32load(L.SP), op.i32(size), op.i32sub, op.tee(pointer), op.i32store(L.SP),
                 op.get(pointer), op.i32load(), op.set(this.place),
+                this.canBeIdle ? [op.get(this.place), op.set(this.resumedAt)] : [],
                 load
             ]),
+            this.canBeIdle ? [op.get(1), op.i32eqz, op.set(this.busy)] : [],
             op.block(this.exitLabel, VOID, body, op.unreachable),
             op.get(this.status), op.i32(STATUS_RETIRED), op.i32eq,
             op.if(VOID, this.retire()),
@@ -1913,7 +1948,13 @@ class FunctionGenerator {
             save,
             op.get(pointer), op.get(this.place), op.i32store(),
             op.i32(0), op.get(pointer), op.i32(size), op.i32add, op.i32store(L.SP),
-            op.i32(STATUS_PAUSED)
+            this.canBeIdle ? [
+                op.i32(STATUS_IDLE), op.i32(STATUS_PAUSED),
+                op.get(this.busy), op.i32eqz,
+                op.get(this.place), op.get(this.resumedAt), op.i32eq, op.i32and,
+                op.get(this.status), op.i32(STATUS_IDLE), op.i32eq, op.i32and,
+                op.select
+            ] : op.i32(STATUS_PAUSED)
         ];
     }
 }
@@ -1923,5 +1964,6 @@ module.exports = {
     UnsupportedError,
     STATUS_PAUSED,
     STATUS_RETIRED,
-    STATUS_RESUMED_FROM_PROMISE
+    STATUS_RESUMED_FROM_PROMISE,
+    STATUS_IDLE
 };

@@ -2570,7 +2570,7 @@ class Runtime extends EventEmitter {
         this.redrawRequested = false;
         if (this.wasmStore) {
             this.wasmStore.cleanUp();
-            this.wasmStore.updateMouse();
+            this.wasmStore.updateInput();
         }
         this._pushMonitors();
         if (this.profiler !== null) {

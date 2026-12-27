@@ -100,6 +100,8 @@ class Sequencer {
 
             numActiveThreads = 0;
             let stoppedThread = false;
+            // Whether running all threads again would do anything
+            let isIdle = true;
             // Attempt to run each thread one time.
             const threads = this.runtime.threads;
             for (let i = 0; i < threads.length; i++) {
@@ -129,6 +131,7 @@ class Sequencer {
                     }
                     this.stepThread(activeThread);
                     activeThread.warpTimer = null;
+                    if (!(activeThread.generator && activeThread.generator.isIdle)) isIdle = false;
                 }
                 if (activeThread.status === Thread.STATUS_RUNNING) {
                     numActiveThreads++;
@@ -165,6 +168,10 @@ class Sequencer {
                 }
                 this.runtime.threads.length = nextActiveThread;
             }
+
+            // Time and input only change between steps. If no thread did anything in this tick, then they wouldn't in
+            // the next one either.
+            if (isIdle) break;
         }
 
         this.activeThread = null;

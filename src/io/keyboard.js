@@ -190,6 +190,7 @@ class Keyboard {
             }
             this._numeralKeyCodesToStringKey.set(keyCode, scratchKey);
         }
+        if (this.runtime.wasmStore) this.runtime.wasmStore.updateInput();
     }
 
     /**

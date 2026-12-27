@@ -1,6 +1,6 @@
 // @ts-check
 
-const {StackOpcode, InputOpcode} = require('../enums');
+const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const {IntermediateInput, IntermediateStack, IntermediateStackBlock} = require('../intermediate');
 const blocks = require('./blocks');
 
@@ -17,6 +17,30 @@ const variableKey = variable => (
         `other:${variable.target.id}:${variable.id}` :
         `${variable.scope}:${variable.id}`
 );
+
+/** Blocks that by themselves only decide what runs next */
+const UNCHANGING_BLOCKS = new Set([
+    StackOpcode.NOP,
+    StackOpcode.CONTROL_IF_ELSE,
+    StackOpcode.CONTROL_WHILE,
+    StackOpcode.CONTROL_WAIT_UNTIL
+]);
+
+/** Inputs that can have another value each time without anything else happening */
+const CHANGING_INPUTS = new Set([
+    InputOpcode.OP_RANDOM,
+    InputOpcode.PROCEDURE_CALL,
+    InputOpcode.COMPATIBILITY_LAYER,
+    InputOpcode.ADDON_CALL,
+    InputOpcode.SENSING_TIME_DATE,
+    InputOpcode.SENSING_TIME_WEEKDAY,
+    InputOpcode.SENSING_TIME_DAYS_SINCE_2000,
+    InputOpcode.SENSING_TIME_HOUR,
+    InputOpcode.SENSING_TIME_MINUTE,
+    InputOpcode.SENSING_TIME_MONTH,
+    InputOpcode.SENSING_TIME_SECOND,
+    InputOpcode.SENSING_TIME_YEAR
+]);
 
 /**
  * What some code does, not including the custom blocks that it calls.
@@ -42,6 +66,8 @@ class Effects {
         this.exits = false;
         /** Has a loop that should not go on forever */
         this.loops = false;
+        /** Running this again right after it could do something different, even if no other script runs in between */
+        this.changes = false;
     }
 
     /** @param {Effects} other */
@@ -54,6 +80,7 @@ class Effects {
         this.pauses = this.pauses || other.pauses;
         this.exits = this.exits || other.exits;
         this.loops = this.loops || other.loops;
+        this.changes = this.changes || other.changes;
     }
 }
 
@@ -128,6 +155,14 @@ class Analysis {
         }
 
         const isStacked = node instanceof IntermediateStackBlock;
+        if (isStacked ? !UNCHANGING_BLOCKS.has(opcode) : CHANGING_INPUTS.has(opcode)) {
+            result.changes = true;
+        } else if (!isStacked && opcode === InputOpcode.LIST_GET && !node.inputs.index.isConstant('last')) {
+            // Could be "random"
+            const {index} = node.inputs;
+            result.changes = result.changes ||
+                !index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN);
+        }
         switch (opcode) {
         case InputOpcode.VAR_GET:
             result.uses.set(variableKey(inputs.variable), inputs.variable);
