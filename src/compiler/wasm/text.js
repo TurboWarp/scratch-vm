@@ -1112,8 +1112,13 @@ const functions = {
             const other = f.local(I32);
             const offset = f.local(I32);
             const code = f.local(I32);
+            const caseBit = f.local(I32);
+            const pattern = f.local(I64);
+            const caseBits = f.local(I64);
+            const four = f.local(I64);
             const search = new Label();
             const next = new Label();
+            const EACH = 0x0001000100010001n;
             const useJS = [op.get(0), op.get(1), op.call(m.js('containsText')), op.return];
             const checkCase = local => [
                 op.get(local), op.i32(128), op.i32geu,
@@ -1130,7 +1135,37 @@ const functions = {
                 op.get(0), op.call(m.use('chars')), op.tee(at),
                 entryOf(0), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
                 op.get(text), op.i32load16u(), op.set(first), checkCase(first), toLowerCase(first, first),
+                // ASCII letters are the same in both cases except for this bit.
+                op.get(first), op.i32(97), op.i32sub, op.i32(26), op.i32ltu, op.i32(5), op.i32shl, op.tee(caseBit),
+                op.i64extendu, op.i64(EACH), op.i64mul, op.set(caseBits),
+                op.get(first), op.i64extendu, op.i64(EACH), op.i64mul, op.set(pattern),
                 op.loop(search, VOID, op.block(next, VOID,
+                    // Skip ASCII characters that are different from the first one, if possible four at once.
+                    op.get(first), op.i32(128), op.i32ltu, op.if(VOID, [
+                        whileLoop(
+                            [
+                                op.get(at), op.i32(8), op.i32add, op.get(end), op.i32leu,
+                                op.if(I32, [
+                                    op.get(at), op.i64load(), op.tee(four), op.i64(0xff80n * EACH), op.i64and,
+                                    // This has the highest bit of a character if it is 0 and all others are ASCII.
+                                    op.get(four), op.get(caseBits), op.i64or, op.get(pattern), op.i64xor, op.set(four),
+                                    op.i64(0x8000n * EACH), op.get(four), op.i64sub, op.i64(0x8000n * EACH), op.i64and,
+                                    op.i64or, op.i64eqz
+                                ], [op.i32(0)])
+                            ],
+                            increase(at, 8)
+                        ),
+                        whileLoop(
+                            [
+                                op.get(at), op.get(end), op.i32ltu,
+                                op.if(I32, [
+                                    op.get(at), op.i32load16u(), op.tee(code), op.i32(128), op.i32ltu,
+                                    op.get(code), op.get(caseBit), op.i32or, op.get(first), op.i32ne, op.i32and
+                                ], [op.i32(0)])
+                            ],
+                            increase(at, 2)
+                        )
+                    ]),
                     op.get(at), op.get(end), op.i32geu, op.if(VOID, [op.i32(0), op.return]),
                     op.get(at), op.i32load16u(), op.set(code), checkCase(code), toLowerCase(code, code),
                     op.get(code), op.get(first), op.i32ne, op.brIf(next),
