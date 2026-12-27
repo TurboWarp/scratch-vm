@@ -466,7 +466,7 @@ test('variables that are replaced', () => {
     // Running scripts could be using it
     original.variables.a = Variable.create('a', 'a', '', false);
     store.depth = 1;
-    assert.throws(() => store.addVariable(one, 'a'), /was replaced/);
+    assert.throws(() => store.addVariable(one, 'a'), /was replaced for only/);
     store.depth = 0;
     assert.strictEqual(store.addVariable(one, 'a'), slot);
 

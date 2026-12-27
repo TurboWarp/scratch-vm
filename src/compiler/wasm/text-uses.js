@@ -301,6 +301,8 @@ const convertLoadedText = (runtime, targets) => {
                     if (typeof value[i] === 'string') value[i] = uses.convert(use, value[i]);
                 }
             } else if (variable.type === Variable.SCALAR_TYPE && !variable.isCloud) {
+                // Its monitor rounds numbers after 6 digits but not text, and it could be shown later in the editor.
+                if (typeof value === 'string' && /\.\d{7}|e-/.test(value)) continue;
                 variable.value = uses.convert(variableUse(variable.name), value);
             }
         }

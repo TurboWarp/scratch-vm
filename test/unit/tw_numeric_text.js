@@ -150,3 +150,14 @@ test('scripts that were already compiled keep text after another sprite gets a b
     assert.strictEqual(stage.variables[id].value, '2');
     assert.ok(sprite.blocks._cache.compiledScripts.size > 0);
 });
+
+test('loaded variables look the same if their monitor is shown later', async () => {
+    const vm = new VirtualMachine();
+    vm.setCompilerOptions({wasm: true});
+    await vm.loadProject(project([{
+        variables: {long: '0.12345678', small: '1e-7', short: '0.5'},
+        lists: {list: ['0.12345678']}
+    }]));
+    const values = Object.values(vm.runtime.getTargetForStage().variables).map(({name, value}) => [name, value]);
+    assert.deepStrictEqual(Object.fromEntries(values), {long: '0.12345678', small: '1e-7', short: 0.5, list: [0.12345678]});
+});
