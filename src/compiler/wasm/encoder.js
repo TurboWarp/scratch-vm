@@ -167,6 +167,8 @@ const op = {
     ifUnlikely: (type, then, otherwise) => hinted(0, op.if(type, then, otherwise)),
     br: label => ({t: 2, op: 0x0c, label}),
     brIf: label => ({t: 2, op: 0x0d, label}),
+    /** Rarely jumps */
+    brIfUnlikely: label => ({t: 2, op: 0x0d, label, hint: 0}),
     /** @param {Callable} callable */
     call: callable => ({t: 3, callable}),
     return: [0x0f],
@@ -328,6 +330,7 @@ const encodeCode = (code, out, labels, hints) => {
         } else if (item.t === 2) {
             const index = labels.lastIndexOf(item.label);
             if (index === -1) throw new Error('wasm: branch to a label that is not around it');
+            if (typeof item.hint === 'number') hints.push([out.length, item.hint]);
             out.byte(item.op);
             out.uleb(labels.length - 1 - index);
         } else if (item.t === 3) {

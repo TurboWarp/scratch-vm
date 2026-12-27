@@ -567,6 +567,35 @@ const functions = {
         }
     },
 
+    // (list, index in any form)
+    listGet: {
+        params: [I32, F64], results: [F64],
+        make: (m, f) => {
+            const index = f.local(I32);
+            return [
+                op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32eq,
+                op.if(F64, EMPTY, [
+                    op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add, op.f64load()
+                ])
+            ];
+        }
+    },
+
+    // (list, index in any form, value)
+    listReplace: {
+        params: [I32, F64, F64], results: [],
+        make: (m, f) => {
+            const index = f.local(I32);
+            return [
+                op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32ne,
+                op.if(VOID, [
+                    op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add,
+                    op.get(2), op.f64store()
+                ])
+            ];
+        }
+    },
+
     listPush: {
         params: [I32, F64], results: [],
         make: (m, f) => {

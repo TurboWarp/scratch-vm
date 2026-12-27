@@ -1089,16 +1089,24 @@ class FunctionGenerator {
         const [a, b] = this.operands([[left, 'v'], [right, 'v']]);
         const aLocal = this.temporary(F64);
         const bLocal = this.temporary(F64);
-        const checkA = isNumber(left) ? [] : [op.get(aLocal), op.get(aLocal), op.f64eq];
-        const checkB = isNumber(right) ? [] : [op.get(bLocal), op.get(bLocal), op.f64eq];
+        const difference = this.temporary(F64);
+        // Comparisons are false if something is not a number, because then it is NaN. So if one is true, both are
+        // numbers, and only if the opposite isn't true either is there more to do. Browsers turn this into plain
+        // branches if the result is used by one.
+        const isOpposite = slowName === 'equal' ? [
+            // Only NaN isn't equal to itself. Infinity - Infinity can't happen here.
+            op.get(aLocal), op.get(bLocal), op.f64sub, op.tee(difference), op.get(difference), op.f64eq
+        ] : [op.get(aLocal), op.get(bLocal), slowName === 'less' ? op.f64ge : op.f64le];
         return [
             a, op.set(aLocal), b, op.set(bLocal),
-            checkA, checkB, checkA.length && checkB.length ? op.i32and : [],
-            op.ifLikely(
-                I32,
-                [op.get(aLocal), op.get(bLocal), instruction],
-                [op.get(aLocal), op.get(bLocal), op.call(this.generator.use(slowName))]
-            )
+            op.get(aLocal), op.get(bLocal), instruction,
+            op.if(I32, op.i32(1), [
+                isOpposite,
+                op.ifLikely(
+                    I32, op.i32(0),
+                    [op.get(aLocal), op.get(bLocal), op.call(this.generator.use(slowName))]
+                )
+            ])
         ];
     }
 
@@ -1291,24 +1299,54 @@ class FunctionGenerator {
         return [list.pointer, index, op.i32(extra), op.call(this.generator.use('listIndex'))];
     }
 
+    /**
+     * Do something with an item of a list if its index is a whole number and it exists.
+     * @param {any} variable The list
+     * @param {number} index Local variable with a value that can be anything
+     * @param {any} type of the result
+     * @param {(address: any) => any} access
+     * @param {any} otherwise code for all other cases
+     * @returns {any} code
+     */
+    listItem (variable, index, type, access, otherwise) {
+        const {data, length, prepare} = this.listLocals(variable);
+        const at = this.temporary(I32);
+        const done = new Label();
+        const slow = new Label();
+        return [
+            prepare,
+            op.block(done, type,
+                op.block(slow, VOID,
+                    // Adding this moves whole numbers to the lower half of the bits. That is much faster than
+                    // converting them, but has to be checked.
+                    op.get(index), op.f64(2 ** 52), op.f64add, op.i64reinterpret, op.i32wrap, op.tee(at),
+                    op.f64converts, op.get(index), op.f64ne, op.brIfUnlikely(slow),
+                    op.get(at), op.i32(1), op.i32sub, op.tee(at), op.get(length), op.i32geu, op.brIfUnlikely(slow),
+                    access([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add]),
+                    op.br(done)
+                ),
+                otherwise
+            )
+        ];
+    }
+
     /** @param {IntermediateInput} index */
     hasNumericIndex (index) {
         return index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN);
     }
 
     /**
-     * @param {IntermediateInput} index For which hasNumericIndex is true
+     * @param {IntermediateInput} index A constant for which hasNumericIndex is true
      * @returns {any} code that leaves i32 starting at 0. Might not exist.
      */
     zeroBasedIndex (index) {
-        if (index.opcode === InputOpcode.CONSTANT) {
-            const value = Math.trunc(+index.inputs.value) || 0;
-            return op.i32(value >= 1 && value < 2 ** 31 ? value - 1 : -1);
-        }
-        const number = index.opcode === InputOpcode.CAST_NUMBER_INDEX ? index.inputs.target : index;
-        // NaN becomes 0
-        const code = this.kind(number) === 'n' ? this.number(number) : this.number(number.toType(InputType.NUMBER));
-        return [code, op.i32truncu, op.i32(1), op.i32sub];
+        const value = Math.trunc(+index.inputs.value) || 0;
+        return op.i32(value >= 1 && value < 2 ** 31 ? value - 1 : -1);
+    }
+
+    /** @param {IntermediateInput} index */
+    withoutIndexCast (index) {
+        return index.opcode === InputOpcode.CAST_NUMBER_INDEX ? index.inputs.target : index;
     }
 
     /** @param {IntermediateInput} input */
@@ -1316,6 +1354,7 @@ class FunctionGenerator {
         const {inputs} = input;
         const list = this.list(inputs.list);
         const at = this.temporary(I32);
+        const isLast = inputs.index.isConstant('last');
         // Only call this after compiling the index, because that could contain something that changes the list.
         const access = () => {
             const {data, length, prepare} = this.listLocals(inputs.list);
@@ -1327,26 +1366,24 @@ class FunctionGenerator {
                 ], EMPTY)
             ];
         };
-        if (inputs.index.isConstant('last')) {
+        if (isLast) {
             return [
                 list.pointer, op.call(this.generator.use('listLength')), op.i32(1), op.i32sub, op.set(at),
                 access()
             ];
         }
-        if (this.hasNumericIndex(inputs.index)) {
+        if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
             const index = this.zeroBasedIndex(inputs.index);
             return [index, op.set(at), access()];
         }
-        const index = this.value(inputs.index);
+        const index = this.value(this.withoutIndexCast(inputs.index));
         const local = this.temporary(F64);
         return [
-            index, op.tee(local), op.get(local), op.f64eq,
-            op.if(I32,
-                [op.get(local), op.i32truncu, op.i32(1), op.i32sub],
-                this.listIndex(list, op.get(local), 0)
-            ),
-            op.set(at),
-            access()
+            index, op.set(local),
+            this.listItem(
+                inputs.list, local, F64, address => [address, op.f64load()],
+                [list.pointer, op.get(local), op.call(this.generator.use('listGet'))]
+            )
         ];
     }
 
@@ -1728,21 +1765,19 @@ class FunctionGenerator {
                     ])
                 ];
             };
-            if (this.hasNumericIndex(inputs.index) && !this.analysis.canExit(inputs.item)) {
+            if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
                 const index = this.zeroBasedIndex(inputs.index);
                 const value = this.value(inputs.item);
                 return [index, op.set(at), value, op.set(item), access()];
             }
-            const [index, value] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+            const [index, value] = this.operands([[this.withoutIndexCast(inputs.index), 'v'], [inputs.item, 'v']]);
             const local = this.temporary(F64);
             return [
                 index, op.set(local), value, op.set(item),
-                op.get(local), op.get(local), op.f64eq,
-                op.if(I32,
-                    [op.get(local), op.i32truncu, op.i32(1), op.i32sub],
-                    this.listIndex(list, op.get(local), 0)
-                ),
-                op.set(at), access()
+                this.listItem(
+                    inputs.list, local, VOID, address => [address, op.get(item), op.f64store()],
+                    [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
+                )
             ];
         }
 
