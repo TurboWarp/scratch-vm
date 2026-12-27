@@ -240,7 +240,7 @@ const functions = {
         }
     },
 
-    // (address of color, saturation, and brightness from 0 to 100) -> 0xRRGGBB. The color can't be NaN.
+    // (address of color, saturation, and brightness from 0 to 100) -> 0xRRGGBB. The color has to be finite.
     // Color.hsvToRgb
     hsvToColor: {
         params: [I32], results: [I32],
@@ -385,8 +385,8 @@ const functions = {
                     // MathUtil.wrapClamp(value, 0, 100)
                     op.get(1), op.get(1), op.f64(101), op.f64div, op.f64floor, op.f64(101), op.f64mul, op.f64sub,
                     op.tee(1), op.get(1), op.f64ne,
-                    // It was infinite. Colors with NaN are rare, so only JavaScript can do them.
-                    op.if(VOID, [
+                    // It was infinite. JavaScript does everything with NaN, because colors here are integers.
+                    op.ifUnlikely(VOID, [
                         self, op.f64(Infinity), op.i32(0), op.get(3), op.call(m.js('penSetParamSlow')), op.return
                     ])
                 ], [
@@ -397,9 +397,8 @@ const functions = {
 
                 op.get(3), op.i32(PEN_PARAMS.indexOf('transparency')), op.i32eq,
                 op.if(VOID, [self, op.call(m.use('penUpdateAlpha')), op.return]),
-                // The color could have been NaN before
-                self, op.f64load(L.PEN_COLOR), self, op.f64load(L.PEN_COLOR), op.f64ne,
-                op.if(VOID, [self, op.get(1), op.i32(0), op.get(3), op.call(m.js('penSetParamSlow')), op.return]),
+                self, op.f64load(L.PEN_COLOR), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz,
+                op.ifUnlikely(VOID, [self, op.get(1), op.i32(0), op.get(3), op.call(m.js('penSetParamSlow')), op.return]),
                 self, self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('hsvToColor')),
                 op.call(m.use('penSetDrawnColor')),
                 self, op.call(m.use('penUpdateAlpha'))
