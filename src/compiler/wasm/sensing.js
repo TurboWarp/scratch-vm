@@ -16,7 +16,7 @@ const L = require('./layout');
  *
  * TOUCHING_TARGET is 0 while something might be different than at the time of the last question. Most of that is only
  * known to JavaScript: scratch-render calls forget() for all changes. Things that WebAssembly did without telling
- * JavaScript so far are in the list of DIRTY_TARGETS or in the list of pen lines, see motion.js.
+ * JavaScript so far are in the list of DIRTY_TARGETS or in the lists of pen lines and stamps, see motion.js.
  */
 
 const originalIsTouchingColor = RenderedTarget.prototype.isTouchingColor;
@@ -283,8 +283,9 @@ const functions = {
             return [
                 op.block(useJS, VOID,
                     global(L.TOUCHING_TARGET), op.get(0), op.i32ne, op.brIf(useJS),
-                    // No pen lines are waiting
+                    // No pen lines or stamps are waiting
                     global(L.PEN_NEXT), op.i32(m.store.motion.penLines), op.i32ne, op.brIf(useJS),
+                    global(L.STAMP_NEXT), global(L.STAMP_START), op.i32ne, op.brIf(useJS),
                     // Nothing about another sprite, or about this one except for its position, is waiting.
                     op.get(0), op.i32load(L.TARGET_DIRTY),
                     op.if(VOID, [

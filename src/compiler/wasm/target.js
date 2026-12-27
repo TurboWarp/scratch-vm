@@ -155,6 +155,7 @@ class WasmRenderedTarget extends RenderedTarget {
         I32[(this._address + L.TARGET_SIMPLE) >>> 2] = 0;
         I32[(this._address + L.TARGET_COSTUMES) >>> 2] = 0;
         I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
+        I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
     }
 
     noteForeignCode () {
@@ -181,6 +182,22 @@ class WasmRenderedTarget extends RenderedTarget {
     onDirectionChanged () {
         // Extensions can do this without changing the direction of the target.
         if (!this.runtime.wasmStore.motion.isFlushing) this.forgetReach();
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onPositionChanged () {
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetPlace();
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onStampChanged () {
+        if (!this.runtime.wasmStore.motion.isFlushing) {
+            this._memory.I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
+        }
     }
 
     /** The Drawable might be somewhere else now. */

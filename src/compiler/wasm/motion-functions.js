@@ -471,8 +471,121 @@ const functions = {
             op.get(1), op.i32(EFFECTS.indexOf('brightness')), op.i32eq,
             op.if(VOID, [op.get(2), op.f64(-100), op.f64max, op.f64(100), op.f64min, op.set(2)]),
             self, op.get(1), op.i32(3), op.i32shl, op.i32add, op.get(2), op.f64store(L.TARGET_EFFECTS),
+            self, op.i32load(L.TARGET_CAN_STAMP),
+            op.if(VOID, [self, op.get(1), op.get(2), op.call(m.use('setStampEffect'))]),
             self, op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.call(m.use('markDirty'))
         ]
+    },
+
+    // (target, index in EFFECTS, value): what Drawable.updateEffect does with the bits and uniforms for shaders. The
+    // calculations are from ShaderManager in scratch-render.
+    setStampEffect: {
+        params: [I32, I32, F64], results: [],
+        make: (m, f) => {
+            const uniform = f.local(F64);
+            const value = [op.get(2)];
+            const limited = (low, high) => [value, op.f64(low), op.f64max, op.f64(high), op.f64min];
+            /** Order in StampBuffer, and code for the value of the uniform */
+            const converters = {
+                color: [0, [
+                    // Remainder of the division by 1
+                    value, op.f64(200), op.f64div, op.tee(uniform),
+                    op.get(uniform), op.f64trunc, op.f64sub, op.get(uniform), op.f64copysign
+                ]],
+                fisheye: [3, [op.f64(0), value, op.f64(100), op.f64add, op.f64(100), op.f64div, op.f64max]],
+                whirl: [4, [value, op.f64neg, op.f64(Math.PI), op.f64mul, op.f64(180), op.f64div]],
+                pixelate: [5, [value, op.f64abs, op.f64(10), op.f64div]],
+                mosaic: [6, [
+                    value, op.f64abs, op.f64(10), op.f64add, op.f64(10), op.f64div, op.call(m.use('round')),
+                    op.f64(512), op.f64min, op.f64(1), op.f64max
+                ]],
+                brightness: [1, [limited(-100, 100), op.f64(100), op.f64div]],
+                ghost: [2, [op.f64(1), limited(0, 100), op.f64(100), op.f64div, op.f64sub]]
+            };
+            return [
+                self,
+                self, op.i32load(L.TARGET_STAMP_EFFECTS), op.i32(1), op.get(1), op.i32shl, op.i32(-1), op.i32xor, op.i32and,
+                // 0 and NaN switch the effect off.
+                value, op.f64abs, op.f64(0), op.f64gt, op.get(1), op.i32shl, op.i32or,
+                op.i32store(L.TARGET_STAMP_EFFECTS),
+                EFFECTS.map((name, i) => {
+                    const [place, code] = converters[name];
+                    return [
+                        op.get(1), op.i32(i), op.i32eq,
+                        op.if(VOID, [
+                            self, code, op.f32demote, op.f32store(L.TARGET_STAMP_EFFECTS + 4 + (place * 4)), op.return
+                        ])
+                    ];
+                })
+            ];
+        }
+    },
+
+    // Scratch3PenBlocks._stamp
+    stamp: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const costume = f.local(I32);
+            const direction = f.local(F64);
+            const size = f.local(F64);
+            const width = f.local(F64);
+            const scale = f.local(F64);
+            // See Drawable.setPosition
+            const rounded = property => [
+                op.i32(0), op.i32load(L.HIGH_QUALITY),
+                op.if(F64, [self, op.f64load(property)], [self, op.f64load(property), op.call(m.use('round'))]),
+                op.f32demote
+            ];
+            return [
+                op.i32(0), op.i32load(L.CAN_STAMP), self, op.i32load(L.TARGET_CAN_STAMP), op.i32and,
+                self, op.i32load(L.TARGET_IN_PLACE), op.i32and,
+                op.if(I32, [
+                    self, op.call(m.use('costume')), op.set(costume),
+                    self, op.f64load(L.TARGET_SIZE), op.f64abs, op.f32demote, op.f64promote,
+                    op.i32(0), op.f64load(L.PEN_QUALITY), op.f64mul, op.tee(scale),
+                    op.get(costume), op.f64load(L.COSTUME_STAMP_LOW), op.f64gt,
+                    op.get(scale), op.get(costume), op.f64load(L.COSTUME_STAMP_HIGH), op.f64le, op.i32and
+                ], op.i32(0)),
+                op.i32eqz,
+                op.ifUnlikely(VOID, [
+                    self, op.call(m.js('stampSlow')), op.i32eqz, op.if(VOID, op.return),
+                    self, op.call(m.use('costume')), op.set(costume)
+                ]),
+
+                op.i32(0), op.i32load(L.STAMP_NEXT), op.tee(at),
+                op.i32(0), op.i32load(L.STAMP_LIMIT), op.i32eq,
+                op.ifUnlikely(VOID, [op.call(m.js('flushMotion')), op.i32(0), op.i32load(L.STAMP_NEXT), op.set(at)]),
+                addPending(L.PENDING_CHANGES),
+                requestRedraw,
+
+                // RenderedTarget._getRenderedDirectionAndScale
+                self, op.f64load(L.TARGET_DIRECTION), op.set(direction),
+                self, op.f64load(L.TARGET_SIZE), op.tee(size), op.set(width),
+                self, op.i32load(L.TARGET_ROTATION_STYLE),
+                op.if(VOID, [
+                    self, op.i32load(L.TARGET_ROTATION_STYLE), op.i32(L.ROTATION_LEFT_RIGHT), op.i32eq,
+                    op.get(direction), op.f64(0), op.f64lt, op.i32and,
+                    op.if(VOID, [op.get(size), op.f64neg, op.set(width)]),
+                    op.f64(90), op.set(direction)
+                ]),
+
+                op.get(at), op.get(costume), op.i32load(L.COSTUME_SKIN), op.i32store(L.STAMP_SKIN),
+                // In floats
+                op.get(at),
+                op.i32(0), op.i32load(L.PEN_NEXT), op.i32(m.store.motion.penLines), op.i32sub, op.i32(2), op.i32shru,
+                op.i32store(L.STAMP_LINES_BEFORE),
+                op.get(at), op.get(direction), op.f64store(L.STAMP_DIRECTION),
+                op.get(at), rounded(L.TARGET_X), op.f32store(L.STAMP_X),
+                op.get(at), rounded(L.TARGET_Y), op.f32store(L.STAMP_Y),
+                op.get(at), op.get(width), op.f32demote, op.f32store(L.STAMP_SCALE_X),
+                op.get(at), op.get(size), op.f32demote, op.f32store(L.STAMP_SCALE_Y),
+                [0, 8, 16, 24].map(i => [
+                    op.get(at), self, op.i64load(L.TARGET_STAMP_EFFECTS + i), op.i64store(L.STAMP_EFFECTS + i)
+                ]),
+                op.i32(0), op.get(at), op.i32(L.STAMP_SIZE), op.i32add, op.i32store(L.STAMP_NEXT)
+            ];
+        }
     },
 
     // (target, index in EFFECTS) -> value
@@ -1073,6 +1186,7 @@ const stacked = {
 
     [StackOpcode.PEN_DOWN]: ({generator}) => [self, op.call(generator.use('penDown'))],
     [StackOpcode.PEN_UP]: ({generator}) => [self, op.call(generator.use('penUp'))],
+    [StackOpcode.PEN_STAMP]: ({generator}) => [self, op.call(generator.use('stamp'))],
     [StackOpcode.PEN_COLOR_SET]: (func, {inputs: {color}}) => (
         func.kind(color) === 'n' ?
             [self, func.number(color), op.call(func.generator.use('penSetColor'))] :
