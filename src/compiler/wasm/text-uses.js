@@ -33,6 +33,8 @@ const SENSITIVE_INPUTS = new Map([
 /** Blocks from extensions could do anything with their inputs, except for these. */
 const KNOWN_BLOCKS = /^(argument|control|data|event|looks|math|motion|operator|pen|procedures|sensing|sound)_|^(text|note|colour_picker|matrix)$/;
 
+const ANY_INPUT = '*';
+
 /** @param {string} name */
 const variableUse = name => `variable:${name}`;
 /** @param {string} name */
@@ -111,6 +113,8 @@ const analyze = (target, runtime) => {
         sources.add(source);
     };
 
+    /** @type {Map<string, string>} */
+    const sensitiveInputs = new Map();
     for (const id in blocks) {
         const block = blocks[id];
         const {opcode, inputs} = block;
@@ -138,11 +142,17 @@ const analyze = (target, runtime) => {
             continue;
         }
         }
-        const sensitiveInput = SENSITIVE_INPUTS.get(opcode);
-        if (sensitiveInput) {
-            addSensitive(inputs[sensitiveInput]);
-        } else if (!KNOWN_BLOCKS.test(opcode)) {
+        // Projects have many thousand blocks, but only a few different ones.
+        let sensitiveInput = sensitiveInputs.get(opcode);
+        if (typeof sensitiveInput === 'undefined') {
+            sensitiveInput = SENSITIVE_INPUTS.get(opcode) || (KNOWN_BLOCKS.test(opcode) ? '' : ANY_INPUT);
+            sensitiveInputs.set(opcode, sensitiveInput);
+        }
+        if (sensitiveInput === '') continue;
+        if (sensitiveInput === ANY_INPUT) {
             for (const name in inputs) addSensitive(inputs[name]);
+        } else {
+            addSensitive(inputs[sensitiveInput]);
         }
     }
     return flow;

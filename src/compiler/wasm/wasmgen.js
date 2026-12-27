@@ -2495,8 +2495,12 @@ class FunctionGenerator {
         default:
             return code || this.value(input);
         }
-        // Something could depend on this never being a number.
-        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code || this.value(input);
+        if (this.isAlways(input, InputType.NUMBER_OR_NAN)) return code || this.value(input);
+        // Something could depend on a variable never being a number.
+        const isItem = use.startsWith(listUse(''));
+        if (!isItem && (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY)) {
+            return code || this.value(input);
+        }
         if (!code) {
             if (
                 input.opcode === InputOpcode.LIST_GET &&
