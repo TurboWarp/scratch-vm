@@ -34,6 +34,49 @@ const storeArg = (index, value) => [op.i32(0), value, op.f64store(L.ARGS + (inde
 
 const EMPTY = op.f64bits(L.HANDLE_EMPTY, L.TAG_STRING);
 
+/** @param {any} value code for f64 */
+const isEmpty = value => [value, op.i64reinterpret, EMPTY, op.i64reinterpret, op.i64eq];
+
+/**
+ * Copy items within a list. For a few items a loop is faster than memory.copy.
+ * @param {any} f
+ * @param {number} to Local variable with address
+ * @param {number} from Local variable with address
+ * @param {number} count Local variable with number of items
+ */
+const moveItems = (f, to, from, count) => {
+    const forwards = new Label();
+    const backwards = new Label();
+    const item = loop => [
+        op.get(to), op.get(count), op.i32(3), op.i32shl, op.i32add,
+        op.get(from), op.get(count), op.i32(3), op.i32shl, op.i32add,
+        op.i64load(), op.i64store(), op.br(loop)
+    ];
+    const end = f.local(I32);
+    return [
+        op.get(count), op.i32(24), op.i32gtu,
+        op.if(VOID, [
+            op.get(to), op.get(from), op.get(count), op.i32(3), op.i32shl, op.memoryCopy
+        ], [
+            op.get(to), op.get(from), op.i32gtu,
+            op.if(VOID, [
+                // Last item first
+                op.loop(backwards, VOID, op.get(count), op.if(VOID, [
+                    op.get(count), op.i32(1), op.i32sub, op.set(count), item(backwards)
+                ]))
+            ], [
+                op.get(from), op.get(count), op.i32(3), op.i32shl, op.i32add, op.set(end),
+                op.loop(forwards, VOID, op.get(from), op.get(end), op.i32ltu, op.if(VOID, [
+                    op.get(to), op.get(from), op.i64load(), op.i64store(),
+                    op.get(to), op.i32(8), op.i32add, op.set(to),
+                    op.get(from), op.i32(8), op.i32add, op.set(from),
+                    op.br(forwards)
+                ]))
+            ])
+        ])
+    ];
+};
+
 /**
  * @param {any} m
  * @param {Func} f
@@ -169,6 +212,8 @@ const functions = {
                     ]),
                     op.get(entry), op.f64load(L.STRING_COMPARE), op.return
                 ]),
+                op.get(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
+                op.if(VOID, [lowWord(op.get(0)), op.f64convertu, op.return]),
                 op.f64(NaN)
             ];
         }
@@ -205,6 +250,9 @@ const functions = {
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
                 op.get(b), op.get(b), op.f64sub, op.f64(0), op.f64eq,
                 highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, op.i32and, op.i32or,
+                // Booleans can be equal to "true" and "false"
+                highWord(op.get(0)), op.i32(L.TAG_BOOLEAN), op.i32ne, op.i32and,
+                highWord(op.get(1)), op.i32(L.TAG_BOOLEAN), op.i32ne, op.i32and,
                 op.if(VOID, [op.i32(0), op.return]),
 
                 highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
@@ -253,10 +301,11 @@ const functions = {
                 op.get(a), op.f64eq,
                 op.get(1), op.call(m.use('toComparable')), op.tee(b),
                 op.get(b), op.f64eq, op.i32and,
-                op.if(I32,
-                    [op.get(a), op.get(b), op.f64lt],
-                    [storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('lessSlow'))]
-                )
+                op.if(VOID, [op.get(a), op.get(b), op.f64lt, op.return]),
+                // Empty text is less than all other text
+                isEmpty(op.get(0)), op.if(VOID, [isEmpty(op.get(1)), op.i32eqz, op.return]),
+                isEmpty(op.get(1)), op.if(VOID, [op.i32(0), op.return]),
+                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('lessSlow'))
             ];
         }
     },
@@ -271,10 +320,10 @@ const functions = {
                 op.get(a), op.f64eq,
                 op.get(1), op.call(m.use('toComparable')), op.tee(b),
                 op.get(b), op.f64eq, op.i32and,
-                op.if(I32,
-                    [op.get(a), op.get(b), op.f64gt],
-                    [storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('greaterSlow'))]
-                )
+                op.if(VOID, [op.get(a), op.get(b), op.f64gt, op.return]),
+                isEmpty(op.get(1)), op.if(VOID, [isEmpty(op.get(0)), op.i32eqz, op.return]),
+                isEmpty(op.get(0)), op.if(VOID, [op.i32(0), op.return]),
+                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('greaterSlow'))
             ];
         }
     },
@@ -477,29 +526,44 @@ const functions = {
     listInsert: {
         params: [I32, I32, F64], results: [],
         make: (m, f) => {
-            const at = f.local(I32);
+            const data = f.local(I32);
             const length = f.local(I32);
+            const to = f.local(I32);
+            const from = f.local(I32);
+            const count = f.local(I32);
             return [
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
-                op.get(1), op.i32eqz,
-                op.get(0), op.i32load(L.LIST_DATA), op.get(0), op.i32load(L.LIST_BASE), op.i32gtu, op.i32and,
+                op.get(0), op.i32load(L.LIST_LENGTH), op.set(length),
+
+                // Move what is in front of the new item if that is less
+                op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
                 op.if(VOID, [
-                    // There is space before the first item
-                    op.get(0), op.get(0), op.i32load(L.LIST_DATA), op.i32(8), op.i32sub, op.tee(at),
-                    op.i32store(L.LIST_DATA),
-                    op.get(at), op.get(2), op.f64store(),
-                    op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH),
-                    op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32add,
-                    op.i32store(L.LIST_CAPACITY),
-                    op.return
+                    op.get(0), op.i32load(L.LIST_DATA), op.get(0), op.i32load(L.LIST_BASE), op.i32eq,
+                    op.get(length), op.i32(64), op.i32gtu, op.i32and,
+                    op.if(VOID, [op.get(0), op.call(m.js('listGrowFront'))]),
+                    op.get(0), op.i32load(L.LIST_DATA), op.tee(from),
+                    op.get(0), op.i32load(L.LIST_BASE), op.i32gtu,
+                    op.if(VOID, [
+                        op.get(from), op.i32(8), op.i32sub, op.tee(to), op.set(data),
+                        op.get(1), op.set(count),
+                        moveItems(f, to, from, count),
+                        op.get(data), op.get(1), op.i32(3), op.i32shl, op.i32add, op.get(2), op.f64store(),
+                        op.get(0), op.get(data), op.i32store(L.LIST_DATA),
+                        op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH),
+                        op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32add,
+                        op.i32store(L.LIST_CAPACITY),
+                        op.return
+                    ])
                 ]),
-                op.get(0), op.i32load(L.LIST_LENGTH), op.tee(length),
-                op.get(0), op.i32load(L.LIST_CAPACITY), op.i32eq,
+
+                op.get(length), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32eq,
                 op.if(VOID, [op.get(0), op.call(m.js('listGrow'))]),
-                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.set(at),
-                op.get(at), op.i32(8), op.i32add, op.get(at),
-                op.get(length), op.get(1), op.i32sub, op.i32(3), op.i32shl, op.memoryCopy,
-                op.get(at), op.get(2), op.f64store(),
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.tee(from),
+                op.set(data),
+                op.get(from), op.i32(8), op.i32add, op.set(to),
+                op.get(length), op.get(1), op.i32sub, op.set(count),
+                moveItems(f, to, from, count),
+                op.get(data), op.get(2), op.f64store(),
                 op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH)
             ];
         }
@@ -509,22 +573,31 @@ const functions = {
     listDelete: {
         params: [I32, I32], results: [],
         make: (m, f) => {
-            const at = f.local(I32);
             const length = f.local(I32);
+            const to = f.local(I32);
+            const from = f.local(I32);
+            const count = f.local(I32);
             return [
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
                 op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(1), op.i32sub, op.tee(length),
                 op.i32store(L.LIST_LENGTH),
-                op.get(1), op.i32eqz,
+
+                // Move what is in front of the item if that is less
+                op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
                 op.if(VOID, [
-                    op.get(0), op.get(0), op.i32load(L.LIST_DATA), op.i32(8), op.i32add, op.i32store(L.LIST_DATA),
+                    op.get(0), op.i32load(L.LIST_DATA), op.tee(from), op.i32(8), op.i32add, op.set(to),
+                    op.get(0), op.get(to), op.i32store(L.LIST_DATA),
                     op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32sub,
                     op.i32store(L.LIST_CAPACITY),
+                    op.get(1), op.set(count),
+                    moveItems(f, to, from, count),
                     op.return
                 ]),
-                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.tee(at),
-                op.get(at), op.i32(8), op.i32add,
-                op.get(length), op.get(1), op.i32sub, op.i32(3), op.i32shl, op.memoryCopy
+
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.tee(to),
+                op.i32(8), op.i32add, op.set(from),
+                op.get(length), op.get(1), op.i32sub, op.set(count),
+                moveItems(f, to, from, count)
             ];
         }
     },

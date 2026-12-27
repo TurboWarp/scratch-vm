@@ -524,6 +524,25 @@ class Store {
         this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(newBase) / 8);
     }
 
+    /**
+     * Make space before the first item of a list so that inserting something there doesn't have to move all others.
+     * @param {number} list Address of header
+     */
+    growListFront (list) {
+        const header = list >>> 2;
+        const length = this.I32[header + (L.LIST_LENGTH >>> 2)];
+        const data = this.U32[header + (L.LIST_DATA >>> 2)];
+        const base = this.U32[header + (L.LIST_BASE >>> 2)];
+        const before = (length >>> 1) + 8;
+        const newBase = this.alloc((before + length + 8) * 8);
+        const newData = newBase + (before * 8);
+        this.U8.copyWithin(newData, data, data + (length * 8));
+        if (base !== 0) this.free(base);
+        this.U32[header + (L.LIST_DATA >>> 2)] = newData;
+        this.U32[header + (L.LIST_BASE >>> 2)] = newBase;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(newBase) / 8) - before;
+    }
+
     // --- Variables ---
 
     /**

@@ -500,6 +500,10 @@ class FunctionGenerator {
      * @returns {any} code to run before node. See STATUS_IDLE.
      */
     noteChanges (node) {
+        if (this.canBeIdle && node.opcode === StackOpcode.VAR_SET && !node.inputs.variable.isCloud) {
+            // Setting a variable to the value it already has is not a change. See stacked()
+            return this.noteChanges(node.inputs.value);
+        }
         if (this.canBeIdle && this.analysis.effectsOf(node).changes) return [op.i32(1), op.set(this.busy)];
         return [];
     }
@@ -1631,7 +1635,21 @@ class FunctionGenerator {
 
         case StackOpcode.VAR_SET: {
             const value = this.value(inputs.value);
-            const code = this.writeVariable(inputs.variable, value);
+            let compare = [];
+            if (this.canBeIdle) {
+                const old = this.temporary(F64);
+                compare = [
+                    this.readVariable(inputs.variable), op.set(old),
+                    [], // value goes here
+                    op.get(this.slot(inputs.variable).local), op.i64reinterpret,
+                    op.get(old), op.i64reinterpret, op.i64ne, op.get(this.busy), op.i32or, op.set(this.busy)
+                ];
+            }
+            let code = this.writeVariable(inputs.variable, value);
+            if (compare.length) {
+                compare[2] = code;
+                code = compare;
+            }
             if (inputs.variable.isCloud) {
                 return [
                     code, this.flush(), storeArg(0, op.get(this.slot(inputs.variable).local)),

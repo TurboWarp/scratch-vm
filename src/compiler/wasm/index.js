@@ -102,46 +102,67 @@ class RunningScript {
         const {store} = this;
         if (store.runtime.currentMSecs < this.wakeAt) return NOT_DONE;
         this.wakeAt = 0;
+        if (store.depth !== 0) return this.nextNested();
+
+        store.currentScript = this;
+        store.depth = 1;
+        try {
+            return this.run();
+        } catch (e) {
+            // Generators can't be resumed after an error either.
+            this.release();
+            throw e;
+        } finally {
+            store.depth = 0;
+        }
+    }
+
+    /**
+     * Same as next() while another script is on the stack, for example because it started a hat block.
+     */
+    nextNested () {
+        const {store} = this;
         const oldPointer = store.I32[L.SP >>> 2];
         const oldLimit = store.I32[L.SP_LIMIT >>> 2];
         const oldScript = store.currentScript;
         store.currentScript = this;
         store.depth++;
-        let success = false;
         try {
-            for (;;) {
-                store.I32[L.SP >>> 2] = this.buffer + this.used;
-                store.I32[L.SP_LIMIT >>> 2] = this.buffer + this.capacity;
-                const status = this.func(this.target, this.used === 0 ? 0 : 1);
-                if (status !== STATUS_PAUSED && status !== STATUS_IDLE) {
-                    success = true;
-                    this.finished = true;
-                    break;
-                }
-                this.used = store.I32[L.SP >>> 2] - this.buffer;
-                if (!this.isInternalPause) {
-                    this.isIdle = status === STATUS_IDLE;
-                    this.wakeAt = store.F64[L.WAKE_AT >>> 3];
-                    store.F64[L.WAKE_AT >>> 3] = 0;
-                    success = true;
-                    return NOT_DONE;
-                }
-                this.isInternalPause = false;
-                if (store.depth === 1 && store.shouldCollect()) store.collect();
-            }
+            return this.run();
+        } catch (e) {
+            this.release();
+            throw e;
         } finally {
             store.depth--;
             store.currentScript = oldScript;
             store.I32[L.SP >>> 2] = oldPointer;
             store.I32[L.SP_LIMIT >>> 2] = oldLimit;
-            if (!success) {
-                // There was an error. Generators can't be resumed after that either.
-                this.finished = true;
-            }
-            if (this.finished) this.release();
         }
-        store.runtime.sequencer.retireThread(this.thread);
-        return DONE;
+    }
+
+    run () {
+        const {store} = this;
+        for (;;) {
+            store.I32[L.SP >>> 2] = this.buffer + this.used;
+            store.I32[L.SP_LIMIT >>> 2] = this.buffer + this.capacity;
+            const status = this.func(this.target, this.used === 0 ? 0 : 1);
+            if (status !== STATUS_PAUSED && status !== STATUS_IDLE) {
+                this.used = 0;
+                this.release();
+                store.runtime.sequencer.retireThread(this.thread);
+                return DONE;
+            }
+            // Views could have changed because the memory was grown
+            this.used = store.I32[L.SP >>> 2] - this.buffer;
+            if (!this.isInternalPause) {
+                this.isIdle = status === STATUS_IDLE;
+                this.wakeAt = store.F64[L.WAKE_AT >>> 3];
+                if (this.wakeAt !== 0) store.F64[L.WAKE_AT >>> 3] = 0;
+                return NOT_DONE;
+            }
+            this.isInternalPause = false;
+            if (store.depth === 1 && store.shouldCollect()) store.collect();
+        }
     }
 
     /**
