@@ -381,6 +381,13 @@ class Motion {
             target.effects[EFFECTS[i]] = value;
             this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
         }
+        if ((dirty & L.DIRTY_CLEARED) !== 0) {
+            for (const name of Object.keys(target.effects)) {
+                if (EFFECTS.includes(name)) continue;
+                target.effects[name] = 0;
+                this.runtime.renderer.updateDrawableEffect(target.drawableID, name, 0);
+            }
+        }
     }
 
     // --- Costumes ---
@@ -881,6 +888,17 @@ const helpers = {
             if (motion.prepareSimple(self, T)) return 1;
             const name = EFFECTS[effect];
             self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
+            return 0;
+        }
+    },
+    clearEffectsSlow: {
+        params: 'i', result: 'i',
+        make: ({store, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T)) return 1;
+            self.clearEffects();
             return 0;
         }
     },

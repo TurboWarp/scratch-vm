@@ -317,6 +317,8 @@ module.exports = {
     DIRTY_VISIBLE: 16,
     /** The bits for the other effects follow */
     DIRTY_EFFECT: 32,
+    /** All effects, also those that extensions added */
+    DIRTY_CLEARED: 32 << 7,
 
     ROTATION_ALL_AROUND: 0,
     ROTATION_NONE: 1,

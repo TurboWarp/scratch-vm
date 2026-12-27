@@ -25,6 +25,17 @@ const forgetShape = [
     self, op.i32(0), op.i32store(L.FENCE_READY)
 ];
 
+/**
+ * Rounding errors are larger far away, and something could be infinite. JavaScript does the fencing then.
+ * @param {any} size code for the sum of all sizes
+ * @returns {any} code that leaves i32: 1 if WebAssembly can do it
+ */
+const canBeFenced = size => [
+    size, op.f64(Infinity), op.f64lt,
+    self, op.f64load(L.TARGET_X), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
+    self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and
+];
+
 const requestRedraw = [op.i32(0), op.i32(1), op.i32store(L.REDRAW)];
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: any) => any}>} */
@@ -91,22 +102,24 @@ const functions = {
                 ])
             ];
 
-            return [
+            const isInReach = [
                 op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
                 op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
-                op.i32and, op.i32eqz,
+                op.i32and
+            ];
+
+            return [
+                isInReach, op.i32eqz,
                 op.ifUnlikely(VOID, [
-                    self, op.i32load(L.FENCE_READY), op.i32eqz,
-                    op.if(I32, [self, op.call(m.use('fitShape'))], op.i32(1)),
-                    // Positions that are NaN can't be fenced here
-                    op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
-                    op.if(I32, [
-                        // fitShape might have found out that this position is fine
-                        op.i32(1), op.i32(2),
-                        op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
-                        op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
-                        op.i32and, op.select
-                    ], [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))]),
+                    self, op.f64load(L.TARGET_REACH_X), op.f64(-Infinity), op.f64eq,
+                    op.if(I32, [self, op.call(m.use('fitReach')), op.if(I32, isInReach, op.i32(0))], op.i32(0)),
+                    op.if(I32, op.i32(1), [
+                        self, op.i32load(L.FENCE_READY), op.i32eqz,
+                        op.if(I32, [self, op.call(m.use('fitShape'))], op.i32(1)),
+                        // Positions that are NaN can't be fenced here
+                        op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
+                        op.if(I32, op.i32(2), [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))])
+                    ]),
                     op.tee(how), op.i32eqz, op.if(VOID, op.return),
                     op.get(how), op.i32(2), op.i32eq,
                     op.if(VOID, [
@@ -166,7 +179,64 @@ const functions = {
         }
     },
 
-    // Calculate everything that setXY needs from the size, costume, and direction of a target, like Drawable does.
+    // Find out where a target certainly doesn't have to be fenced. This does not depend on its direction.
+    // (target) -> 1, or 0 if only JavaScript can do it
+    fitReach: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const costume = f.local(I32);
+            const size = f.local(F64);
+            const width = f.local(F64);
+            const height = f.local(F64);
+            const centerX = f.local(F64);
+            const centerY = f.local(F64);
+            const half = f.local(F64);
+            const outsideX = f.local(F64);
+            const outsideY = f.local(F64);
+            const reach = f.local(F64);
+            const scaled = [op.get(size), op.f64mul, op.f64abs];
+            return [
+                self, op.i32load(L.TARGET_COSTUMES), op.i32eqz,
+                self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
+                op.if(VOID, [op.i32(0), op.return]),
+
+                op.i32(0), op.i32load(L.FENCING), op.i32eqz,
+                op.if(VOID, [
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
+                    op.i32(1), op.return
+                ]),
+
+                // Drawable._calculateFenceReach. This doesn't have to be exact, only never too large.
+                self, op.call(m.use('costume')), op.set(costume),
+                self, op.f64load(L.TARGET_SIZE), op.f64(100), op.f64div, op.set(size),
+                op.get(costume), op.f64load(L.COSTUME_WIDTH), scaled, op.f64(2), op.f64div, op.set(width),
+                op.get(costume), op.f64load(L.COSTUME_HEIGHT), scaled, op.f64(2), op.f64div, op.set(height),
+                op.get(costume), op.f64load(L.COSTUME_X), scaled, op.set(centerX),
+                op.get(costume), op.f64load(L.COSTUME_Y), scaled, op.set(centerY),
+                op.get(width), op.get(height), op.f64add, op.set(half),
+                canBeFenced([op.get(half), op.get(centerX), op.f64add, op.get(centerY), op.f64add]),
+                op.i32eqz, op.if(VOID, [op.i32(0), op.return]),
+
+                op.get(centerX), op.get(width), op.f64sub, op.set(outsideX),
+                op.get(centerY), op.get(height), op.f64sub, op.set(outsideY),
+                op.get(outsideX), op.get(outsideY), op.f64max, op.f64(0), op.f64le,
+                op.if(F64, [op.get(outsideX), op.get(outsideY), op.f64max, op.f64neg], [
+                    op.get(outsideX), op.f64(0), op.f64max, op.tee(outsideX), op.get(outsideX), op.f64mul,
+                    op.get(outsideY), op.f64(0), op.f64max, op.tee(outsideY), op.get(outsideY), op.f64mul,
+                    op.f64add, op.f64sqrt, op.f64neg
+                ]),
+                op.f64(15), op.get(half), op.f64min, op.f64sub,
+                op.get(centerX), op.get(centerY), op.f64add, op.f64neg, op.f64max,
+                op.f64(1), op.get(half), op.f64(1e-5), op.f64mul, op.f64max, op.f64sub, op.set(reach),
+                self, op.i32(0), op.f64load(L.STAGE_RIGHT), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_X),
+                self, op.i32(0), op.f64load(L.STAGE_TOP), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_Y),
+                op.i32(1)
+            ];
+        }
+    },
+
+    // Calculate everything that fencing a target needs from its size, costume, and direction, like Drawable does.
     // (target) -> 1, or 0 if only JavaScript can do it
     fitShape: {
         params: [I32], results: [I32],
@@ -182,10 +252,6 @@ const functions = {
             const centerY = f.local(F64);
             const cos = f.local(F64);
             const sin = f.local(F64);
-            const half = f.local(F64);
-            const outsideX = f.local(F64);
-            const outsideY = f.local(F64);
-            const reach = f.local(F64);
             const f32 = [op.f32demote, op.f64promote];
             const halfOf = (size, part) => [
                 op.f64(0.5), op.get(size), op.get(part), op.f64mul, f32, op.f64mul, op.f64abs
@@ -194,13 +260,6 @@ const functions = {
                 self, op.i32load(L.TARGET_COSTUMES), op.i32eqz,
                 self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
                 op.if(VOID, [op.i32(0), op.return]),
-
-                op.i32(0), op.i32load(L.FENCING), op.i32eqz,
-                op.if(VOID, [
-                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
-                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
-                    op.i32(1), op.return
-                ]),
 
                 // RenderedTarget._getRenderedDirectionAndScale
                 self, op.i32load(L.TARGET_ROTATION_STYLE), op.set(style),
@@ -225,6 +284,11 @@ const functions = {
                 op.set(centerX),
                 op.get(costume), op.f64load(L.COSTUME_Y), op.get(scaleY), op.f64mul, op.f64(100), op.f64div, op.f64neg,
                 f32, op.set(centerY),
+                canBeFenced([
+                    op.get(width), op.f64abs, op.get(height), op.f64abs, op.f64add,
+                    op.get(centerX), op.f64abs, op.f64add, op.get(centerY), op.f64abs, op.f64add
+                ]),
+                op.i32eqz, op.if(VOID, [op.i32(0), op.return]),
 
                 // Drawable._calculateTransform and getFenceShape
                 self, op.f64load(L.TARGET_ROTATED), op.get(direction), op.f64ne,
@@ -237,32 +301,6 @@ const functions = {
                 op.f64add, op.f64store(L.FENCE_X),
                 self, op.get(sin), op.get(centerX), op.f64mul, op.get(cos), op.get(centerY), op.f64mul,
                 op.f64add, op.f64store(L.FENCE_Y),
-
-                // Drawable._calculateFenceReach. This doesn't have to be exact, only never too large.
-                op.get(width), op.f64abs, op.f64(2), op.f64div, op.set(width),
-                op.get(height), op.f64abs, op.f64(2), op.f64div, op.set(height),
-                op.get(centerX), op.f64abs, op.set(centerX),
-                op.get(centerY), op.f64abs, op.set(centerY),
-                op.get(width), op.get(height), op.f64add, op.set(half),
-                // Rounding errors are larger far away, and something could be infinite.
-                op.get(half), op.get(centerX), op.f64add, op.get(centerY), op.f64add, op.f64(Infinity), op.f64lt,
-                self, op.f64load(L.TARGET_X), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
-                self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
-                op.i32eqz, op.if(VOID, [forgetShape, op.i32(0), op.return]),
-
-                op.get(centerX), op.get(width), op.f64sub, op.set(outsideX),
-                op.get(centerY), op.get(height), op.f64sub, op.set(outsideY),
-                op.get(outsideX), op.get(outsideY), op.f64max, op.f64(0), op.f64le,
-                op.if(F64, [op.get(outsideX), op.get(outsideY), op.f64max, op.f64neg], [
-                    op.get(outsideX), op.f64(0), op.f64max, op.tee(outsideX), op.get(outsideX), op.f64mul,
-                    op.get(outsideY), op.f64(0), op.f64max, op.tee(outsideY), op.get(outsideY), op.f64mul,
-                    op.f64add, op.f64sqrt, op.f64neg
-                ]),
-                op.f64(15), op.get(half), op.f64min, op.f64sub,
-                op.get(centerX), op.get(centerY), op.f64add, op.f64neg, op.f64max,
-                op.f64(1), op.get(half), op.f64(1e-5), op.f64mul, op.f64max, op.f64sub, op.set(reach),
-                self, op.i32(0), op.f64load(L.STAGE_RIGHT), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_X),
-                self, op.i32(0), op.f64load(L.STAGE_TOP), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_Y),
                 self, op.i32(1), op.i32store(L.FENCE_READY),
                 op.i32(1)
             ];
@@ -474,6 +512,25 @@ const functions = {
             self, op.i32load(L.TARGET_CAN_STAMP),
             op.if(VOID, [self, op.get(1), op.get(2), op.call(m.use('setStampEffect'))]),
             self, op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.call(m.use('markDirty'))
+        ]
+    },
+
+    // RenderedTarget.clearEffects
+    clearEffects: {
+        params: [I32], results: [],
+        make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
+            op.ifUnlikely(VOID, [self, op.call(m.js('clearEffectsSlow')), op.i32eqz, op.if(VOID, op.return)]),
+            EFFECTS.map((_, i) => [self, op.f64(0), op.f64store(L.TARGET_EFFECTS + (i * 8))]),
+            self, op.i32load(L.TARGET_CAN_STAMP),
+            op.if(VOID, [
+                self, op.i32(0), op.i32store(L.TARGET_STAMP_EFFECTS),
+                // Same as setStampEffect with 0
+                [0, 0, 1, 1, -0, 0, 1].map((uniform, i) => [
+                    self, op.f64(uniform), op.f32demote, op.f32store(L.TARGET_STAMP_EFFECTS + 4 + (i * 4))
+                ])
+            ]),
+            self, op.i32(L.DIRTY_CLEARED | (((1 << EFFECTS.length) - 1) * L.DIRTY_EFFECT)), op.call(m.use('markDirty'))
         ]
     },
 
@@ -1217,6 +1274,7 @@ const stacked = {
     },
     [StackOpcode.LOOKS_SHOW]: ({generator}) => [self, op.i32(1), op.call(generator.use('setVisible'))],
     [StackOpcode.LOOKS_HIDE]: ({generator}) => [self, op.i32(0), op.call(generator.use('setVisible'))],
+    [StackOpcode.LOOKS_EFFECT_CLEAR]: ({generator}) => [self, op.call(generator.use('clearEffects'))],
     [StackOpcode.LOOKS_EFFECT_SET]: (func, {inputs: {effect, value}}) => {
         const index = EFFECTS.indexOf(effect);
         if (index === -1) return null;

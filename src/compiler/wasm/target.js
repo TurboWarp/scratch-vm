@@ -69,6 +69,7 @@ const MOVING_FUNCTIONS = [
     'setSize',
     'setCostume',
     'setEffect',
+    'clearEffects',
     'setVisible',
     'emitVisualChange',
     '_getRenderedDirectionAndScale'
