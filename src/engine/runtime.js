@@ -2568,7 +2568,10 @@ class Runtime extends EventEmitter {
             }
         }
         this.redrawRequested = false;
-        if (this.wasmStore) this.wasmStore.cleanUp();
+        if (this.wasmStore) {
+            this.wasmStore.cleanUp();
+            this.wasmStore.updateMouse();
+        }
         this._pushMonitors();
         if (this.profiler !== null) {
             if (stepThreadsProfilerId === -1) {
@@ -3483,6 +3486,7 @@ class Runtime extends EventEmitter {
      */
     updateCurrentMSecs () {
         this.currentMSecs = Date.now();
+        if (this.wasmStore) this.wasmStore.setTime(this.currentMSecs);
     }
 
     updatePrivacy () {

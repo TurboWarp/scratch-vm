@@ -17,7 +17,6 @@ const {globalState} = jsexecute;
 const WARP_TIME = 500;
 
 const DONE = Object.freeze({done: true, value: void 0});
-// eslint-disable-next-line no-undefined
 const NOT_DONE = Object.freeze({done: false, value: undefined});
 
 /**
@@ -72,6 +71,9 @@ class RunningScript {
         this.capacity = 0;
         this.used = 0;
 
+        /** The script has nothing to do before runtime.currentMSecs is this. */
+        this.wakeAt = 0;
+
         /** The current pause is not a pause of the thread. It should go on immediately. */
         this.isInternalPause = false;
         this.checks = 0;
@@ -90,6 +92,8 @@ class RunningScript {
     next () {
         if (this.finished) return DONE;
         const {store} = this;
+        if (store.runtime.currentMSecs < this.wakeAt) return NOT_DONE;
+        this.wakeAt = 0;
         const oldPointer = store.I32[L.SP >>> 2];
         const oldLimit = store.I32[L.SP_LIMIT >>> 2];
         const oldScript = store.currentScript;
@@ -108,6 +112,8 @@ class RunningScript {
                 }
                 this.used = store.I32[L.SP >>> 2] - this.buffer;
                 if (!this.isInternalPause) {
+                    this.wakeAt = store.F64[L.WAKE_AT >>> 3];
+                    store.F64[L.WAKE_AT >>> 3] = 0;
                     success = true;
                     return NOT_DONE;
                 }
@@ -318,6 +324,7 @@ const createEnvironment = (store, sites) => {
         const {done, value} = /** @type {Generator} */ (script.pending).next();
         if (!done) return STATUS_PAUSED;
         const site = script.pendingSite;
+        store.updateMouse();
         script.pending = null;
         script.pendingSite = null;
         if (site.hasResult) store.write(L.RESULT, value);
@@ -374,6 +381,7 @@ const createEnvironment = (store, sites) => {
             const stackFrame = {};
             blockUtility.init(thread, site.id, stackFrame);
             const returnValue = blockFunction(inputs, blockUtility);
+            store.updateMouse();
             if (thread.status === 0 /* STATUS_RUNNING */ && !isPromise(returnValue)) {
                 if (site.hasResult) store.write(L.RESULT, returnValue);
                 return 0;
@@ -415,8 +423,15 @@ const createEnvironment = (store, sites) => {
  */
 const createBlockFunction = (env, definition) => {
     const func = definition.make(env);
-    if (definition.result === 'v' || definition.result === 's') {
-        const {store} = env;
+    const {store} = env;
+    if (definition.result === 's') {
+        return (T, a, b) => {
+            const string = func(T, a, b);
+            store.U32[L.RESULT >>> 2] = store.constant(string);
+            store.U32[(L.RESULT + 4) >>> 2] = L.TAG_STRING;
+        };
+    }
+    if (definition.result === 'v') {
         return (T, a, b) => store.write(L.RESULT, func(T, a, b));
     }
     return func;
@@ -495,6 +510,7 @@ const compileToWasm = (thread, ir) => {
             blocks.helpers[name].make(env) :
             createBlockFunction(env, (module === 'input' ? blocks.inputs : blocks.stacked)[name]);
     }
+    store.updateMouse();
     const module = new WebAssembly.Module(bytes);
     const instance = new WebAssembly.Instance(module, imports);
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));

@@ -29,9 +29,20 @@ module.exports = {
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
+    /** f64: runtime.currentMSecs */
+    NOW: 40,
+    /** f64, f64, i32: the mouse */
+    MOUSE_X: 2112,
+    MOUSE_Y: 2120,
+    MOUSE_DOWN: 2128,
+    /** f64: NOW when the current thread should run again */
+    WAKE_AT: 48,
     /** f64[1280]: sinTable from tw-trig.js */
     SIN_TABLE: 4096,
-    HEAP: 4096 + (1280 * 8),
+    /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
+    POWER_TABLE: 4096 + (1280 * 8),
+    POWERS: 32,
+    HEAP: 4096 + (1280 * 8) + (72 * 8),
 
     // String table entries
     STRING_SHIFT: 5,
@@ -51,6 +62,8 @@ module.exports = {
     STRING_PARSED: 1,
     /** JavaScript's conversion to number is NaN */
     STRING_IS_NAN: 2,
+    /** Scratch's conversion to boolean is false */
+    STRING_IS_FALSE: 8,
     /** Never garbage */
     STRING_PINNED: 4,
 

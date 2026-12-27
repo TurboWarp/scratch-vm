@@ -2,7 +2,6 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const Cast = require('../../util/cast');
-const Timer = require('../../util/timer');
 const Trig = require('../../util/tw-trig');
 
 /**
@@ -16,7 +15,7 @@ const Trig = require('../../util/tw-trig');
  *   c: color (arrives as 0xRRGGBB)
  *   k: string constant that is written in the block, like the name of an effect (arrives as handle)
  *   o: name of a target that is written in the block (arrives as index, see env.site)
- * Results: n, s, b, v, or undefined for command blocks.
+ * Results: n, s (only for strings that there are not many of, like names), b, v, or undefined for command blocks.
  *
  * Effect on variables that the script currently keeps in WebAssembly's local variables:
  *   touches undefined: the block doesn't look at variables
@@ -77,18 +76,6 @@ const inputs = {
         result: 'n',
         make: ({target}) => T => limitPrecision(target(T).y)
     },
-    [InputOpcode.SENSING_MOUSE_DOWN]: {
-        result: 'b',
-        make: ({runtime}) => () => runtime.ioDevices.mouse.getIsDown()
-    },
-    [InputOpcode.SENSING_MOUSE_X]: {
-        result: 'n',
-        make: ({runtime}) => () => runtime.ioDevices.mouse.getScratchX()
-    },
-    [InputOpcode.SENSING_MOUSE_Y]: {
-        result: 'n',
-        make: ({runtime}) => () => runtime.ioDevices.mouse.getScratchY()
-    },
     [InputOpcode.OP_RANDOM]: {
         args: [['low', 'v'], ['high', 'v']], result: 'n',
         make: ({runtime, arg}) => () => runtime.ext_scratch3_operators._random(arg(0), arg(1))
@@ -131,8 +118,8 @@ const inputs = {
             const self = target(T);
             if (self.isStage) return 10000;
             const menu = arg(0);
-            let targetX = 0;
-            let targetY = 0;
+            let targetX;
+            let targetY;
             if (menu === '_mouse_') {
                 targetX = runtime.ioDevices.mouse.getScratchX();
                 targetY = runtime.ioDevices.mouse.getScratchY();
@@ -187,16 +174,8 @@ const inputs = {
         args: [['object', 'o']], result: 'n',
         make: ({site}) => (T, o) => (site(o) ? site(o).size : 0)
     },
-    [InputOpcode.SENSING_OF_VAR]: {
-        args: [['object', 'o'], ['property', 'k']], result: 'v', touches: 'read',
-        make: ({site, string}) => (T, o, property) => {
-            const target = site(o);
-            const variable = target && target.lookupVariableByNameAndType(string(property), '', true);
-            return variable ? variable.value : 0;
-        }
-    },
     [InputOpcode.SENSING_USERNAME]: {
-        result: 'v',
+        result: 's',
         make: ({runtime}) => () => runtime.ioDevices.userData.getUsername()
     },
     [InputOpcode.SENSING_TIMER_GET]: {
@@ -586,24 +565,7 @@ const helpers = {
         }
     },
     stopAll: {params: '', result: '', make: ({runtime}) => () => runtime.stopAll()},
-    startWait: {
-        params: '', result: '',
-        make: ({runtime, globalState}) => () => {
-            const timer = new Timer({now: () => runtime.currentMSecs});
-            timer.start();
-            globalState.thread.timer = timer;
-            runtime.requestRedraw();
-        }
-    },
-    waiting: {
-        params: 'f', result: 'i',
-        make: ({globalState}) => duration => {
-            const {thread} = globalState;
-            if (thread.timer.timeElapsed() < duration) return 1;
-            thread.timer = null;
-            return 0;
-        }
-    },
+    requestRedraw: {params: '', result: '', make: ({runtime}) => () => runtime.requestRedraw()},
     // Blocks that can pause. These return 0 if the block is done, otherwise see RunningScript
     startSite: {params: 'ii', result: 'i', make: ({control}) => control.startSite},
     resumeSite: {params: '', result: 'i', make: ({control}) => control.resumeSite},

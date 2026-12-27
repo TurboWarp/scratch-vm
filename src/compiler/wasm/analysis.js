@@ -8,7 +8,15 @@ const blocks = require('./blocks');
  * @fileoverview Find out what scripts do to variables and whether they can stop early.
  */
 
-const variableKey = variable => `${variable.scope}:${variable.id}`;
+/**
+ * @param {any} variable From an IR node, or from ofVariable() in wasmgen
+ * @returns {string}
+ */
+const variableKey = variable => (
+    variable.scope === 'other' ?
+        `other:${variable.target.id}:${variable.id}` :
+        `${variable.scope}:${variable.id}`
+);
 
 /**
  * What some code does, not including the custom blocks that it calls.
@@ -66,9 +74,11 @@ class Analysis {
     /**
      * @param {any[]} scripts IntermediateScripts
      * @param {Record<string, any>} procedures IntermediateScripts by variant
+     * @param {(input: any) => any} ofVariable Find the variable of a SENSING_OF_VAR
      */
-    constructor (scripts, procedures) {
+    constructor (scripts, procedures, ofVariable) {
         this.procedures = procedures;
+        this.ofVariable = ofVariable;
         /** @type {Map<any, Effects>} */
         this.effects = new Map();
         /** @type {Map<any, ScriptInfo>} */
@@ -122,6 +132,14 @@ class Analysis {
         case InputOpcode.VAR_GET:
             result.uses.set(variableKey(inputs.variable), inputs.variable);
             break;
+        case InputOpcode.SENSING_OF_VAR: {
+            const variable = this.ofVariable(node);
+            if (variable) {
+                if (variable.isOwnSprite) result.readsAll = true;
+                else result.uses.set(variableKey(variable), variable);
+            }
+            return result;
+        }
         case StackOpcode.VAR_SET:
             result.uses.set(variableKey(inputs.variable), inputs.variable);
             result.sets.add(variableKey(inputs.variable));

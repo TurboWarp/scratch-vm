@@ -1,7 +1,9 @@
 // @ts-check
 
-const {I32, F64, VOID, Label, Func, op} = require('./encoder');
+const {I32, F64, VOID, Label, op} = require('./encoder');
 const L = require('./layout');
+
+/** @typedef {import('./encoder').Func} Func */
 
 /**
  * @fileoverview Functions written in WebAssembly that generated scripts use. Each module gets its own copy of the ones
@@ -127,6 +129,13 @@ const functions = {
             op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.f64(0), op.f64ne, op.return]),
             highWord(op.get(0)), op.i32(L.TAG_BOOLEAN), op.i32eq,
             op.if(VOID, [lowWord(op.get(0)), op.return]),
+            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+            op.if(VOID, [
+                stringEntry(lowWord(op.get(0))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and,
+                op.i32eqz, op.if(VOID, [lowWord(op.get(0)), op.call(m.js('parse'))]),
+                stringEntry(lowWord(op.get(0))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_FALSE), op.i32and,
+                op.i32eqz, op.return
+            ]),
             storeArg(0, op.get(0)), op.call(m.js('otherToBoolean'))
         ]
     },
@@ -190,6 +199,13 @@ const functions = {
                 op.get(1), op.call(m.use('toComparable')), op.set(b),
                 op.get(a), op.get(a), op.f64eq, op.get(b), op.get(b), op.f64eq, op.i32and,
                 op.if(VOID, [op.get(a), op.get(b), op.f64eq, op.return]),
+
+                // A normal number is never equal to text that isn't one. (Infinity can be equal to "infinity")
+                op.get(a), op.get(a), op.f64sub, op.f64(0), op.f64eq,
+                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
+                op.get(b), op.get(b), op.f64sub, op.f64(0), op.f64eq,
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, op.i32and, op.i32or,
+                op.if(VOID, [op.i32(0), op.return]),
 
                 highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
@@ -285,9 +301,73 @@ const functions = {
                     op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
                     op.get(result), op.return
                 ]),
-                op.get(0), op.get(1), op.call(m.js('fmod')), op.tee(result),
+                op.get(0), op.get(1), op.call(m.use('remainder')), op.tee(result),
                 op.get(1), op.f64div, op.f64(0), op.f64lt,
                 op.if(F64, [op.get(result), op.get(1), op.f64add], [op.get(result)])
+            ];
+        }
+    },
+
+    // JavaScript's %
+    remainder: {
+        params: [F64, F64], results: [F64],
+        make: (m, f) => {
+            const size = f.local(F64);
+            const divisor = f.local(F64);
+            const quotient = f.local(F64);
+            const product = f.local(F64);
+            const high = f.local(F64);
+            const low = f.local(F64);
+            const divisorHigh = f.local(F64);
+            const divisorLow = f.local(F64);
+            const result = f.local(F64);
+            // Split a number into two halves with 26 bits, whose products are exact.
+            const split = (from, toHigh, toLow) => [
+                op.get(from), op.f64((2 ** 27) + 1), op.f64mul, op.tee(toHigh),
+                op.get(toHigh), op.get(from), op.f64sub, op.f64sub, op.set(toHigh),
+                op.get(from), op.get(toHigh), op.f64sub, op.set(toLow)
+            ];
+            return [
+                op.get(0), op.f64abs, op.tee(size), op.get(1), op.f64abs, op.tee(divisor), op.f64div, op.f64trunc,
+                op.tee(quotient), op.f64(2 ** 52), op.f64lt,
+                // Very big and small numbers would not be exact
+                op.get(size), op.f64(1e200), op.f64lt, op.i32and,
+                op.get(divisor), op.f64(1e-200), op.f64gt, op.i32and,
+                op.get(divisor), op.f64(1e200), op.f64lt, op.i32and,
+                op.ifLikely(VOID, [
+                    op.get(quotient), op.get(divisor), op.f64mul, op.set(product),
+                    split(quotient, high, low),
+                    split(divisor, divisorHigh, divisorLow),
+                    // The difference to the product is exact, and so is the rounding error of the product.
+                    op.get(size), op.get(product), op.f64sub,
+                    op.get(high), op.get(divisorHigh), op.f64mul, op.get(product), op.f64sub,
+                    op.get(high), op.get(divisorLow), op.f64mul, op.f64add,
+                    op.get(low), op.get(divisorHigh), op.f64mul, op.f64add,
+                    op.get(low), op.get(divisorLow), op.f64mul, op.f64add,
+                    op.f64sub, op.tee(result),
+                    // The division could have rounded up to the next whole number.
+                    op.f64(0), op.f64lt,
+                    op.if(VOID, [op.get(result), op.get(divisor), op.f64add, op.set(result)]),
+                    op.get(result), op.get(0), op.f64copysign, op.return
+                ]),
+                op.get(0), op.get(1), op.call(m.js('fmod'))
+            ];
+        }
+    },
+
+    // 10 ** x
+    pow10: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const index = f.local(I32);
+            return [
+                op.get(0), op.f64floor, op.get(0), op.f64eq,
+                op.get(0), op.f64abs, op.f64(L.POWERS), op.f64le, op.i32and,
+                op.ifLikely(VOID, [
+                    op.get(0), op.i32truncs, op.i32(L.POWERS), op.i32add, op.tee(index), op.i32(3), op.i32shl,
+                    op.f64load(L.POWER_TABLE), op.return
+                ]),
+                op.get(0), op.call(m.js('pow10'))
             ];
         }
     },
@@ -391,6 +471,17 @@ const functions = {
                     op.get(length), op.i32ltu,
                     op.if(I32, [op.get(index)], [op.i32(-1)]),
                     op.return
+                ]),
+                // Text that is a number
+                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    op.get(1), op.call(m.use('toNumber')), op.drop,
+                    stringEntry(lowWord(op.get(1))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and,
+                    op.i32eqz,
+                    op.if(VOID, [
+                        op.get(0), op.get(1), op.call(m.use('toNumber')), op.get(2), op.call(m.use('listIndex')),
+                        op.return
+                    ])
                 ]),
                 storeArg(0, op.get(1)), op.get(length), op.call(m.js('listIndex'))
             ];

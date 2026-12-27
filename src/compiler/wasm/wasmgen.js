@@ -72,7 +72,9 @@ class WasmGenerator {
         this.stageMemory = store.getTarget(this.stage);
         this.scripts = scripts;
         this.procedures = procedures;
-        this.analysis = new Analysis(scripts, procedures);
+        /** @type {Map<IntermediateInput, any>} */
+        this.ofVariables = new Map();
+        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input));
         this.module = new Module();
         /** @type {Map<string, Func>} */
         this.used = new Map();
@@ -140,6 +142,10 @@ class WasmGenerator {
      * @returns {{base: any, offset: number}} Where a variable or a list header is
      */
     addressOf (variable) {
+        if (variable.scope === 'other') {
+            const other = this.store.getTarget(variable.target);
+            return {base: op.i32(0), offset: this.store.addressOf(other, this.store.addVariable(other, variable.id))};
+        }
         const isStage = variable.scope === 'stage' || this.target === this.stage;
         const memory = isStage ? this.stageMemory : this.memory;
         const slot = this.store.addVariable(memory, variable.id);
@@ -151,6 +157,34 @@ class WasmGenerator {
             base: [op.get(0), op.i32load(L.TARGET_CHUNK_POINTERS + (slot.chunk * 4))],
             offset: slot.offset
         };
+    }
+
+    /**
+     * Find the variable that a "variable of sprite" block uses.
+     * @param {IntermediateInput} input
+     * @returns {any} Same format as in the IR except for a new scope 'other', or null if there is no such variable
+     */
+    ofVariable (input) {
+        let result = this.ofVariables.get(input);
+        if (typeof result !== 'undefined') return result;
+        result = null;
+        const {object, property} = input.inputs;
+        if (object.opcode !== InputOpcode.CONSTANT) throw new UnsupportedError('dynamic target');
+        const name = `${object.inputs.value}`;
+        const target = name === '_stage_' ? this.stage : this.store.runtime.getSpriteTargetByName(name);
+        const variable = target && target.lookupVariableByNameAndType(property, '', true);
+        if (variable) {
+            const id = Object.keys(target.variables).find(i => target.variables[i] === variable);
+            result = target === this.stage ? {scope: 'stage', id} : {
+                scope: 'other',
+                id,
+                target,
+                // The same memory as a variable with the scope 'target' unless this runs in a clone.
+                isOwnSprite: target.sprite === this.target.sprite
+            };
+        }
+        this.ofVariables.set(input, result);
+        return result;
     }
 
     /**
@@ -783,7 +817,7 @@ class FunctionGenerator {
         case InputOpcode.OP_ACOS: return this.degrees(inputs.value, 'acos');
         case InputOpcode.OP_ATAN: return this.degrees(inputs.value, 'atan');
         case InputOpcode.OP_POW_E: return [this.number(inputs.value), op.call(generator.js('exp'))];
-        case InputOpcode.OP_POW_10: return [this.number(inputs.value), op.call(generator.js('pow10'))];
+        case InputOpcode.OP_POW_10: return [this.number(inputs.value), op.call(generator.use('pow10'))];
         case InputOpcode.OP_LOG_E: return [this.number(inputs.value), op.call(generator.js('log'))];
         case InputOpcode.OP_LOG_10:
             return [this.number(inputs.value), op.call(generator.js('log')), op.f64(Math.LN10), op.f64div];
@@ -808,6 +842,13 @@ class FunctionGenerator {
                 op.get(lowLocal), op.f64add
             ];
         }
+
+        case InputOpcode.SENSING_MOUSE_X:
+            this.generator.store.usesMouse = true;
+            return [op.i32(0), op.f64load(L.MOUSE_X)];
+        case InputOpcode.SENSING_MOUSE_Y:
+            this.generator.store.usesMouse = true;
+            return [op.i32(0), op.f64load(L.MOUSE_Y)];
 
         case InputOpcode.OP_LENGTH:
             return [
@@ -915,6 +956,10 @@ class FunctionGenerator {
         case InputOpcode.OP_EQUALS: return this.compare(inputs.left, inputs.right, op.f64eq, 'equal');
         case InputOpcode.OP_LESS: return this.compare(inputs.left, inputs.right, op.f64lt, 'less');
         case InputOpcode.OP_GREATER: return this.compare(inputs.left, inputs.right, op.f64gt, 'greater');
+
+        case InputOpcode.SENSING_MOUSE_DOWN:
+            this.generator.store.usesMouse = true;
+            return [op.i32(0), op.i32load(L.MOUSE_DOWN)];
 
         case InputOpcode.LIST_CONTAINS: {
             const item = this.value(inputs.item);
@@ -1058,6 +1103,13 @@ class FunctionGenerator {
             return op.get(this.firstArgument + inputs.index);
         case InputOpcode.VAR_GET:
             return this.readVariable(inputs.variable);
+        case InputOpcode.SENSING_OF_VAR: {
+            const variable = this.generator.ofVariable(input);
+            if (!variable) return op.f64(0);
+            if (!variable.isOwnSprite) return this.readVariable(variable);
+            const {base, offset} = this.generator.addressOf(variable);
+            return [this.prepareFor(READ_ALL), base, op.f64load(offset)];
+        }
         case InputOpcode.LIST_GET:
             return this.listGet(input);
         case InputOpcode.PROCEDURE_CALL:
@@ -1407,12 +1459,19 @@ class FunctionGenerator {
         case StackOpcode.CONTROL_WAIT: {
             const seconds = this.number(inputs.seconds);
             const duration = this.savedTemporary(F64);
+            const start = this.savedTemporary(F64);
+            const now = [op.i32(0), op.f64load(L.NOW)];
             this.before.push(this.atom([
                 op.f64(0), seconds, op.f64(1000), op.f64mul, op.f64max, op.set(duration),
-                op.call(generator.js('startWait'))
+                now, op.set(start),
+                op.call(generator.js('requestRedraw'))
             ]));
             if (!this.script.isWarp) this.before.push(this.yieldAtom());
-            this.waitLoop(() => [op.get(duration), op.call(generator.js('waiting'))]);
+            this.waitLoop(
+                () => [now, op.get(start), op.f64sub, op.get(duration), op.f64lt],
+                // Don't run again before then. A bit earlier because of rounding.
+                [op.i32(0), op.get(start), op.get(duration), op.f64add, op.f64(1), op.f64sub, op.f64store(L.WAKE_AT)]
+            );
             return [];
         }
         case StackOpcode.CONTROL_WAIT_UNTIL:
@@ -1630,10 +1689,12 @@ class FunctionGenerator {
      * @param {number} place
      * @param {VariableState} header
      * @param {boolean} canBeStuck
+     * @param {any} [beforePause] code
      */
-    pauseLoop (place, header, canBeStuck) {
+    pauseLoop (place, header, canBeStuck, beforePause = []) {
         const {generator} = this;
         const pause = [
+            beforePause,
             this.storeVariables(header.dirty),
             op.i32(STATUS_PAUSED), op.set(this.status),
             op.i32(place), op.set(this.place),
@@ -1782,8 +1843,9 @@ class FunctionGenerator {
     /**
      * A loop that does nothing but wait.
      * @param {() => any} makeCondition Makes code that leaves 1 to keep waiting
+     * @param {any} [beforePause] code
      */
-    waitLoop (makeCondition) {
+    waitLoop (makeCondition, beforePause) {
         // Something else has to run to make the condition false, so there is no point in keeping variables.
         this.before.push(this.atom(this.prepareFor(WRITE_ALL)));
         const header = this.state.clone();
@@ -1795,7 +1857,7 @@ class FunctionGenerator {
         const flush = this.flush();
         const firstPlace = atoms.find(i => i.first !== -1);
         const place = ++this.places;
-        atoms.push(this.atom([flush, this.pauseLoop(place, header, true), op.br(label)]));
+        atoms.push(this.atom([flush, this.pauseLoop(place, header, true, beforePause), op.br(label)]));
         this.before.push({
             first: firstPlace ? firstPlace.first : place,
             last: place,

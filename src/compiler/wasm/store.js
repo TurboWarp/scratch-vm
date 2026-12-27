@@ -2,6 +2,7 @@
 
 const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
+const Cast = require('../../util/cast');
 const log = require('../../util/log');
 const L = require('./layout');
 
@@ -128,6 +129,9 @@ class Store {
         this.refreshViews();
 
         this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
+        for (let i = -L.POWERS; i <= L.POWERS; i++) {
+            this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
+        }
         this.top = L.HEAP;
         /** @type {number[][]} Free blocks by the logarithm of their size */
         this.freeBlocks = Array.from({length: 33}, () => []);
@@ -161,6 +165,9 @@ class Store {
         this.targetsToFree = [];
         /** @type {Set<any>} Threads that saved something to memory */
         this.threads = new Set();
+        /** Whether any script reads the mouse from memory */
+        this.usesMouse = false;
+        this.setTime(runtime.currentMSecs);
         /** How many scripts are currently on the stack */
         this.depth = 0;
     }
@@ -172,6 +179,22 @@ class Store {
         this.U32 = new Uint32Array(buffer);
         this.U16 = new Uint16Array(buffer);
         this.U8 = new Uint8Array(buffer);
+    }
+
+    // --- Things that scripts read a lot ---
+
+    /** @param {number} currentMSecs */
+    setTime (currentMSecs) {
+        this.F64[L.NOW >>> 3] = currentMSecs;
+    }
+
+    /** Get the current state of the mouse. Call this whenever it could have changed. */
+    updateMouse () {
+        if (!this.usesMouse) return;
+        const {mouse} = this.runtime.ioDevices;
+        this.F64[L.MOUSE_X >>> 3] = mouse.getScratchX();
+        this.F64[L.MOUSE_Y >>> 3] = mouse.getScratchY();
+        this.I32[L.MOUSE_DOWN >>> 2] = mouse.getIsDown() ? 1 : 0;
     }
 
     // --- Allocator. Blocks have sizes that are powers of 2, and start with their size class. ---
@@ -364,7 +387,10 @@ class Store {
         this.F64[(entry + L.STRING_COMPARE) >>> 3] = (
             isNaN || (number === 0 && typeof string === 'string' && isNotActuallyZero(string)) ? NaN : number
         );
-        this.I32[(entry + L.STRING_FLAGS) >>> 2] |= L.STRING_PARSED | (isNaN ? L.STRING_IS_NAN : 0);
+        let flags = L.STRING_PARSED;
+        if (isNaN) flags |= L.STRING_IS_NAN;
+        if (!Cast.toBoolean(string)) flags |= L.STRING_IS_FALSE;
+        this.I32[(entry + L.STRING_FLAGS) >>> 2] |= flags;
     }
 
     /**
