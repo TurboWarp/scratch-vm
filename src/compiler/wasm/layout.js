@@ -128,5 +128,6 @@ module.exports = {
     TARGET_CHUNKS: 16,
     /** Variables start here */
     TARGET_VARIABLES: 256,
+    /** Size of the first one. See chunkSize() in store.js */
     CHUNK_SIZE: 512
 };

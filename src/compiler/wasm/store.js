@@ -30,6 +30,27 @@ const isNotActuallyZero = val => {
 };
 
 /**
+ * @returns {WebAssembly.Memory}
+ */
+const createMemory = () => {
+    // Browsers can reserve address space for the maximum. 32 bit browsers and some phones don't have that much.
+    for (let maximum = 65536; maximum >= 4096; maximum /= 2) {
+        try {
+            return new WebAssembly.Memory({initial: 64, maximum});
+        } catch (e) {
+            // Try a smaller one
+        }
+    }
+    throw new Error('wasm: could not make memory');
+};
+
+/**
+ * @param {number} index
+ * @returns {number} Size of a target's additional memory. Doubles each time so that there is no limit in practice.
+ */
+const chunkSize = index => L.CHUNK_SIZE * (2 ** index);
+
+/**
  * Replaces Variable for scalars that WebAssembly uses. The value is in the store's memory.
  */
 class WasmScalar extends Variable {
@@ -97,7 +118,7 @@ class SpriteLayout {
             this.used += size;
         } else {
             let chunk = this.chunkUsed.length - 1;
-            if (chunk === -1 || this.chunkUsed[chunk] + size > L.CHUNK_SIZE) {
+            if (chunk === -1 || this.chunkUsed[chunk] + size > chunkSize(chunk)) {
                 chunk++;
                 if (chunk === L.TARGET_CHUNKS) throw new Error('wasm: too many variables were added to this sprite');
                 this.chunkUsed.push(0);
@@ -126,7 +147,7 @@ class TargetMemory {
 class Store {
     constructor (runtime) {
         this.runtime = runtime;
-        this.memory = new WebAssembly.Memory({initial: 64, maximum: 65536});
+        this.memory = createMemory();
         this.refreshViews();
 
         this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
@@ -149,7 +170,7 @@ class Store {
         /** @type {Map<string, number>} */
         this.folds = new Map();
         this.nextFold = 1;
-        /** Strings made since the last garbage collection */
+        /** About how many strings were made since the last garbage collection */
         this.stringsMade = 0;
         this.stringsUntilCollection = 100000;
         this.addFixedStrings();
@@ -375,7 +396,8 @@ class Store {
             if (handle === this.stringCapacity) this.growStrings(this.stringCapacity * 2);
             this.strings.push(value);
         }
-        this.stringsMade++;
+        // Very long strings count more because they use more memory
+        this.stringsMade += 1 + (length >>> 10);
         const entry = (this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_LENGTH) >>> 2;
         const I32 = this.I32;
         I32[entry] = length;
@@ -501,7 +523,6 @@ class Store {
     moveListToWasm (list) {
         const variable = this.lists[this.I32[(list + L.LIST_OWNER) >>> 2]];
         const array = Array.isArray(variable._array) ? variable._array : [];
-        variable._array = null;
         const length = array.length;
         const base = this.alloc(Math.max(length, 3) * 8);
         for (let i = 0; i < length; i++) {
@@ -515,6 +536,8 @@ class Store {
         this.I32[header + (L.LIST_LENGTH >>> 2)] = length;
         this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
+        // At the end, so that nothing is lost if there isn't enough memory
+        variable._array = null;
     }
 
     /**
@@ -705,8 +728,9 @@ class Store {
     addressOf (memory, slot) {
         if (slot.chunk === -1) return memory.address + slot.offset;
         while (memory.chunks.length <= slot.chunk) {
-            const chunk = this.alloc(L.CHUNK_SIZE);
-            this.I32.fill(0, chunk >>> 2, (chunk + L.CHUNK_SIZE) >>> 2);
+            const size = chunkSize(memory.chunks.length);
+            const chunk = this.alloc(size);
+            this.I32.fill(0, chunk >>> 2, (chunk + size) >>> 2);
             this.U32[(memory.address + L.TARGET_CHUNK_POINTERS + (memory.chunks.length * 4)) >>> 2] = chunk;
             memory.chunks.push(chunk);
         }
@@ -834,7 +858,7 @@ class Store {
         for (const memory of this.targets) {
             if (!memory) continue;
             markRange(memory.address + L.TARGET_VARIABLES, memory.address + L.TARGET_VARIABLES + memory.layout.used);
-            for (const chunk of memory.chunks) markRange(chunk, chunk + L.CHUNK_SIZE);
+            memory.chunks.forEach((chunk, i) => markRange(chunk, chunk + chunkSize(i)));
         }
         for (const list of this.lists) {
             if (!list || list._array !== null) continue;

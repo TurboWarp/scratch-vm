@@ -170,8 +170,8 @@ class RunningScript {
      */
     nextNested () {
         const {store} = this;
-        const oldPointer = store.I32[L.SP >>> 2];
-        const oldLimit = store.I32[L.SP_LIMIT >>> 2];
+        const oldPointer = store.U32[L.SP >>> 2];
+        const oldLimit = store.U32[L.SP_LIMIT >>> 2];
         const oldAddress = store.I32[L.CURRENT >>> 2];
         const oldScript = store.currentScript;
         store.I32[L.CURRENT >>> 2] = 0;
@@ -186,8 +186,8 @@ class RunningScript {
             store.depth--;
             store.currentScript = oldScript;
             store.I32[L.CURRENT >>> 2] = oldAddress;
-            store.I32[L.SP >>> 2] = oldPointer;
-            store.I32[L.SP_LIMIT >>> 2] = oldLimit;
+            store.U32[L.SP >>> 2] = oldPointer;
+            store.U32[L.SP_LIMIT >>> 2] = oldLimit;
         }
     }
 
@@ -198,12 +198,12 @@ class RunningScript {
     enter () {
         const {store, address} = this;
         if (address === 0) {
-            store.I32[L.SP >>> 2] = 0;
-            store.I32[L.SP_LIMIT >>> 2] = 0;
+            store.U32[L.SP >>> 2] = 0;
+            store.U32[L.SP_LIMIT >>> 2] = 0;
             return this.script.func(this.target, 0);
         }
-        store.I32[L.SP >>> 2] = address + store.I32[(address + L.SCRIPT_USED) >>> 2];
-        store.I32[L.SP_LIMIT >>> 2] = address + this.capacity;
+        store.U32[L.SP >>> 2] = address + store.I32[(address + L.SCRIPT_USED) >>> 2];
+        store.U32[L.SP_LIMIT >>> 2] = address + this.capacity;
         return this.script.func(this.target, 1);
     }
 
@@ -222,7 +222,7 @@ class RunningScript {
             }
             // The first pause made space for saving the script, so there is an address.
             const {address} = this;
-            store.I32[(address + L.SCRIPT_USED) >>> 2] = store.I32[L.SP >>> 2] - address;
+            store.I32[(address + L.SCRIPT_USED) >>> 2] = store.U32[L.SP >>> 2] - address;
             store.F64[(address + L.SCRIPT_WAKE_AT) >>> 3] = store.F64[L.WAKE_AT >>> 3];
             store.F64[L.WAKE_AT >>> 3] = 0;
             this.isPausedInWasm = true;
@@ -244,7 +244,7 @@ class RunningScript {
     growFrames (size) {
         const {store} = this;
         const isFirst = this.address === 0;
-        const used = isFirst ? L.SCRIPT_HEADER : store.I32[L.SP >>> 2] - this.address;
+        const used = isFirst ? L.SCRIPT_HEADER : store.U32[L.SP >>> 2] - this.address;
         const address = store.alloc(Math.max(248, (used + size) * 2));
         this.capacity = store.sizeOf(address);
         if (isFirst) {
@@ -258,7 +258,7 @@ class RunningScript {
         }
         this.address = address;
         store.I32[(address + L.SCRIPT_LIMIT) >>> 2] = address + this.capacity;
-        store.I32[L.SP_LIMIT >>> 2] = address + this.capacity;
+        store.U32[L.SP_LIMIT >>> 2] = address + this.capacity;
         if (store.I32[L.CURRENT >>> 2] !== 0) {
             // The scheduler has the old address.
             store.I32[L.CURRENT >>> 2] = address;
@@ -613,7 +613,14 @@ class WasmScript {
 const compileToWasm = (thread, ir) => {
     const {target} = thread;
     const {runtime} = target;
-    const store = getStore(runtime);
+    let store;
+    try {
+        store = getStore(runtime);
+    } catch (e) {
+        log.warn('wasm: could not make memory, so scripts will be compiled to JavaScript', e);
+        supported = false;
+        return null;
+    }
     const generator = new WasmGenerator(store, target, [ir.entry], ir.procedures);
     let bytes;
     try {
@@ -642,8 +649,14 @@ const compileToWasm = (thread, ir) => {
             createBlockFunction(env, (module === 'input' ? blocks.inputs : blocks.stacked)[name]);
     }
     store.updateInput();
-    const module = new WebAssembly.Module(bytes);
-    const instance = new WebAssembly.Instance(module, imports);
+    let instance;
+    try {
+        instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
+    } catch (e) {
+        // Browsers have limits for how big modules and functions can be. Older ones allow only 4 KB in the main thread.
+        log.warn('wasm: compiling to JavaScript instead because of', e);
+        return null;
+    }
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));
     return new WasmScript(
         store,
