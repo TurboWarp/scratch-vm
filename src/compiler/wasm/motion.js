@@ -755,6 +755,17 @@ const helpers = {
             return 0;
         }
     },
+    setCostumeNumberSlow: {
+        params: 'if', result: 'i',
+        make: ({store, target, runtime}) => (T, number) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T) && store.I32[(T + L.TARGET_COSTUMES) >>> 2] !== 0) return 1;
+            runtime.ext_scratch3_looks._setCostume(self, number);
+            return 0;
+        }
+    },
     setSizeSlow: {
         params: 'if', result: 'i',
         make: ({store, target}) => (T, size) => {
@@ -768,12 +779,13 @@ const helpers = {
     },
     setEffectSlow: {
         params: 'iif', result: 'i',
-        make: ({store, target}) => (T, effect, value) => {
+        make: ({store, target, runtime}) => (T, effect, value) => {
             const {motion} = store;
             motion.flush();
             const self = target(T);
             if (motion.prepareSimple(self, T)) return 1;
-            self.setEffect(EFFECTS[effect], value);
+            const name = EFFECTS[effect];
+            self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
             return 0;
         }
     },
@@ -866,6 +878,12 @@ const helpers = {
     penUpSlow: {
         params: 'i', result: '',
         make: ({store}) => T => store.motion.runPen(T, (pen, target) => pen._penUp(target))
+    },
+    penSetColorValueSlow: {
+        params: 'i', result: '',
+        make: ({store, arg}) => T => store.motion.runPen(T, (pen, target) => {
+            pen._setPenColorToColor(arg(0), target);
+        })
     },
     penSetColorSlow: {
         params: 'if', result: '',

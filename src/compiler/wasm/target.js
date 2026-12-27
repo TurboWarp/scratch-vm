@@ -365,7 +365,8 @@ const calculatePenColor = ({_memory: {F64, I32}, _address: address}) => {
 
 /**
  * @param {number} offset
- * @param {boolean} canBeLazy
+ * @param {boolean} canBeLazy true for what "set pen color to" changes. It does nothing if PEN_IS_LAZY is set and the color
+ * is the same as before.
  * @returns {PropertyDescriptor}
  */
 const penNumber = (offset, canBeLazy) => ({
@@ -425,7 +426,7 @@ const PEN_PROPERTIES = {
     color: penNumber(L.PEN_COLOR, true),
     saturation: penNumber(L.PEN_SATURATION, true),
     brightness: penNumber(L.PEN_BRIGHTNESS, true),
-    transparency: penNumber(L.PEN_TRANSPARENCY, false),
+    transparency: penNumber(L.PEN_TRANSPARENCY, true),
     _shade: penNumber(L.PEN_SHADE, true),
     penAttributes: {
         get () {
