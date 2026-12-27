@@ -267,6 +267,8 @@ module.exports = {
     /** Direction or size */
     DIRTY_DIRECTION: 2,
     DIRTY_COSTUME: 4,
+    /** There was another costume since the last update, even if it's the same again now */
+    DIRTY_SHAPE: 8,
     /** The bits for the other effects follow */
     DIRTY_EFFECT: 16,
 

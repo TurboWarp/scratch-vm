@@ -279,6 +279,9 @@ class Motion {
                         target.drawableID,
                         target.sprite.costumes[target.currentCostume].skinId
                     );
+                    // Switching to another costume and back also makes the renderer forget the convex hull. It decides
+                    // how big the area is that stamps and touching blocks use.
+                    if ((dirty & L.DIRTY_SHAPE) !== 0) drawable.setConvexHullDirty();
                 }
                 if ((dirty & L.DIRTY_POSITION) !== 0) drawable.setPosition(target.x, target.y);
                 if ((dirty & L.DIRTY_DIRECTION) !== 0) {
