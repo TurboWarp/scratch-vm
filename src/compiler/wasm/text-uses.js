@@ -4,9 +4,9 @@
  * @fileoverview Finds out where a project could tell the difference between a number and its text.
  *
  * Nearly all blocks treat 5 and "5" the same, but calculating with numbers is much faster. Only a few blocks don't, for
- * example "switch costume to", which looks for a costume with the name "5" but takes the 5th one for a number. So text is
- * only kept in variables, lists and arguments whose value could get to one of these blocks. Everywhere else, text that is
- * exactly what a number looks like can be replaced with that number.
+ * example "switch costume to", which looks for a costume with the name "5" but takes the 5th one for a number. "say" and
+ * monitors only round fractions. So text is only kept in variables, lists and arguments whose value could get to one of
+ * these. Everywhere else, text that is exactly what a number looks like can be replaced with that number.
  *
  * Variables are identified by their name, because "variable of sprite" blocks and broken projects do that too.
  */
@@ -21,8 +21,11 @@ const SENSITIVE_INPUTS = new Map([
     ['sound_play', 'SOUND_MENU'],
     ['sound_playuntildone', 'SOUND_MENU'],
     // Numbers are codes of keys
-    ['sensing_keypressed', 'KEY_OPTION'],
-    // Numbers are rounded
+    ['sensing_keypressed', 'KEY_OPTION']
+]);
+
+/** Inputs of blocks that round numbers but not text */
+const ROUNDED_INPUTS = new Map([
     ['looks_say', 'MESSAGE'],
     ['looks_sayforsecs', 'MESSAGE'],
     ['looks_think', 'MESSAGE'],
@@ -48,6 +51,8 @@ class Flow {
     constructor () {
         /** @type {Set<string>} Things whose value gets to a block that treats numbers and text differently */
         this.sensitive = new Set();
+        /** @type {Set<string>} Things whose value gets to something that rounds numbers */
+        this.rounded = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -127,6 +132,9 @@ const analyze = (target, runtime) => {
         case 'data_replaceitemoflist':
             addSource(listUse(nameOf(block.fields.LIST)), inputs.ITEM);
             continue;
+        case 'data_showvariable':
+            flow.rounded.add(variableUse(nameOf(block.fields.VARIABLE)));
+            continue;
         case 'procedures_return':
             addSource(RETURN_VALUE, inputs.VALUE);
             continue;
@@ -145,55 +153,21 @@ const analyze = (target, runtime) => {
         // Projects have many thousand blocks, but only a few different ones.
         let sensitiveInput = sensitiveInputs.get(opcode);
         if (typeof sensitiveInput === 'undefined') {
-            sensitiveInput = SENSITIVE_INPUTS.get(opcode) || (KNOWN_BLOCKS.test(opcode) ? '' : ANY_INPUT);
+            sensitiveInput = SENSITIVE_INPUTS.get(opcode) || ROUNDED_INPUTS.get(opcode) ||
+                (KNOWN_BLOCKS.test(opcode) ? '' : ANY_INPUT);
             sensitiveInputs.set(opcode, sensitiveInput);
         }
         if (sensitiveInput === '') continue;
-        if (sensitiveInput === ANY_INPUT) {
+        if (ROUNDED_INPUTS.has(opcode)) {
+            const source = sourceOf(inputs[sensitiveInput]);
+            if (source) flow.rounded.add(source);
+        } else if (sensitiveInput === ANY_INPUT) {
             for (const name in inputs) addSensitive(inputs[name]);
         } else {
             addSensitive(inputs[sensitiveInput]);
         }
     }
     return flow;
-};
-
-/** @type {WeakMap<any, {flows: Flow[], uses: Set<string>}>} */
-const results = new WeakMap();
-
-/**
- * @param {any} runtime
- * @returns {Set<string>} All variables, lists and arguments that have to keep text. See variableUse() and so on.
- */
-const getTextUses = runtime => {
-    const flows = [];
-    for (const target of runtime.targets) {
-        if (!target.isOriginal) continue;
-        const cache = target.blocks._cache;
-        if (!cache.textFlow) cache.textFlow = analyze(target, runtime);
-        flows.push(cache.textFlow);
-    }
-    const old = results.get(runtime);
-    if (old && old.flows.length === flows.length && old.flows.every((flow, i) => flow === flows[i])) return old.uses;
-
-    const uses = new Set();
-    /** @type {string[]} */
-    const queue = [];
-    const add = use => {
-        if (uses.has(use)) return;
-        uses.add(use);
-        queue.push(use);
-    };
-    for (const flow of flows) flow.sensitive.forEach(add);
-    while (queue.length !== 0) {
-        const use = /** @type {string} */ (queue.pop());
-        for (const flow of flows) {
-            const sources = flow.sources.get(use);
-            if (sources) sources.forEach(add);
-        }
-    }
-    results.set(runtime, {flows, uses});
-    return uses;
 };
 
 /**
@@ -207,8 +181,88 @@ const withoutNumericText = value => {
     // - or 0 to 9
     if (first !== 45 && !(first >= 48 && first <= 57)) return value;
     const number = +value;
-    // -Infinity can't be saved as a number. Monitors show up to 6 digits after the point for numbers but not for text.
-    return Number.isFinite(number) && `${number}` === value && !/\.\d{7}|e-/.test(value) ? number : value;
+    // -Infinity can't be saved as a number.
+    return Number.isFinite(number) && `${number}` === value ? number : value;
+};
+
+/** See variableUse() and so on for what the strings are. */
+class TextUses {
+    /**
+     * @param {Flow[]} flows
+     * @param {string[]} shown Names of variables with a visible monitor
+     */
+    constructor (flows, shown) {
+        this.flows = flows;
+        this.shown = shown;
+        /** @type {Set<string>} Everything that has to keep text */
+        this.text = this.spread(flow => flow.sensitive, []);
+        /** @type {Set<string>} Everything that has to keep the text of fractions, including what is in the other set */
+        this.fractions = this.spread(flow => flow.rounded, [...this.text, ...shown.map(variableUse)]);
+    }
+
+    /**
+     * @param {(flow: Flow) => Set<string>} getStart
+     * @param {string[]} more
+     * @returns {Set<string>} These things and everything that their values can come from
+     */
+    spread (getStart, more) {
+        const uses = new Set();
+        /** @type {string[]} */
+        const queue = [];
+        const add = use => {
+            if (uses.has(use)) return;
+            uses.add(use);
+            queue.push(use);
+        };
+        more.forEach(add);
+        for (const flow of this.flows) getStart(flow).forEach(add);
+        while (queue.length !== 0) {
+            const use = /** @type {string} */ (queue.pop());
+            for (const flow of this.flows) {
+                const sources = flow.sources.get(use);
+                if (sources) sources.forEach(add);
+            }
+        }
+        return uses;
+    }
+
+    /**
+     * @param {string} use
+     * @param {any} value From something with this use
+     * @returns {any} The same value, or a number if that makes no difference
+     */
+    convert (use, value) {
+        if (this.text.has(use)) return value;
+        const number = withoutNumericText(value);
+        return typeof number === 'number' && !Number.isInteger(number) && this.fractions.has(use) ? value : number;
+    }
+}
+
+/** @type {WeakMap<any, TextUses>} */
+const results = new WeakMap();
+
+/**
+ * @param {any} runtime
+ * @returns {TextUses}
+ */
+const getTextUses = runtime => {
+    const flows = [];
+    for (const target of runtime.targets) {
+        if (!target.isOriginal) continue;
+        const cache = target.blocks._cache;
+        if (!cache.textFlow) cache.textFlow = analyze(target, runtime);
+        flows.push(cache.textFlow);
+    }
+    const shown = [];
+    for (const monitor of runtime.getMonitorState().valueSeq()) {
+        if (monitor.opcode === 'data_variable' && monitor.visible) shown.push(monitor.params.VARIABLE);
+    }
+    const old = results.get(runtime);
+    const isSame = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
+    if (old && isSame(old.flows, flows) && isSame(old.shown, shown)) return old;
+    const uses = new TextUses(flows, shown);
+    results.set(runtime, uses);
+    return uses;
 };
 
 /**
@@ -223,20 +277,19 @@ const convertLoadedText = (runtime, targets) => {
             const variable = target.variables[id];
             const {value} = variable;
             if (Array.isArray(value)) {
-                if (uses.has(listUse(variable.name))) continue;
+                const use = listUse(variable.name);
                 for (let i = 0; i < value.length; i++) {
-                    if (typeof value[i] === 'string') value[i] = withoutNumericText(value[i]);
+                    if (typeof value[i] === 'string') value[i] = uses.convert(use, value[i]);
                 }
-            } else if (
-                variable.type === Variable.SCALAR_TYPE && !variable.isCloud && !uses.has(variableUse(variable.name))
-            ) {
-                variable.value = withoutNumericText(value);
+            } else if (variable.type === Variable.SCALAR_TYPE && !variable.isCloud) {
+                variable.value = uses.convert(variableUse(variable.name), value);
             }
         }
     }
 };
 
 module.exports = {
+    TextUses,
     variableUse,
     listUse,
     argumentUse,

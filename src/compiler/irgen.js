@@ -96,7 +96,7 @@ class ScriptTreeGenerator {
 
         /**
          * See needsText()
-         * @type {Set<string>|null}
+         * @type {import('./wasm/text-uses').TextUses|null}
          * @private
          */
         this.textUses = null;
@@ -208,7 +208,7 @@ class ScriptTreeGenerator {
     needsText (use) {
         if (!this.runtime.compilerOptions.wasm) return true;
         if (this.textUses === null) this.textUses = getTextUses(this.runtime);
-        return this.textUses.has(use);
+        return this.textUses.text.has(use);
     }
 
     /**

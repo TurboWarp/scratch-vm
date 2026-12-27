@@ -64,6 +64,11 @@ class Target extends EventEmitter {
         this._customState = {};
 
         /**
+         * See Thread.getIdFromTargetAndBlock()
+         */
+        this._threadIds = null;
+
+        /**
          * Currently known values for edge-activated hats.
          * Keys are block ID for the hat; values are the currently known values.
          * @type {Object.<string, *>}
