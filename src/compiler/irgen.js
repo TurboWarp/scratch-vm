@@ -7,6 +7,7 @@ const BlockType = require('../extension-support/block-type');
 const Variable = require('../engine/variable');
 const log = require('../util/log');
 const compatBlocks = require('./compat-blocks');
+const getSpecialNames = require('./asset-names');
 const {StackOpcode, InputOpcode, InputType} = require('./enums.js');
 const {
     IntermediateStackBlock,
@@ -58,51 +59,38 @@ const parseProcedureCode = variant => variant.substring(1);
 const parseIsWarp = variant => variant.charAt(0) === 'W';
 
 /**
- * Finds out whether a constant has to stay text because it is the name of a costume or sound. Projects can have
- * thousands of those, so this only looks at them once for all parts of a script, and only when it's necessary.
+ * Things about the whole project that only some blocks need. They stay the same while a script and its custom blocks are
+ * compiled, so all of their ScriptTreeGenerators share one of these.
  */
-class CostumeAndSoundNames {
+class ProjectInfo {
     constructor (runtime) {
+        /** @private */
         this.runtime = runtime;
-        /** @type {Set<string>|null} Only the names that could be asked for */
-        this.names = null;
+        /** @type {Set<string>|null} */
+        this._specialNames = null;
+        /** @type {import('./wasm/text-uses').TextUses|null} */
+        this._textUses = null;
     }
 
-    /** @param {string} name */
-    add (name) {
-        // The text of a number, true, or false
-        if (/^[-0-9Itf]/.test(name)) /** @type {Set<string>} */ (this.names).add(name);
+    /** Names of costumes and sounds that numbers have to be compared with, see getSpecialNames() */
+    get specialNames () {
+        if (this._specialNames === null) this._specialNames = getSpecialNames(this.runtime);
+        return this._specialNames;
     }
 
-    /**
-     * @param {string} constant The text of a number, "true", or "false"
-     * @returns {boolean}
-     */
-    has (constant) {
-        if (this.names === null) {
-            this.names = new Set();
-            for (const target of this.runtime.targets) {
-                if (target.isOriginal) {
-                    const sprite = target.sprite;
-                    for (const costume of sprite.costumes) {
-                        this.add(costume.name);
-                    }
-                    for (const sound of sprite.sounds) {
-                        this.add(sound.name);
-                    }
-                }
-            }
-        }
-        return this.names.has(constant);
+    /** See ScriptTreeGenerator.needsText() */
+    get textUses () {
+        if (this._textUses === null) this._textUses = getTextUses(this.runtime);
+        return this._textUses;
     }
 }
 
 class ScriptTreeGenerator {
     /**
      * @param {import("../engine/thread")} thread
-     * @param {CostumeAndSoundNames} [costumeAndSoundNames]
+     * @param {ProjectInfo} [projectInfo]
      */
-    constructor (thread, costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime)) {
+    constructor (thread, projectInfo = new ProjectInfo(thread.target.runtime)) {
         /** @private */
         this.thread = thread;
         /** @private */
@@ -129,15 +117,8 @@ class ScriptTreeGenerator {
 
         this.usesTimer = false;
 
-        /**
-         * See needsText()
-         * @type {import('./wasm/text-uses').TextUses|null}
-         * @private
-         */
-        this.textUses = null;
-
         /** @private */
-        this.costumeAndSoundNames = costumeAndSoundNames;
+        this.projectInfo = projectInfo;
 
         this.oldCompilerStub = (
             oldCompilerCompatiblity.enabled ?
@@ -192,7 +173,10 @@ class ScriptTreeGenerator {
 
         constant += '';
         const numConstant = +constant;
-        const mustPreserve = () => preserveStrings && this.costumeAndSoundNames.has(constant);
+        const mustPreserve = () => {
+            if (!preserveStrings) return false;
+            return this.projectInfo.specialNames.has(constant);
+        };
 
         if (!Number.isNaN(numConstant) && (constant.trim() !== '' || constant.includes('\t'))) {
             if (numConstant.toString() === constant && !mustPreserve()) {
@@ -241,8 +225,7 @@ class ScriptTreeGenerator {
      */
     needsText (use) {
         if (!this.runtime.compilerOptions.wasm) return true;
-        if (this.textUses === null) this.textUses = getTextUses(this.runtime);
-        return this.textUses.text.has(use);
+        return this.projectInfo.textUses.text.has(use);
     }
 
     /**
@@ -1533,7 +1516,7 @@ class IRGenerator {
 
         this.analyzedProcedures = new Set();
 
-        this.costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime);
+        this.projectInfo = new ProjectInfo(thread.target.runtime);
     }
 
     addProcedureDependencies (dependencies) {
@@ -1595,7 +1578,7 @@ class IRGenerator {
      */
     generate () {
         const entry = this.generateScriptTree(
-            new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames),
+            new ScriptTreeGenerator(this.thread, this.projectInfo),
             this.thread.topBlock
         );
 
@@ -1613,7 +1596,7 @@ class IRGenerator {
                     this.addProcedureDependencies(result.dependedProcedures);
                 } else {
                     const isWarp = parseIsWarp(procedureVariant);
-                    const generator = new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames);
+                    const generator = new ScriptTreeGenerator(this.thread, this.projectInfo);
                     generator.setProcedureVariant(procedureVariant);
                     if (isWarp) generator.enableWarp();
                     const compiledProcedure = this.generateScriptTree(generator, definitionId);
