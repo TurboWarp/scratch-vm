@@ -215,7 +215,9 @@ class Sequencer {
                         this.runtime.threads[nextActiveThread] = thread;
                         nextActiveThread++;
                     } else {
-                        this.runtime.threadMap.delete(thread.getId());
+                        // The same script can already run again.
+                        const id = thread.getId();
+                        if (this.runtime.threadMap.get(id) === thread) this.runtime.threadMap.delete(id);
                         doneThreads.push(thread);
                     }
                 }

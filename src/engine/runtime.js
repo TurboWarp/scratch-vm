@@ -2243,54 +2243,40 @@ class Runtime extends EventEmitter {
             optMatchFields[opts] = optMatchFields[opts].toUpperCase();
         }
 
-        // tw: By assuming that all new threads will not interfere with eachother, we can optimize the loops
-        // inside the allScriptsByOpcodeDo callback below.
-        const startingThreadListLength = this.threads.length;
-
-        // Consider all scripts, looking for hats with opcode `requestedHatOpcode`.
-        this.allScriptsByOpcodeDo(requestedHatOpcode, (script, target) => {
-            const {
-                blockId: topBlockId,
-                fieldsOfInputs: hatFields
-            } = script;
-
-            // Match any requested fields.
-            // For example: ensures that broadcasts match.
-            // This needs to happen before the block is evaluated
-            // (i.e., before the predicate can be run) because "broadcast and wait"
-            // needs to have a precise collection of started threads.
-            for (const matchField in optMatchFields) {
-                if (hatFields[matchField].value !== optMatchFields[matchField]) {
-                    // Field mismatch.
-                    return;
-                }
+        const targets = optTarget ? [optTarget] : this.executableTargets;
+        // Clones have the same blocks as their sprite, and they are often next to each other.
+        let blocks = null;
+        let scripts = null;
+        for (let t = targets.length - 1; t >= 0; t--) {
+            const target = targets[t];
+            if (target.blocks !== blocks) {
+                blocks = target.blocks;
+                // Match any requested fields.
+                // For example: ensures that broadcasts match.
+                // This needs to happen before the block is evaluated
+                // (i.e., before the predicate can be run) because "broadcast and wait"
+                // needs to have a precise collection of started threads.
+                scripts = BlocksRuntimeCache.getMatchingScripts(blocks, requestedHatOpcode, optMatchFields);
             }
-
-            if (hatMeta.restartExistingThreads) {
-                // If `restartExistingThreads` is true, we should stop
-                // any existing threads starting with the top block.
+            for (let j = 0; j < scripts.length; j++) {
+                const topBlockId = scripts[j].blockId;
                 const existingThread = this.threadMap.get(Thread.getIdFromTargetAndBlock(target, topBlockId));
                 if (existingThread) {
-                    newThreads.push(this._restartThread(existingThread));
-                    return;
-                }
-            } else {
-                // If `restartExistingThreads` is false, we should
-                // give up if any threads with the top block are running.
-                for (let j = 0; j < startingThreadListLength; j++) {
-                    if (this.threads[j].target === target &&
-                        this.threads[j].topBlock === topBlockId &&
-                        // stack click threads and hat threads can coexist
-                        !this.threads[j].stackClick &&
-                        this.threads[j].status !== Thread.STATUS_DONE) {
-                        // Some thread is already running.
-                        return;
+                    if (hatMeta.restartExistingThreads) {
+                        // If `restartExistingThreads` is true, we should stop
+                        // any existing threads starting with the top block.
+                        newThreads.push(this._restartThread(existingThread));
+                        continue;
                     }
+                    // If `restartExistingThreads` is false, we should
+                    // give up if any threads with the top block are running.
+                    // Threads from clicking on a stack are not in threadMap, so they can coexist with these.
+                    if (existingThread.status !== Thread.STATUS_DONE) continue;
                 }
+                // Start the thread with this top block.
+                newThreads.push(this._pushThread(topBlockId, target));
             }
-            // Start the thread with this top block.
-            newThreads.push(this._pushThread(topBlockId, target));
-        }, optTarget);
+        }
         // For compatibility with Scratch 2, edge triggered hats need to be processed before
         // threads are stepped. See ScratchRuntime.as for original implementation
         newThreads.forEach(thread => {
@@ -2619,7 +2605,6 @@ class Runtime extends EventEmitter {
             this.profiler.start(stepThreadsProfilerId);
         }
         this.emit(Runtime.BEFORE_EXECUTE);
-        if (this.wasmStore) this.wasmStore.updateInput();
         const doneThreads = this.sequencer.stepThreads();
         if (this.profiler !== null) {
             this.profiler.stop();
