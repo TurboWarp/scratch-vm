@@ -734,6 +734,19 @@ const functions = {
         }
     },
 
+    // (address of a value) -> withoutText(value), which is also written to that address
+    takeWithoutText: {
+        params: [I32], results: [F64],
+        make: (m, f) => {
+            const value = f.local(F64);
+            return [
+                op.get(0), op.f64load(), op.call(m.use('withoutText')), op.tee(value), op.get(value), op.f64eq,
+                op.if(VOID, [op.get(0), op.get(value), op.f64store(), op.get(value), op.return]),
+                op.get(0), op.f64load()
+            ];
+        }
+    },
+
     // (value) -> the same value, but text that was used as a number and makes no difference becomes a number.
     withoutText: {
         params: [F64], results: [F64],

@@ -566,6 +566,8 @@ class FunctionGenerator {
         this.variables = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.indexes */
         this.indexLocals = new Map();
+        /** The next item of a list that is read is stored somewhere else, see storedValue(). */
+        this.changesItem = false;
         /** @type {Map<string, number>} Local variables for VariableState.numbers */
         this.numberLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
@@ -2474,17 +2476,24 @@ class FunctionGenerator {
      * @param {any} [code] that leaves the value
      * @returns {any} code that leaves f64
      */
-    storedValue (input, code = this.value(input)) {
+    storedValue (input, code = null) {
         switch (input.opcode) {
         case InputOpcode.VAR_GET:
         case InputOpcode.LIST_GET:
         case InputOpcode.PROCEDURE_ARGUMENT:
             break;
         default:
-            return code;
+            return code || this.value(input);
         }
         // Something could depend on this never being a number.
-        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code;
+        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code || this.value(input);
+        if (!code) {
+            if (input.opcode === InputOpcode.LIST_GET) {
+                this.changesItem = true;
+                return this.listGet(input);
+            }
+            code = this.value(input);
+        }
         const value = this.temporary(F64);
         return [
             code, op.tee(value), op.get(value), op.f64eq,
@@ -2763,6 +2772,15 @@ class FunctionGenerator {
     /** @param {IntermediateInput} input */
     listGet (input) {
         const {inputs} = input;
+        const load = this.changesItem ? address => {
+            const item = this.temporary(I32);
+            const value = this.temporary(F64);
+            return [
+                address, op.tee(item), op.f64load(), op.tee(value), op.get(value), op.f64eq,
+                op.ifLikely(F64, op.get(value), [op.get(item), op.call(this.generator.use('takeWithoutText'))])
+            ];
+        } : address => [address, op.f64load()];
+        this.changesItem = false;
         const list = this.list(inputs.list);
         const at = this.temporary(I32);
         const isLast = inputs.index.isConstant('last');
@@ -2773,7 +2791,7 @@ class FunctionGenerator {
                 prepare,
                 isInside(op.get(length)),
                 op.ifLikely(F64, [
-                    op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.f64load()
+                    load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
                 ], EMPTY)
             ];
         };
@@ -2795,7 +2813,7 @@ class FunctionGenerator {
                 quick, op.set(at), prepare,
                 op.get(at), op.get(length), op.i32ltu,
                 op.ifLikely(F64, [
-                    op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.f64load()
+                    load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
                 ], this.isolated(() => [
                     list.pointer, this.value(indexInput), op.call(this.generator.use('listGet'))
                 ]))
@@ -2806,7 +2824,7 @@ class FunctionGenerator {
         return [
             index, op.set(local),
             this.listItem(
-                inputs.list, local, F64, address => [address, op.f64load()],
+                inputs.list, local, F64, load,
                 [list.pointer, op.get(local), op.call(this.generator.use('listGet'))]
             )
         ];
