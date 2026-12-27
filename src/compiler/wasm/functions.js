@@ -206,6 +206,27 @@ const functions = {
         }
     },
 
+    // Two handles, at least one of which is text that can't be a number
+    equalText: {
+        params: [I32, I32], results: [I32],
+        make: m => [
+            op.get(0), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
+            op.get(0), op.call(m.use('fold')), op.get(1), op.call(m.use('fold')), op.i32eq
+        ]
+    },
+
+    // (value, handle of text that can't be a number)
+    equalToText: {
+        params: [F64, I32], results: [I32],
+        make: m => [
+            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+            op.if(I32,
+                [lowWord(op.get(0)), op.get(1), op.call(m.use('equalText'))],
+                [op.get(0), boxString(op.get(1)), op.call(m.use('equal'))]
+            )
+        ]
+    },
+
     less: {
         params: [F64, F64], results: [I32],
         make: (m, f) => {

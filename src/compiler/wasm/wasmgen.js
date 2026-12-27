@@ -34,6 +34,13 @@ const STATUS_RETIRED = 2;
 /** The block is done, but its promise only just resolved. See StackOpcode.COMPATIBILITY_LAYER in jsgen */
 const STATUS_RESUMED_FROM_PROMISE = 3;
 
+/** Blocks whose result is NaN if one of their inputs is NaN */
+const ARITHMETIC = new Set([
+    InputOpcode.OP_ADD, InputOpcode.OP_SUBTRACT, InputOpcode.OP_MULTIPLY, InputOpcode.OP_DIVIDE, InputOpcode.OP_MOD,
+    InputOpcode.OP_ABS, InputOpcode.OP_FLOOR, InputOpcode.OP_CEILING, InputOpcode.OP_SQRT, InputOpcode.OP_ROUND,
+    InputOpcode.OP_SIN, InputOpcode.OP_COS
+]);
+
 /** Iterations of loops until the next call of check() */
 const LOOP_BUDGET = 1000;
 /** Iterations of loops until they check whether they are stuck. Same as in JavaScript. */
@@ -427,7 +434,7 @@ class FunctionGenerator {
             ];
         }
         /** @type {any} */
-        let code = [op.get(this.place), op.if(VOID, jumps)];
+        let code = [op.get(this.place), op.ifUnlikely(VOID, jumps)];
         for (const atom of atoms) {
             const index = resumable.indexOf(atom);
             if (index !== -1) code = op.block(labels[index], VOID, code);
@@ -465,14 +472,14 @@ class FunctionGenerator {
             last: place,
             code: [
                 op.get(this.place),
-                op.if(I32, [
+                op.ifUnlikely(I32, [
                     op.i32(0), op.set(this.place),
                     // Everything could have changed while the script was paused.
                     this.loadVariables(this.state.valid),
                     resume
                 ], start),
                 op.tee(this.status),
-                op.if(VOID, [
+                op.ifUnlikely(VOID, [
                     special,
                     this.storeVariables(this.state.dirty),
                     op.i32(place), op.set(this.place),
@@ -532,7 +539,7 @@ class FunctionGenerator {
             code: [
                 resumable.length ? [
                     op.get(this.place),
-                    op.if(
+                    op.ifUnlikely(
                         I32,
                         thenCanResume ? [op.get(this.place), op.i32(lastThen), op.i32les] : op.i32(0),
                         condition
@@ -596,6 +603,100 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {IntermediateInput} input
+     * @returns {number} How many times calculating this has to check whether something is a number.
+     */
+    countChecks (input) {
+        const {inputs} = input;
+        if (input.opcode === InputOpcode.CAST_NUMBER) {
+            const kind = this.kind(inputs.target);
+            return (kind === 'b' ? 0 : 1) + (ARITHMETIC.has(inputs.target.opcode) ? this.countChecks(inputs.target) : 0);
+        }
+        if (!ARITHMETIC.has(input.opcode)) return 0;
+        if (inputs.value) return this.countChecks(inputs.value);
+        return this.countChecks(inputs.left) + this.countChecks(inputs.right);
+    }
+
+    /**
+     * Calculate something as if everything was a number. As values that are not numbers are NaN, the result is NaN if
+     * that was wrong. Then do it again with conversions.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves f64
+     */
+    speculate (input) {
+        /** @type {Map<IntermediateInput, number>} Local variables with the values of things that should only run once */
+        const values = new Map();
+        const once = (node, code) => {
+            const local = this.temporary(F64);
+            values.set(node, local);
+            return [code, op.tee(local)];
+        };
+        const combine = (node, callback) => {
+            const {inputs} = node;
+            const operands = inputs.value ? callback(inputs.value) : [callback(inputs.left), callback(inputs.right)];
+            return [operands, this.instruction(node)];
+        };
+
+        const quick = node => {
+            if (ARITHMETIC.has(node.opcode)) return combine(node, quick);
+            if (node.opcode === InputOpcode.CAST_NUMBER) {
+                const {target} = node.inputs;
+                if (ARITHMETIC.has(target.opcode)) return quick(target);
+                if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+                    return this.value(target);
+                }
+                if (this.kind(target) !== 'b') return once(target, this.value(target));
+            }
+            if (node.opcode === InputOpcode.CONSTANT) return this.number(node);
+            return once(node, this.number(node));
+        };
+        const exact = node => {
+            const local = values.get(node);
+            if (typeof local === 'number') return op.get(local);
+            if (ARITHMETIC.has(node.opcode)) return combine(node, exact);
+            if (node.opcode === InputOpcode.CAST_NUMBER) {
+                const {target} = node.inputs;
+                if (ARITHMETIC.has(target.opcode)) return [exact(target), op.call(this.generator.use('nanToZero'))];
+                return [exact(target), op.call(this.generator.use('toNumber'))];
+            }
+            // Variables were already loaded.
+            return this.value(node);
+        };
+
+        const result = this.temporary(F64);
+        const quickCode = quick(input);
+        return [
+            quickCode, op.tee(result), op.get(result), op.f64eq,
+            op.ifLikely(F64, op.get(result), exact(input))
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} input Something from ARITHMETIC
+     * @returns {any} code that turns the values of its inputs into its result
+     */
+    instruction (input) {
+        const {generator} = this;
+        switch (input.opcode) {
+        case InputOpcode.OP_ADD: return op.f64add;
+        case InputOpcode.OP_SUBTRACT: return op.f64sub;
+        case InputOpcode.OP_MULTIPLY: return op.f64mul;
+        case InputOpcode.OP_DIVIDE: return op.f64div;
+        case InputOpcode.OP_MOD:
+            this.usedModulo = true;
+            return op.call(generator.use('mod'));
+        case InputOpcode.OP_ABS: return op.f64abs;
+        case InputOpcode.OP_FLOOR: return op.f64floor;
+        case InputOpcode.OP_CEILING: return op.f64ceil;
+        case InputOpcode.OP_SQRT: return op.f64sqrt;
+        case InputOpcode.OP_ROUND: return op.call(generator.use('round'));
+        case InputOpcode.OP_SIN: return op.call(generator.use('sin'));
+        case InputOpcode.OP_COS: return op.call(generator.use('cos'));
+        }
+        throw new Error(`wasm: ${input.opcode} is not arithmetic`);
+    }
+
+    /**
      * Which representation an input naturally has.
      * @param {IntermediateInput} input
      * @returns {'n'|'b'|'s'|'v'}
@@ -632,6 +733,18 @@ class FunctionGenerator {
     number (input) {
         const {inputs} = input;
         const {generator} = this;
+        if (ARITHMETIC.has(input.opcode)) {
+            if (
+                this.countChecks(input) > 1 &&
+                // Those can change what was already used in the first calculation
+                this.analysis.effectsOf(input).calls.size === 0 &&
+                !this.analysis.canExit(input)
+            ) {
+                return this.speculate(input);
+            }
+            if (inputs.value) return [this.number(inputs.value), this.instruction(input)];
+            return this.arithmetic(inputs.left, inputs.right, this.instruction(input));
+        }
         switch (input.opcode) {
         case InputOpcode.CONSTANT:
             return op.f64(+inputs.value);
@@ -653,7 +766,7 @@ class FunctionGenerator {
             return [
                 code, op.tee(temporary),
                 op.get(temporary), op.f64eq,
-                op.if(F64, op.get(temporary), [op.get(temporary), op.call(generator.use('toNumber'))])
+                op.ifLikely(F64, op.get(temporary), [op.get(temporary), op.call(generator.use('toNumber'))])
             ];
         }
         case InputOpcode.CAST_NUMBER_OR_NAN: {
@@ -665,21 +778,6 @@ class FunctionGenerator {
         case InputOpcode.CAST_NUMBER_INDEX:
             return [this.index(input), op.f64converts];
 
-        case InputOpcode.OP_ADD: return this.arithmetic(inputs.left, inputs.right, op.f64add);
-        case InputOpcode.OP_SUBTRACT: return this.arithmetic(inputs.left, inputs.right, op.f64sub);
-        case InputOpcode.OP_MULTIPLY: return this.arithmetic(inputs.left, inputs.right, op.f64mul);
-        case InputOpcode.OP_DIVIDE: return this.arithmetic(inputs.left, inputs.right, op.f64div);
-        case InputOpcode.OP_MOD:
-            this.usedModulo = true;
-            return this.arithmetic(inputs.left, inputs.right, op.call(generator.use('mod')));
-
-        case InputOpcode.OP_ABS: return [this.number(inputs.value), op.f64abs];
-        case InputOpcode.OP_FLOOR: return [this.number(inputs.value), op.f64floor];
-        case InputOpcode.OP_CEILING: return [this.number(inputs.value), op.f64ceil];
-        case InputOpcode.OP_SQRT: return [this.number(inputs.value), op.f64sqrt];
-        case InputOpcode.OP_ROUND: return [this.number(inputs.value), op.call(generator.use('round'))];
-        case InputOpcode.OP_SIN: return [this.number(inputs.value), op.call(generator.use('sin'))];
-        case InputOpcode.OP_COS: return [this.number(inputs.value), op.call(generator.use('cos'))];
         case InputOpcode.OP_TAN: return [this.number(inputs.value), op.call(generator.js('tan'))];
         case InputOpcode.OP_ASIN: return this.degrees(inputs.value, 'asin');
         case InputOpcode.OP_ACOS: return this.degrees(inputs.value, 'acos');
@@ -842,6 +940,24 @@ class FunctionGenerator {
         if (isNumber(left) && isNumber(right)) {
             return this.arithmetic(left, right, instruction);
         }
+        if (slowName === 'equal') {
+            // Text that can't be a number is only equal to the same text.
+            const isText = input => (
+                input.opcode === InputOpcode.CONSTANT &&
+                typeof input.inputs.value === 'string' &&
+                Number.isNaN(+input.inputs.value)
+            );
+            const constant = isText(left) ? left : right;
+            if (isText(constant)) {
+                const other = isText(left) ? right : left;
+                const handle = this.string(constant);
+                if (this.kind(other) === 's') {
+                    return [this.string(other), handle, op.call(this.generator.use('equalText'))];
+                }
+                return [this.value(other), handle, op.call(this.generator.use('equalToText'))];
+            }
+        }
+
         const [a, b] = this.operands([[left, 'v'], [right, 'v']]);
         const aLocal = this.temporary(F64);
         const bLocal = this.temporary(F64);
@@ -850,7 +966,7 @@ class FunctionGenerator {
         return [
             a, op.set(aLocal), b, op.set(bLocal),
             checkA, checkB, checkA.length && checkB.length ? op.i32and : [],
-            op.if(
+            op.ifLikely(
                 I32,
                 [op.get(aLocal), op.get(bLocal), instruction],
                 [op.get(aLocal), op.get(bLocal), op.call(this.generator.use(slowName))]
@@ -1067,7 +1183,7 @@ class FunctionGenerator {
         const at = this.temporary(I32);
         const access = [
             op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
-            op.if(F64, [
+            op.ifLikely(F64, [
                 list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
                 op.f64load()
             ], [
@@ -1363,7 +1479,7 @@ class FunctionGenerator {
             const item = this.temporary(F64);
             const access = [
                 op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
-                op.if(VOID, [
+                op.ifLikely(VOID, [
                     list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
                     op.get(item), op.f64store()
                 ], [
@@ -1530,7 +1646,7 @@ class FunctionGenerator {
             return [
                 op.i32(0), op.i32(0), op.i32load(counter), op.i32(1), op.i32add, op.tee(count), op.i32store(counter),
                 op.get(count), op.i32(STUCK_BUDGET), op.i32eq,
-                op.if(VOID, [
+                op.ifUnlikely(VOID, [
                     op.i32(0), op.i32(0), op.i32store(counter),
                     op.call(generator.js('checkStuck')),
                     op.if(VOID, pause)
@@ -1540,7 +1656,7 @@ class FunctionGenerator {
         if (this.budget === -1) this.budget = this.func.local(I32);
         return [
             op.get(this.budget), op.i32(1), op.i32sub, op.tee(this.budget), op.i32eqz,
-            op.if(VOID, [
+            op.ifUnlikely(VOID, [
                 op.i32(LOOP_BUDGET), op.set(this.budget),
                 op.call(generator.js('check')),
                 op.if(VOID, pause)

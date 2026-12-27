@@ -112,6 +112,15 @@ class Func extends Callable {
     }
 }
 
+/**
+ * @param {number} hint 1 if the branch is likely, 0 if it is not
+ * @param {any} code from op.if
+ */
+const hinted = (hint, code) => {
+    code[0].hint = hint;
+    return code;
+};
+
 // Everything below makes code. The names follow the names of the instructions.
 const memarg = (align, offset) => [align, ...uleb(offset)];
 const op = {
@@ -152,6 +161,10 @@ const op = {
     /** @param {Label} label Branches to it start the loop again. */
     loop: (label, type, ...code) => [{t: 0, op: 0x03, label, type}, code, {t: 1}],
     if: (type, then, otherwise) => [{t: 0, op: 0x04, label: null, type}, then, otherwise ? [0x05, otherwise] : [], {t: 1}],
+    /** if whose first branch usually runs */
+    ifLikely: (type, then, otherwise) => hinted(1, op.if(type, then, otherwise)),
+    /** if whose first branch rarely runs */
+    ifUnlikely: (type, then, otherwise) => hinted(0, op.if(type, then, otherwise)),
     br: label => ({t: 2, op: 0x0c, label}),
     brIf: label => ({t: 2, op: 0x0d, label}),
     /** @param {Callable} callable */
@@ -295,16 +308,18 @@ class Output {
  * @param {any} code
  * @param {Output} out
  * @param {Array<Label|null>} labels Blocks around this code, innermost last.
+ * @param {Array<[number, number]>} hints Offsets of branches and whether they are likely. Modified in place.
  */
-const encodeCode = (code, out, labels) => {
+const encodeCode = (code, out, labels, hints) => {
     for (let i = 0; i < code.length; i++) {
         const item = code[i];
         if (typeof item === 'number') {
             out.byte(item);
         } else if (Array.isArray(item)) {
-            encodeCode(item, out, labels);
+            encodeCode(item, out, labels, hints);
         } else if (item.t === 0) {
             labels.push(item.label);
+            if (typeof item.hint === 'number') hints.push([out.length, item.hint]);
             out.byte(item.op);
             out.byte(item.type);
         } else if (item.t === 1) {
@@ -410,6 +425,9 @@ class Module {
             exportSection.uleb(func.index);
         }
 
+        const hintSection = new Output();
+        let functionsWithHints = 0;
+
         codeSection.uleb(this.funcs.length);
         for (const func of this.funcs) {
             const body = new Output();
@@ -423,7 +441,19 @@ class Module {
                 body.uleb(count);
                 body.byte(type);
             }
-            encodeCode(func.code, body, [null]);
+            /** @type {Array<[number, number]>} */
+            const hints = [];
+            encodeCode(func.code, body, [null], hints);
+            if (hints.length) {
+                functionsWithHints++;
+                hintSection.uleb(func.index);
+                hintSection.uleb(hints.length);
+                for (const [offset, hint] of hints) {
+                    hintSection.uleb(offset);
+                    hintSection.uleb(1);
+                    hintSection.byte(hint);
+                }
+            }
             body.byte(0x0b);
             codeSection.uleb(body.length);
             codeSection.append(body);
@@ -438,6 +468,14 @@ class Module {
         out.section(2, importSection);
         out.section(3, functionSection);
         out.section(7, exportSection);
+        if (functionsWithHints) {
+            // Browsers that don't know this ignore it.
+            const custom = new Output();
+            custom.name('metadata.code.branch_hint');
+            custom.uleb(functionsWithHints);
+            custom.append(hintSection);
+            out.section(0, custom);
+        }
         out.section(10, codeSection);
 
         if (names) {
