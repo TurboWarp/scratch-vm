@@ -7,6 +7,7 @@ const BlockType = require('../extension-support/block-type');
 const Variable = require('../engine/variable');
 const log = require('../util/log');
 const compatBlocks = require('./compat-blocks');
+const getSpecialNames = require('./asset-names');
 const {StackOpcode, InputOpcode, InputType} = require('./enums.js');
 const {
     IntermediateStackBlock,
@@ -56,52 +57,8 @@ const parseProcedureCode = variant => variant.substring(1);
  */
 const parseIsWarp = variant => variant.charAt(0) === 'W';
 
-/**
- * Finds out whether a constant has to stay text because it is the name of a costume or sound. Projects can have
- * thousands of those, so this only looks at them once for all parts of a script, and only when it's necessary.
- */
-class CostumeAndSoundNames {
-    constructor (runtime) {
-        this.runtime = runtime;
-        /** @type {Set<string>|null} Only the names that could be asked for */
-        this.names = null;
-    }
-
-    /** @param {string} name */
-    add (name) {
-        // The text of a number, true, or false
-        if (/^[-0-9Itf]/.test(name)) /** @type {Set<string>} */ (this.names).add(name);
-    }
-
-    /**
-     * @param {string} constant The text of a number, "true", or "false"
-     * @returns {boolean}
-     */
-    has (constant) {
-        if (this.names === null) {
-            this.names = new Set();
-            for (const target of this.runtime.targets) {
-                if (target.isOriginal) {
-                    const sprite = target.sprite;
-                    for (const costume of sprite.costumes) {
-                        this.add(costume.name);
-                    }
-                    for (const sound of sprite.sounds) {
-                        this.add(sound.name);
-                    }
-                }
-            }
-        }
-        return this.names.has(constant);
-    }
-}
-
 class ScriptTreeGenerator {
-    /**
-     * @param {import("../engine/thread")} thread
-     * @param {CostumeAndSoundNames} [costumeAndSoundNames]
-     */
-    constructor (thread, costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime)) {
+    constructor (thread) {
         /** @private */
         this.thread = thread;
         /** @private */
@@ -128,8 +85,13 @@ class ScriptTreeGenerator {
 
         this.usesTimer = false;
 
-        /** @private */
-        this.costumeAndSoundNames = costumeAndSoundNames;
+        /**
+         * Names of costumes and sounds that numbers have to be compared with, see getSpecialNames(). null until it's
+         * necessary.
+         * @type {Set.<string>|null}
+         * @private
+         */
+        this.specialNames = null;
 
         this.oldCompilerStub = (
             oldCompilerCompatiblity.enabled ?
@@ -184,7 +146,11 @@ class ScriptTreeGenerator {
 
         constant += '';
         const numConstant = +constant;
-        const mustPreserve = () => preserveStrings && this.costumeAndSoundNames.has(constant);
+        const mustPreserve = () => {
+            if (!preserveStrings) return false;
+            if (this.specialNames === null) this.specialNames = getSpecialNames(this.runtime);
+            return this.specialNames.has(constant);
+        };
 
         if (!Number.isNaN(numConstant) && (constant.trim() !== '' || constant.includes('\t'))) {
             if (numConstant.toString() === constant && !mustPreserve()) {
@@ -1502,8 +1468,6 @@ class IRGenerator {
         this.procedures = {};
 
         this.analyzedProcedures = new Set();
-
-        this.costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime);
     }
 
     addProcedureDependencies (dependencies) {
@@ -1564,10 +1528,7 @@ class IRGenerator {
      * @returns {IntermediateRepresentation} Intermediate representation.
      */
     generate () {
-        const entry = this.generateScriptTree(
-            new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames),
-            this.thread.topBlock
-        );
+        const entry = this.generateScriptTree(new ScriptTreeGenerator(this.thread), this.thread.topBlock);
 
         // Compile any required procedures.
         // As procedures can depend on other procedures, this process may take several iterations.
@@ -1583,7 +1544,7 @@ class IRGenerator {
                     this.addProcedureDependencies(result.dependedProcedures);
                 } else {
                     const isWarp = parseIsWarp(procedureVariant);
-                    const generator = new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames);
+                    const generator = new ScriptTreeGenerator(this.thread);
                     generator.setProcedureVariant(procedureVariant);
                     if (isWarp) generator.enableWarp();
                     const compiledProcedure = this.generateScriptTree(generator, definitionId);

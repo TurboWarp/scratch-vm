@@ -8,22 +8,30 @@ const blocks = require('./blocks');
  * @fileoverview Find out what scripts do to variables and whether they can stop early.
  */
 
+// Keys are needed all the time, so both of these remember them.
+
 /**
  * Lists have an address and a length instead of a value. Those only change when the number of items changes.
  * @param {any} list
  * @returns {string}
  */
-const listKey = list => `list:${list.scope}:${list.id}`;
+const listKey = list => {
+    if (!list.listKey) list.listKey = `list:${list.scope}:${list.id}`;
+    return list.listKey;
+};
 
 /**
  * @param {any} variable From an IR node, or from ofVariable() in wasmgen
  * @returns {string}
  */
-const variableKey = variable => (
-    variable.scope === 'other' ?
-        `other:${variable.target.id}:${variable.id}` :
-        `${variable.scope}:${variable.id}`
-);
+const variableKey = variable => {
+    if (!variable.variableKey) {
+        variable.variableKey = variable.scope === 'other' ?
+            `other:${variable.target.id}:${variable.id}` :
+            `${variable.scope}:${variable.id}`;
+    }
+    return variable.variableKey;
+};
 
 /** Blocks that by themselves only decide what runs next */
 const UNCHANGING_BLOCKS = new Set([

@@ -3,6 +3,7 @@
 const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
+const getSpecialNames = require('../asset-names');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
@@ -215,7 +216,9 @@ class Store {
         this.handlesInJS = [];
         /** @type {number[]} Handles that are never garbage */
         this.pinnedHandles = [];
-        /** @type {string|null} See updateNames() */
+        /** @type {Set<string>|null} See updateNames() */
+        this.specialNames = null;
+        /** @type {string|null} */
         this.numericNames = null;
         /**
          * Ranges of unused handles that generated code doesn't have yet: end of the last one, its start, end of the
@@ -578,17 +581,11 @@ class Store {
      * is a name. See STRING_IS_NUMBER in layout.js
      */
     updateNames () {
-        const names = [];
-        const add = ({name}) => {
-            const first = String(name).charCodeAt(0);
-            // - or 0 to 9
-            if ((first === 45 || (first >= 48 && first <= 57)) && String(+name) === name) names.push(name);
-        };
-        for (const target of this.runtime.targets) {
-            if (!target.isOriginal) continue;
-            target.sprite.costumes.forEach(add);
-            target.sprite.sounds.forEach(add);
-        }
+        const special = getSpecialNames(this.runtime);
+        if (special === this.specialNames) return;
+        this.specialNames = special;
+        // - or 0 to 9
+        const names = [...special].filter(name => /^[-0-9]/.test(name) && String(+name) === name);
         const key = names.join();
         if (key === this.numericNames) return;
         this.numericNames = key;
