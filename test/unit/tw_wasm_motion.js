@@ -5,6 +5,7 @@ const Sprite = require('../../src/sprites/sprite');
 const RenderedTarget = require('../../src/sprites/rendered-target');
 const {WasmRenderedTarget, WasmPenState} = require('../../src/compiler/wasm/target');
 const {getStore} = require('../../src/compiler/wasm');
+const L = require('../../src/compiler/wasm/layout');
 
 /** Just enough of a renderer for moving and drawing lines */
 class TestRenderer {
@@ -217,4 +218,54 @@ test('functions replaced by extensions', () => {
     assert.strictEqual(setXY(address, 7, 8), 0);
     assert.strictEqual(calls, 2);
     RenderedTarget.prototype.setXY = originalSetXY;
+});
+
+test('text bubbles', () => {
+    const {runtime, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    const isSilent = () => store.I32[(address + L.TARGET_IS_SILENT) >>> 2] !== 0;
+    const looks = runtime.ext_scratch3_looks;
+    assert.ok(!isSilent());
+    assert.ok(store.motion.prepareSilent(target, address));
+    assert.ok(isSilent());
+
+    // Hidden sprites remember what they say until they are shown.
+    target.setVisible(false);
+    looks._updateBubble(target, 'say', 'hello');
+    assert.strictEqual(looks._getBubbleState(target).text, 'hello');
+    assert.ok(!isSilent());
+    assert.ok(!store.motion.prepareSilent(target, address));
+
+    looks._updateBubble(target, 'say', '');
+    assert.ok(store.motion.prepareSilent(target, address));
+    target.setCustomState('Scratch.looks', {text: 'hello'});
+    assert.ok(!isSilent());
+});
+
+test('names of costumes', () => {
+    const {runtime, renderer, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    renderer.hasNormalFencing = () => true;
+    renderer.hasNormalFenceBounds = () => true;
+    target._drawable._skin = renderer._allSkins[0];
+    store.motion.checkFunctions();
+    const remembered = () => {
+        const costumes = store.I32[(address + L.TARGET_COSTUMES) >>> 2];
+        return costumes === 0 ? 0 : store.I32[(costumes + L.COSTUMES_FIRST + L.COSTUME_NAME) >>> 2];
+    };
+    const load = helper(runtime, 'loadCostumeName');
+    load(address);
+    assert.strictEqual(store.read(L.RESULT), 'costume');
+    assert.notStrictEqual(remembered(), 0);
+    store.collect();
+    assert.strictEqual(remembered(), 0);
+
+    load(address);
+    assert.notStrictEqual(remembered(), 0);
+    target.renameCostume(0, 'other');
+    assert.strictEqual(remembered(), 0);
+    load(address);
+    assert.strictEqual(store.read(L.RESULT), 'other');
 });

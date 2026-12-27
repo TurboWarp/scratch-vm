@@ -655,6 +655,11 @@ const functions = {
                 component(blue), op.i32or, op.return
             ];
             return [
+                // All parts are the same for grays.
+                op.get(0), op.f64load(8), op.f64(0), op.f64le,
+                op.if(VOID, [
+                    component(clamped(16)), op.i32(0x010101), op.i32mul, op.return
+                ]),
                 op.get(0), op.f64load(0), op.f64(360), op.f64mul, op.f64(100), op.f64div, op.tee(h),
                 op.f64(0), op.f64lt, op.get(h), op.f64(360), op.f64ge, op.i32or,
                 op.if(VOID, [
