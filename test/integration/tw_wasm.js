@@ -504,7 +504,8 @@ same('random numbers in an index that does not exist are only calculated once', 
     assert.ok(x > 800 && x < 1200, `${x}`);
 });
 
-test('addons can move the start of "wait"', async () => {
+// Frame 1: right after the script has started
+for (const frame of [1, 10]) test(`addons can move the start of "wait" in frame ${frame}`, async () => {
     const results = [];
     const targets = [{variables: {done: 0}}, {
         scripts: [[flag(), block('control_wait', {DURATION: 1}), setVariable('done', 1)]]
@@ -516,7 +517,7 @@ test('addons can move the start of "wait"', async () => {
             frames: 80,
             beforeFrame: (vm, i) => {
                 const [thread] = vm.runtime.threads;
-                if (i === 10) {
+                if (i === frame) {
                     assert.strictEqual(typeof thread.timer.startTime, 'number');
                     thread.timer.startTime += 500;
                 }
@@ -525,7 +526,7 @@ test('addons can move the start of "wait"', async () => {
         });
         results.push(done.indexOf(1));
     }
-    assert.ok(results[0] > 10);
+    assert.ok(results[0] > 30);
     assert.strictEqual(results[1], results[0]);
 });
 

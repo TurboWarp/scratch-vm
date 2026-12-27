@@ -3249,16 +3249,18 @@ class FunctionGenerator {
             this.before.push(this.atom([now, op.set(start)]));
             const seconds = this.number(inputs.seconds);
             const duration = this.savedTemporary(F64);
+            // Don't run again before then. A bit earlier because of rounding.
+            const sleep = [
+                op.i32(0), op.get(start), op.get(duration), op.f64add, op.f64(1), op.f64sub, op.f64store(L.WAKE_AT)
+            ];
             this.before.push(this.atom([
                 op.f64(0), seconds, op.f64(1000), op.f64mul, op.f64max, op.set(duration),
-                op.call(generator.js('requestRedraw'))
+                op.call(generator.js('requestRedraw')),
+                // Already for the first pause, because the project can be paused then. See RunningScript.getTimer()
+                this.script.isWarp ? [] : sleep
             ]));
             if (!this.script.isWarp) this.before.push(this.yieldAtom());
-            this.waitLoop(
-                () => [now, op.get(start), op.f64sub, op.get(duration), op.f64lt],
-                // Don't run again before then. A bit earlier because of rounding.
-                [op.i32(0), op.get(start), op.get(duration), op.f64add, op.f64(1), op.f64sub, op.f64store(L.WAKE_AT)]
-            );
+            this.waitLoop(() => [now, op.get(start), op.f64sub, op.get(duration), op.f64lt], sleep);
             return [];
         }
         case StackOpcode.CONTROL_WAIT_UNTIL:
