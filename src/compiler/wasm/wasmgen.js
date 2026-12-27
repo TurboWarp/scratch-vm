@@ -901,11 +901,13 @@ class FunctionGenerator {
             return [this.number(inputs.value), op.call(generator.js('log')), op.f64(Math.LN10), op.f64div];
 
         case InputOpcode.OP_RANDOM: {
-            if (!inputs.useInts && !inputs.useFloats) break;
+            if (!inputs.useInts && !inputs.useFloats) {
+                return [this.operands([[inputs.low, 'v'], [inputs.high, 'v']]), op.call(generator.use('pickRandom'))];
+            }
             const [low, high] = this.operands([[inputs.low, 'n'], [inputs.high, 'n']]);
             const lowLocal = this.temporary(F64);
             const highLocal = this.temporary(F64);
-            const random = op.call(generator.js('random'));
+            const random = op.call(generator.use('random'));
             const start = [low, op.set(lowLocal), high, op.set(highLocal)];
             if (inputs.useInts) {
                 return [
@@ -1057,7 +1059,12 @@ class FunctionGenerator {
      * @param {string} slowName Function for everything else
      */
     compare (left, right, instruction, slowName) {
-        const isNumber = input => input.isAlwaysType(InputType.NUMBER);
+        // Positions are NaN after moving by Infinity, even though their type says otherwise.
+        const isNumber = input => (
+            input.isAlwaysType(InputType.NUMBER) &&
+            input.opcode !== InputOpcode.MOTION_X_GET &&
+            input.opcode !== InputOpcode.MOTION_Y_GET
+        );
         if (isNumber(left) && isNumber(right)) {
             return this.arithmetic(left, right, instruction);
         }

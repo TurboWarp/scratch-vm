@@ -399,6 +399,11 @@ const functions = {
                     op.if(VOID, [op.get(result), op.get(divisor), op.f64add, op.set(result)]),
                     op.get(result), op.get(0), op.f64copysign, op.return
                 ]),
+                // NaN, x % 0 and Infinity % x
+                op.get(quotient), op.get(quotient), op.f64ne, op.get(divisor), op.f64(0), op.f64eq, op.i32or,
+                op.get(size), op.f64(Infinity), op.f64eq, op.i32or,
+                op.if(VOID, [op.f64(NaN), op.return]),
+                op.get(divisor), op.f64(Infinity), op.f64eq, op.if(VOID, [op.get(0), op.return]),
                 op.get(0), op.get(1), op.call(m.js('fmod'))
             ];
         }
@@ -416,7 +421,65 @@ const functions = {
                     op.get(0), op.i32truncs, op.i32(L.POWERS), op.i32add, op.tee(index), op.i32(3), op.i32shl,
                     op.f64load(L.POWER_TABLE), op.return
                 ]),
+                // So close to 0 that the result is 1
+                op.get(0), op.f64abs, op.f64(2e-17), op.f64lt, op.if(VOID, [op.f64(1), op.return]),
                 op.get(0), op.call(m.js('pow10'))
+            ];
+        }
+    },
+
+    random: {
+        params: [], results: [F64],
+        make: (m, f) => {
+            const left = f.local(I32);
+            return [
+                op.i32(0), op.i32load(L.RANDOM_LEFT), op.tee(left), op.i32eqz,
+                op.if(VOID, [op.call(m.js('refillRandom')), op.set(left)]),
+                op.i32(0), op.get(left), op.i32(1), op.i32sub, op.tee(left), op.i32store(L.RANDOM_LEFT),
+                op.get(left), op.i32(3), op.i32shl, op.f64load(L.RANDOM_NUMBERS)
+            ];
+        }
+    },
+
+    // Cast.isInt
+    isInt: {
+        params: [F64], results: [I32],
+        make: m => [
+            op.get(0), op.get(0), op.f64eq,
+            op.if(VOID, [
+                op.get(0), op.f64trunc, op.get(0), op.f64eq, op.get(0), op.f64abs, op.f64(1e21), op.f64lt, op.i32and,
+                op.return
+            ]),
+            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+            highWord(op.get(0)), op.i32(L.TAG_OBJECT), op.i32eq, op.i32or,
+            op.if(VOID, [storeArg(0, op.get(0)), op.call(m.js('isInt')), op.return]),
+            op.i32(1)
+        ]
+    },
+
+    // Pick random when it is not known if the inputs are whole numbers
+    pickRandom: {
+        params: [F64, F64], results: [F64],
+        make: (m, f) => {
+            const low = f.local(F64);
+            const high = f.local(F64);
+            const swap = f.local(F64);
+            return [
+                op.get(0), op.call(m.use('toNumber')), op.set(low),
+                op.get(1), op.call(m.use('toNumber')), op.set(high),
+                op.get(low), op.get(high), op.f64eq, op.if(VOID, [op.get(low), op.return]),
+                op.get(low), op.get(high), op.f64gt,
+                op.if(VOID, [op.get(low), op.set(swap), op.get(high), op.set(low), op.get(swap), op.set(high)]),
+                op.get(0), op.call(m.use('isInt')),
+                op.if(VOID, [
+                    op.get(1), op.call(m.use('isInt')),
+                    op.if(VOID, [
+                        op.get(low),
+                        op.call(m.use('random')), op.get(high), op.f64(1), op.f64add, op.get(low), op.f64sub,
+                        op.f64mul, op.f64floor, op.f64add, op.return
+                    ])
+                ]),
+                op.call(m.use('random')), op.get(high), op.get(low), op.f64sub, op.f64mul, op.get(low), op.f64add
             ];
         }
     },

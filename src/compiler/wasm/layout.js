@@ -35,6 +35,11 @@ module.exports = {
     MOUSE_X: 2112,
     MOUSE_Y: 2120,
     MOUSE_DOWN: 2128,
+    /** i32: how many random numbers are left in RANDOM_NUMBERS */
+    RANDOM_LEFT: 2136,
+    /** f64[RANDOM_COUNT] */
+    RANDOM_NUMBERS: 3072,
+    RANDOM_COUNT: 64,
     /** f64: NOW when the current thread should run again */
     WAKE_AT: 48,
     /** f64[1280]: sinTable from tw-trig.js */

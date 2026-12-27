@@ -1,6 +1,7 @@
 // @ts-check
 
 const {StackOpcode, InputOpcode} = require('../enums');
+const L = require('./layout');
 const Cast = require('../../util/cast');
 const Trig = require('../../util/tw-trig');
 
@@ -539,7 +540,27 @@ const helpers = {
     },
 
     // Math
-    random: {params: '', result: 'f', make: () => () => Math.random()},
+    refillRandom: {
+        params: '', result: 'i',
+        make: ({store}) => {
+            let seen = null;
+            let isUsual = false;
+            return () => {
+                const {random} = Math;
+                if (random !== seen) {
+                    // If something replaced Math.random to get the same numbers each time, then the order in which
+                    // blocks use them matters.
+                    seen = random;
+                    isUsual = /\[native code\]/.test(Function.prototype.toString.call(random));
+                }
+                const count = isUsual ? L.RANDOM_COUNT : 1;
+                const {F64} = store;
+                for (let i = 0; i < count; i++) F64[(L.RANDOM_NUMBERS >>> 3) + i] = Math.random();
+                return count;
+            };
+        }
+    },
+    isInt: {params: '', result: 'i', make: ({arg}) => () => (Cast.isInt(arg(0)) ? 1 : 0)},
     fmod: {params: 'ff', result: 'f', make: () => (n, modulus) => n % modulus},
     sin: {params: 'f', result: 'f', make: () => Trig.sin},
     cos: {params: 'f', result: 'f', make: () => Trig.cos},

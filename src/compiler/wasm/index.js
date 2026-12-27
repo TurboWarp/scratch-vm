@@ -95,13 +95,25 @@ class RunningScript {
         /** @type {any} */
         this.pendingSite = null;
         this.resumedFromPromise = false;
+
+        /**
+         * Threads that have to stop before the script can go on.
+         * @type {any[]|null}
+         */
+        this.waitingFor = null;
     }
 
     next () {
         if (this.finished) return DONE;
         const {store} = this;
-        if (store.runtime.currentMSecs < this.wakeAt) return NOT_DONE;
-        this.wakeAt = 0;
+        if (this.wakeAt !== 0) {
+            if (store.runtime.currentMSecs < this.wakeAt) return NOT_DONE;
+            this.wakeAt = 0;
+        }
+        if (this.waitingFor !== null) {
+            if (isStillWaiting(store.runtime, this.waitingFor, this.thread)) return NOT_DONE;
+            this.waitingFor = null;
+        }
         if (store.depth !== 0) return this.nextNested();
 
         store.currentScript = this;
@@ -221,37 +233,26 @@ class RunningScript {
 /**
  * Same as waitThreads() in jsexecute
  * @param {any} runtime
- * @param {any[]} threads
+ * @param {any[]} threads What the script waits for
+ * @param {any} thread The script's thread
+ * @returns {boolean}
  */
-const waitThreads = function* (runtime, threads) {
-    const {thread} = globalState;
-    while (true) {
-        // determine whether any threads are running
-        let anyRunning = false;
-        for (let i = 0; i < threads.length; i++) {
-            if (runtime.threads.indexOf(threads[i]) !== -1) {
-                anyRunning = true;
-                break;
-            }
+const isStillWaiting = (runtime, threads, thread) => {
+    const allThreads = runtime.threads;
+    let anyRunning = false;
+    for (let i = 0; i < threads.length; i++) {
+        if (allThreads.indexOf(threads[i]) !== -1) {
+            anyRunning = true;
+            break;
         }
-        if (!anyRunning) {
-            // all threads are finished, can resume
-            return;
-        }
-
-        let allWaiting = true;
-        for (let i = 0; i < threads.length; i++) {
-            if (!runtime.isWaitingThread(threads[i])) {
-                allWaiting = false;
-                break;
-            }
-        }
-        if (allWaiting) {
-            thread.status = 3; // STATUS_YIELD_TICK
-        }
-
-        yield;
     }
+    if (!anyRunning) return false;
+
+    for (let i = 0; i < threads.length; i++) {
+        if (!runtime.isWaitingThread(threads[i])) return true;
+    }
+    thread.status = 3; // STATUS_YIELD_TICK
+    return true;
 };
 
 const isPromise = value => (
@@ -351,11 +352,10 @@ const createEnvironment = (store, sites) => {
      */
     const step = () => {
         const script = current();
-        const {done, value} = /** @type {Generator} */ (script.pending).next();
-        if (!done) {
-            // This waits for other scripts. If they don't do anything there is no reason to check again.
-            return script.pendingSite.kind === 'broadcastAndWait' ? STATUS_IDLE : STATUS_PAUSED;
-        }
+        // Threads that the script waited for are done
+        if (script.pending === null) return 0;
+        const {done, value} = script.pending.next();
+        if (!done) return STATUS_PAUSED;
         const site = script.pendingSite;
         script.pending = null;
         script.pendingSite = null;
@@ -400,9 +400,10 @@ const createEnvironment = (store, sites) => {
 
             if (site.kind === 'broadcastAndWait') {
                 const threads = runtime.startHats('event_whenbroadcastreceived', inputs);
-                script.pending = waitThreads(runtime, threads);
-                script.pendingSite = site;
-                return step();
+                if (!isStillWaiting(runtime, threads, globalState.thread)) return 0;
+                script.waitingFor = threads;
+                // If the other scripts don't do anything there is no reason to check again.
+                return STATUS_IDLE;
             }
 
             Object.assign(inputs, site.fields);
