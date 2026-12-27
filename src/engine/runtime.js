@@ -470,8 +470,16 @@ class Runtime extends EventEmitter {
 
         this.compilerOptions = {
             enabled: true,
-            warpTimer: false
+            warpTimer: false,
+            // Compile scripts to WebAssembly instead of JavaScript when possible
+            wasm: false
         };
+
+        /**
+         * Memory shared with scripts that were compiled to WebAssembly. Created when it is first used.
+         * @type {import('../compiler/wasm/store').Store|null}
+         */
+        this.wasmStore = null;
 
         this.debug = false;
 
@@ -2413,6 +2421,7 @@ class Runtime extends EventEmitter {
             if (disposingTarget !== target) return true;
             // Allow target to do dispose actions.
             target.dispose();
+            if (this.wasmStore) this.wasmStore.removeTarget(target);
             // Remove from list of targets.
             return false;
         });
@@ -2559,6 +2568,7 @@ class Runtime extends EventEmitter {
             }
         }
         this.redrawRequested = false;
+        if (this.wasmStore) this.wasmStore.cleanUp();
         this._pushMonitors();
         if (this.profiler !== null) {
             if (stepThreadsProfilerId === -1) {

@@ -1,0 +1,85 @@
+// @ts-check
+
+/**
+ * @fileoverview Where things are in the memory shared by JavaScript and generated WebAssembly.
+ *
+ * Every Scratch value is a 64 bit float. Numbers are themselves. Everything else is a NaN whose upper half is one
+ * of the tags below, and whose lower half says what it is. NaNs made by calculations never look like that.
+ */
+
+module.exports = {
+    /** Lower half is a string's handle: its index in store.strings */
+    TAG_STRING: 0xfffc0000,
+    /** Lower half is 0 or 1 */
+    TAG_BOOLEAN: 0xfffa0000,
+    /** Lower half is a handle like for strings, but the value is something that Scratch doesn't know (from extensions) */
+    TAG_OBJECT: 0xfffb0000,
+
+    // Fixed addresses. All of them are below HEAP.
+    /** i32: iterations until loops call check() */
+    BUDGET: 8,
+    /** i32: end of the current thread's saved frames */
+    SP: 12,
+    /** i32: where the space for saved frames ends */
+    SP_LIMIT: 16,
+    /** i32: address of the string table */
+    STRING_TABLE: 20,
+    /** f64: value returned by custom blocks and by blocks that may pause */
+    RESULT: 32,
+    /** f64[MAX_ARGS]: arguments for JavaScript functions */
+    ARGS: 64,
+    MAX_ARGS: 256,
+    HEAP: 4096,
+
+    // String table entries
+    STRING_SHIFT: 5,
+    /** f64: Scratch's conversion to number, 0 for text */
+    STRING_NUMBER: 0,
+    /** f64: number for comparisons, NaN if it has to be compared as text */
+    STRING_COMPARE: 8,
+    /** i32: length */
+    STRING_LENGTH: 16,
+    /** i32: address of UTF-16 characters or 0 */
+    STRING_CHARS: 20,
+    /** i32: strings with the same number here only differ in case. 0 if not known yet */
+    STRING_FOLD: 24,
+    /** i32 */
+    STRING_FLAGS: 28,
+    /** STRING_NUMBER and STRING_COMPARE are filled in */
+    STRING_PARSED: 1,
+    /** JavaScript's conversion to number is NaN */
+    STRING_IS_NAN: 2,
+    /** Never garbage */
+    STRING_PINNED: 4,
+
+    // Strings with fixed handles. 0 to 255 are the characters.
+    HANDLE_EMPTY: 256,
+    HANDLE_TRUE: 257,
+    HANDLE_FALSE: 258,
+    FIRST_FREE_HANDLE: 260,
+
+    // List headers
+    /** i32: address of the first item */
+    LIST_DATA: 0,
+    /** i32: number of items. 0 if the list is in JavaScript */
+    LIST_LENGTH: 4,
+    /** i32: number of items that there is space for, starting from the first item */
+    LIST_CAPACITY: 8,
+    /** i32: 1 if the items currently are in a JavaScript array */
+    LIST_IN_JS: 12,
+    /** i32: address of the allocation */
+    LIST_BASE: 16,
+    /** i32: index in store.lists */
+    LIST_OWNER: 20,
+    LIST_SIZE: 32,
+
+    // Targets
+    /** i32: index in store.targets */
+    TARGET_INDEX: 0,
+    /** i32[TARGET_CHUNKS]: addresses of more variables */
+    TARGET_CHUNK_POINTERS: 192,
+    TARGET_CHUNKS: 16,
+    /** Variables start here */
+    TARGET_VARIABLES: 256,
+    CHUNK_SIZE: 512
+};

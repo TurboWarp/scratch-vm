@@ -1,0 +1,723 @@
+// @ts-check
+
+const Variable = require('../../engine/variable');
+const log = require('../../util/log');
+const L = require('./layout');
+
+/**
+ * @fileoverview Owner of the memory that generated WebAssembly works on: strings, variables, and lists.
+ */
+
+const PAGE = 65536;
+const PINNED_NUMBERS = 1024;
+
+/**
+ * See isNotActuallyZero in jsexecute.
+ * @param {string} val
+ * @returns {boolean}
+ */
+const isNotActuallyZero = val => {
+    for (let i = 0; i < val.length; i++) {
+        const code = val.charCodeAt(i);
+        if ((code >= 48 && code <= 57) || code === 9) {
+            return false;
+        }
+    }
+    return true;
+};
+
+/**
+ * Replaces Variable for scalars that WebAssembly uses. The value is in the store's memory.
+ */
+class WasmScalar extends Variable {
+    // @ts-ignore
+    get value () {
+        return this._address === 0 ? this._value : this._store.read(this._address);
+    }
+    set value (value) {
+        if (this._address === 0) this._value = value;
+        else this._store.write(this._address, value);
+    }
+}
+
+/**
+ * Replaces Variable for lists that WebAssembly uses. The items are either in the store's memory or in an array.
+ * Reading .value moves them to an array. The next WebAssembly that needs an item moves them back.
+ */
+class WasmList extends Variable {
+    // @ts-ignore
+    get value () {
+        if (this._array === null) this._store.moveListToJS(this);
+        return this._array;
+    }
+    set value (value) {
+        if (this._array === null) this._store.freeListItems(this._address);
+        this._array = value;
+    }
+
+    /**
+     * The items without moving them. For reading only.
+     * @returns {any[]}
+     */
+    peek () {
+        return this._array === null ? this._store.readList(this._address) : this._array;
+    }
+}
+
+class PlainVariable extends Variable {}
+// Variable.createSibling() uses the constructor
+Object.defineProperty(WasmScalar.prototype, 'constructor', {value: PlainVariable, configurable: true});
+Object.defineProperty(WasmList.prototype, 'constructor', {value: PlainVariable, configurable: true});
+
+/**
+ * Where a sprite's variables are, relative to each of its targets.
+ */
+class SpriteLayout {
+    constructor (capacity) {
+        /** @type {Map<string, {id: string, type: string, chunk: number, offset: number}>} */
+        this.slots = new Map();
+        this.capacity = capacity;
+        this.used = 0;
+        /** @type {number[]} */
+        this.chunkUsed = [];
+    }
+
+    /**
+     * @param {string} id
+     * @param {string} type
+     */
+    add (id, type) {
+        const size = type === Variable.LIST_TYPE ? L.LIST_SIZE : 8;
+        let slot;
+        if (this.used + size <= this.capacity) {
+            slot = {id, type, chunk: -1, offset: L.TARGET_VARIABLES + this.used};
+            this.used += size;
+        } else {
+            let chunk = this.chunkUsed.length - 1;
+            if (chunk === -1 || this.chunkUsed[chunk] + size > L.CHUNK_SIZE) {
+                chunk++;
+                if (chunk === L.TARGET_CHUNKS) throw new Error('wasm: too many variables were added to this sprite');
+                this.chunkUsed.push(0);
+            }
+            slot = {id, type, chunk, offset: this.chunkUsed[chunk]};
+            this.chunkUsed[chunk] += size;
+        }
+        this.slots.set(id, slot);
+        return slot;
+    }
+}
+
+class TargetMemory {
+    constructor (target, address, layout) {
+        this.target = target;
+        this.address = address;
+        /** @type {SpriteLayout} */
+        this.layout = layout;
+        /** @type {number[]} */
+        this.chunks = [];
+        /** @type {Map<string, any>} Attached variables by ID */
+        this.variables = new Map();
+    }
+}
+
+class Store {
+    constructor (runtime) {
+        this.runtime = runtime;
+        this.memory = new WebAssembly.Memory({initial: 64, maximum: 65536});
+        this.refreshViews();
+
+        this.top = L.HEAP;
+        /** @type {number[][]} Free blocks by the logarithm of their size */
+        this.freeBlocks = Array.from({length: 33}, () => []);
+
+        /** @type {any[]} */
+        this.strings = [];
+        /** @type {number[]} */
+        this.freeHandles = [];
+        this.stringCapacity = 0;
+        this.stringTable = 0;
+        this.growStrings(4096);
+        /** @type {Map<string, number>} */
+        this.constants = new Map();
+        /** @type {Map<string, number>} */
+        this.folds = new Map();
+        this.nextFold = 1;
+        /** Strings made since the last garbage collection */
+        this.stringsMade = 0;
+        this.stringsUntilCollection = 100000;
+        this.addFixedStrings();
+
+        /** @type {TargetMemory[]} */
+        this.targets = [];
+        /** @type {number[]} */
+        this.freeTargets = [];
+        /** @type {any[]} */
+        this.lists = [];
+        /** @type {number[]} */
+        this.freeLists = [];
+        /** @type {TargetMemory[]} Freed when no script is running */
+        this.targetsToFree = [];
+        /** @type {Set<any>} Threads that saved something to memory */
+        this.threads = new Set();
+        /** How many scripts are currently on the stack */
+        this.depth = 0;
+    }
+
+    refreshViews () {
+        const buffer = this.memory.buffer;
+        this.F64 = new Float64Array(buffer);
+        this.I32 = new Int32Array(buffer);
+        this.U32 = new Uint32Array(buffer);
+        this.U16 = new Uint16Array(buffer);
+        this.U8 = new Uint8Array(buffer);
+    }
+
+    // --- Allocator. Blocks have sizes that are powers of 2, and start with their size class. ---
+
+    /**
+     * @param {number} bytes
+     * @returns {number} Address, divisible by 8. The memory is not cleared.
+     */
+    alloc (bytes) {
+        let size = 32 - Math.clz32(bytes + 7);
+        if (size < 5) size = 5;
+        const free = this.freeBlocks[size];
+        if (free.length > 0) {
+            return /** @type {number} */ (free.pop());
+        }
+        const total = 2 ** size;
+        const block = this.top;
+        const end = block + total;
+        if (end > this.F64.byteLength) {
+            const missing = Math.ceil((end - this.F64.byteLength) / PAGE);
+            // Growing is slow, so grow by at least a quarter if possible.
+            const extra = Math.floor(this.F64.byteLength / PAGE / 4);
+            try {
+                this.memory.grow(Math.max(missing, extra));
+            } catch (e) {
+                this.memory.grow(missing);
+            }
+            this.refreshViews();
+        }
+        this.top = end;
+        this.U32[block >>> 2] = size;
+        return block + 8;
+    }
+
+    /** @param {number} address */
+    free (address) {
+        this.freeBlocks[this.U32[(address - 8) >>> 2]].push(address);
+    }
+
+    /**
+     * @param {number} address
+     * @returns {number} Bytes that fit there
+     */
+    sizeOf (address) {
+        return (2 ** this.U32[(address - 8) >>> 2]) - 8;
+    }
+
+    // --- Values ---
+
+    /**
+     * @param {number} address
+     * @returns {*}
+     */
+    read (address) {
+        const value = this.F64[address >>> 3];
+        if (value === value) return value;
+        const tag = this.U32[(address + 4) >>> 2];
+        if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) return this.strings[this.U32[address >>> 2]];
+        if (tag === L.TAG_BOOLEAN) return this.U32[address >>> 2] !== 0;
+        return NaN;
+    }
+
+    /**
+     * @param {number} address
+     * @param {*} value
+     */
+    write (address, value) {
+        if (typeof value === 'number') {
+            if (value === value) {
+                this.F64[address >>> 3] = value;
+            } else {
+                this.U32[address >>> 2] = 0;
+                this.U32[(address + 4) >>> 2] = 0x7ff80000;
+            }
+        } else if (typeof value === 'string') {
+            const handle = this.string(value);
+            this.U32[address >>> 2] = handle;
+            this.U32[(address + 4) >>> 2] = L.TAG_STRING;
+        } else if (typeof value === 'boolean') {
+            this.U32[address >>> 2] = value ? 1 : 0;
+            this.U32[(address + 4) >>> 2] = L.TAG_BOOLEAN;
+        } else {
+            const handle = this.newHandle(value, 0);
+            this.U32[address >>> 2] = handle;
+            this.U32[(address + 4) >>> 2] = L.TAG_OBJECT;
+        }
+    }
+
+    // --- Strings ---
+
+    /** @param {number} capacity */
+    growStrings (capacity) {
+        const address = this.alloc(capacity << L.STRING_SHIFT);
+        if (this.stringTable !== 0) {
+            const bytes = this.stringCapacity << L.STRING_SHIFT;
+            this.U8.copyWithin(address, this.stringTable, this.stringTable + bytes);
+            this.free(this.stringTable);
+        }
+        this.stringTable = address;
+        this.stringCapacity = Math.floor(this.sizeOf(address) / (1 << L.STRING_SHIFT));
+        this.U32[L.STRING_TABLE >>> 2] = address;
+    }
+
+    addFixedStrings () {
+        for (let i = 0; i < 256; i++) this.newHandle(String.fromCharCode(i), 1);
+        this.newHandle('', 0);
+        this.newHandle('true', 4);
+        this.newHandle('false', 5);
+        this.newHandle('', 0);
+        for (let i = 0; i < L.FIRST_FREE_HANDLE; i++) {
+            this.parse(i);
+            this.fold(i);
+            this.I32[this.flagsOf(i)] |= L.STRING_PINNED;
+        }
+        /** @type {number[]} Handles of the text of small integers */
+        this.integers = [];
+        for (let i = 0; i < PINNED_NUMBERS; i++) this.integers.push(this.constant(String(i)));
+    }
+
+    /**
+     * @param {number} handle
+     * @returns {number} Index in I32
+     */
+    flagsOf (handle) {
+        return (this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_FLAGS) >>> 2;
+    }
+
+    /**
+     * @param {*} value
+     * @param {number} length
+     * @returns {number}
+     */
+    newHandle (value, length) {
+        let handle;
+        if (this.freeHandles.length > 0) {
+            handle = /** @type {number} */ (this.freeHandles.pop());
+            this.strings[handle] = value;
+        } else {
+            handle = this.strings.length;
+            if (handle === this.stringCapacity) this.growStrings(this.stringCapacity * 2);
+            this.strings.push(value);
+        }
+        this.stringsMade++;
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_LENGTH) >>> 2;
+        const I32 = this.I32;
+        I32[entry] = length;
+        I32[entry + 1] = 0;
+        I32[entry + 2] = 0;
+        I32[entry + 3] = 0;
+        return handle;
+    }
+
+    /**
+     * @param {string} string
+     * @returns {number} handle
+     */
+    string (string) {
+        const length = string.length;
+        if (length < 2) {
+            if (length === 0) return L.HANDLE_EMPTY;
+            const code = string.charCodeAt(0);
+            if (code < 256) return code;
+        }
+        return this.newHandle(string, length);
+    }
+
+    /**
+     * @param {string} string
+     * @returns {number} A handle that stays valid forever
+     */
+    constant (string) {
+        const existing = this.constants.get(string);
+        if (typeof existing === 'number') return existing;
+        const handle = this.string(string);
+        this.constants.set(string, handle);
+        this.I32[this.flagsOf(handle)] |= L.STRING_PINNED;
+        return handle;
+    }
+
+    /**
+     * Fill in the numbers of a string.
+     * @param {number} handle
+     */
+    parse (handle) {
+        const string = this.strings[handle];
+        const number = +string;
+        const entry = this.stringTable + (handle << L.STRING_SHIFT);
+        const isNaN = number !== number;
+        this.F64[(entry + L.STRING_NUMBER) >>> 3] = isNaN ? 0 : number;
+        this.F64[(entry + L.STRING_COMPARE) >>> 3] = (
+            isNaN || (number === 0 && typeof string === 'string' && isNotActuallyZero(string)) ? NaN : number
+        );
+        this.I32[(entry + L.STRING_FLAGS) >>> 2] |= L.STRING_PARSED | (isNaN ? L.STRING_IS_NAN : 0);
+    }
+
+    /**
+     * Fill in the number shared with all strings that are equal to this one if case does not matter.
+     * @param {number} handle
+     * @returns {number}
+     */
+    fold (handle) {
+        const lowercase = this.strings[handle].toLowerCase();
+        let fold = this.folds.get(lowercase);
+        if (typeof fold === 'undefined') {
+            fold = this.nextFold++;
+            this.folds.set(lowercase, fold);
+        }
+        this.I32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_FOLD) >>> 2] = fold;
+        return fold;
+    }
+
+    /**
+     * Copy a string's characters to memory.
+     * @param {number} handle
+     */
+    flatten (handle) {
+        const string = this.strings[handle];
+        const length = string.length;
+        const address = this.alloc(length * 2);
+        this.I32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_CHARS) >>> 2] = address;
+        const start = address >>> 1;
+        const U16 = this.U16;
+        for (let i = 0; i < length; i++) U16[start + i] = string.charCodeAt(i);
+    }
+
+    // --- Lists ---
+
+    /**
+     * @param {number} list Address of header
+     * @returns {any[]}
+     */
+    readList (list) {
+        const data = this.U32[(list + L.LIST_DATA) >>> 2];
+        const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
+        const result = [];
+        const F64 = this.F64;
+        const start = data >>> 3;
+        for (let i = 0; i < length; i++) {
+            const value = F64[start + i];
+            result.push(value === value ? value : this.read(data + (i * 8)));
+        }
+        return result;
+    }
+
+    /** @param {number} list Address of header */
+    freeListItems (list) {
+        const header = list >>> 2;
+        const base = this.U32[header + (L.LIST_BASE >>> 2)];
+        if (base !== 0) this.free(base);
+        this.I32[header + (L.LIST_DATA >>> 2)] = 0;
+        this.I32[header + (L.LIST_LENGTH >>> 2)] = 0;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = 0;
+        this.I32[header + (L.LIST_BASE >>> 2)] = 0;
+        this.I32[header + (L.LIST_IN_JS >>> 2)] = 1;
+    }
+
+    moveListToJS (variable) {
+        variable._array = this.readList(variable._address);
+        this.freeListItems(variable._address);
+    }
+
+    /** @param {number} list Address of header */
+    moveListToWasm (list) {
+        const variable = this.lists[this.I32[(list + L.LIST_OWNER) >>> 2]];
+        const array = Array.isArray(variable._array) ? variable._array : [];
+        variable._array = null;
+        const length = array.length;
+        const base = this.alloc(Math.max(length, 3) * 8);
+        for (let i = 0; i < length; i++) {
+            const value = array[i];
+            if (typeof value === 'number' && value === value) this.F64[(base >>> 3) + i] = value;
+            else this.write(base + (i * 8), value);
+        }
+        const header = list >>> 2;
+        this.U32[header + (L.LIST_DATA >>> 2)] = base;
+        this.U32[header + (L.LIST_BASE >>> 2)] = base;
+        this.I32[header + (L.LIST_LENGTH >>> 2)] = length;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
+        this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
+    }
+
+    /**
+     * Make sure that a list is in memory and has space for one more item at its end.
+     * @param {number} list Address of header
+     */
+    growList (list) {
+        const header = list >>> 2;
+        if (this.I32[header + (L.LIST_IN_JS >>> 2)] !== 0) this.moveListToWasm(list);
+        const length = this.I32[header + (L.LIST_LENGTH >>> 2)];
+        if (length < this.I32[header + (L.LIST_CAPACITY >>> 2)]) return;
+        const data = this.U32[header + (L.LIST_DATA >>> 2)];
+        const base = this.U32[header + (L.LIST_BASE >>> 2)];
+        // If items were removed from the start there might be enough space there.
+        if (base !== 0 && data - base > length * 8 / 2 && data - base >= 64) {
+            this.U8.copyWithin(base, data, data + (length * 8));
+            this.U32[header + (L.LIST_DATA >>> 2)] = base;
+            this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
+            return;
+        }
+        const newBase = this.alloc(Math.max(7, (length * 2) - 1) * 8);
+        this.U8.copyWithin(newBase, data, data + (length * 8));
+        if (base !== 0) this.free(base);
+        this.U32[header + (L.LIST_DATA >>> 2)] = newBase;
+        this.U32[header + (L.LIST_BASE >>> 2)] = newBase;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(newBase) / 8);
+    }
+
+    // --- Variables ---
+
+    /**
+     * @param {any} variable
+     * @param {number} address
+     */
+    attachVariable (variable, address) {
+        const value = variable.value;
+        // Take away its own .value so that the one from the class gets used
+        delete variable.value;
+        const isList = variable.type === Variable.LIST_TYPE;
+        Object.setPrototypeOf(variable, isList ? WasmList.prototype : WasmScalar.prototype);
+        Object.defineProperties(variable, {
+            _store: {value: this, writable: true, configurable: true},
+            _address: {value: address, writable: true, configurable: true},
+            [isList ? '_array' : '_value']: {value: null, writable: true, configurable: true}
+        });
+        if (isList) {
+            const owner = this.freeLists.length > 0 ? /** @type {number} */ (this.freeLists.pop()) : this.lists.length;
+            this.lists[owner] = variable;
+            const header = address >>> 2;
+            this.I32.fill(0, header, header + (L.LIST_SIZE >>> 2));
+            this.I32[header + (L.LIST_OWNER >>> 2)] = owner;
+            this.I32[header + (L.LIST_IN_JS >>> 2)] = 1;
+            variable._array = value;
+        } else {
+            this.write(address, value);
+        }
+    }
+
+    /** @param {any} variable */
+    detachVariable (variable) {
+        if (variable.type === Variable.LIST_TYPE) {
+            const list = variable._address;
+            const owner = this.I32[(list + L.LIST_OWNER) >>> 2];
+            if (variable._array === null) {
+                this.freeListItems(list);
+                variable._array = [];
+            }
+            // @ts-ignore
+            this.lists[owner] = null;
+            this.freeLists.push(owner);
+        } else {
+            variable._value = variable.value;
+        }
+        variable._address = 0;
+    }
+
+    // --- Targets ---
+
+    /**
+     * @param {any} target
+     * @returns {TargetMemory}
+     */
+    getTarget (target) {
+        if (target._wasmMemory) return target._wasmMemory;
+
+        const sprite = target.sprite || target;
+        /** @type {SpriteLayout} */
+        let layout = sprite._wasmLayout;
+        if (!layout) {
+            let size = 0;
+            for (const id of Object.keys(target.variables)) {
+                size += target.variables[id].type === Variable.LIST_TYPE ? L.LIST_SIZE : 8;
+            }
+            // Leave some space for new ones
+            layout = new SpriteLayout(size + 128);
+            Object.defineProperty(sprite, '_wasmLayout', {value: layout, writable: true, configurable: true});
+        }
+
+        const bytes = L.TARGET_VARIABLES + layout.capacity;
+        const address = this.alloc(bytes);
+        this.I32.fill(0, address >>> 2, (address + bytes) >>> 2);
+        const memory = new TargetMemory(target, address, layout);
+        const index = this.freeTargets.length > 0 ? /** @type {number} */ (this.freeTargets.pop()) : this.targets.length;
+        this.targets[index] = memory;
+        this.I32[(address + L.TARGET_INDEX) >>> 2] = index;
+        Object.defineProperty(target, '_wasmMemory', {value: memory, writable: true, configurable: true});
+
+        for (const id of Object.keys(target.variables)) {
+            if (target.variables[id].type !== Variable.BROADCAST_MESSAGE_TYPE) this.addVariable(memory, id);
+        }
+        for (const slot of layout.slots.values()) this.attachSlot(memory, slot);
+        return memory;
+    }
+
+    /**
+     * @param {TargetMemory} memory
+     * @param {string} id
+     * @returns {{id: string, type: string, chunk: number, offset: number}} slot
+     */
+    addVariable (memory, id) {
+        const variable = memory.target.variables[id];
+        if (!variable) throw new Error(`wasm: variable ${id} does not exist`);
+        const existing = memory.layout.slots.get(id);
+        if (existing) {
+            const attached = memory.variables.get(id);
+            if (attached === variable || typeof attached === 'undefined') {
+                this.attachSlot(memory, existing);
+                return existing;
+            }
+            // Somebody replaced the variable. Scripts that were already compiled keep using the old one.
+        }
+        const slot = memory.layout.add(id, variable.type);
+        for (const other of this.targets) {
+            if (other && other.layout === memory.layout) {
+                other.variables.delete(id);
+                this.attachSlot(other, slot);
+            }
+        }
+        return slot;
+    }
+
+    /**
+     * @param {TargetMemory} memory
+     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     */
+    attachSlot (memory, slot) {
+        if (memory.variables.has(slot.id)) return;
+        const address = this.addressOf(memory, slot);
+        const variable = memory.target.variables[slot.id];
+        if (!variable || variable._address) return;
+        if (variable.type !== slot.type) return;
+        this.attachVariable(variable, address);
+        memory.variables.set(slot.id, variable);
+    }
+
+    /**
+     * @param {TargetMemory} memory
+     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     * @returns {number}
+     */
+    addressOf (memory, slot) {
+        if (slot.chunk === -1) return memory.address + slot.offset;
+        while (memory.chunks.length <= slot.chunk) {
+            const chunk = this.alloc(L.CHUNK_SIZE);
+            this.I32.fill(0, chunk >>> 2, (chunk + L.CHUNK_SIZE) >>> 2);
+            this.U32[(memory.address + L.TARGET_CHUNK_POINTERS + (memory.chunks.length * 4)) >>> 2] = chunk;
+            memory.chunks.push(chunk);
+        }
+        return memory.chunks[slot.chunk] + slot.offset;
+    }
+
+    /**
+     * A target was removed. Its memory is still there until no script can be using it.
+     * @param {any} target
+     */
+    removeTarget (target) {
+        if (target._wasmMemory) {
+            this.targetsToFree.push(target._wasmMemory);
+        }
+    }
+
+    /**
+     * Call this when no scripts are running.
+     */
+    cleanUp () {
+        if (this.depth !== 0) return;
+        if (this.targetsToFree.length > 0) {
+            for (const memory of this.targetsToFree) {
+                if (memory.target._wasmMemory !== memory) continue;
+                for (const variable of memory.variables.values()) this.detachVariable(variable);
+                for (const chunk of memory.chunks) this.free(chunk);
+                const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
+                // @ts-ignore
+                this.targets[index] = null;
+                this.freeTargets.push(index);
+                this.free(memory.address);
+                memory.target._wasmMemory = null;
+            }
+            this.targetsToFree = [];
+        }
+        for (const thread of this.threads) {
+            if (thread.isFinished()) thread.release();
+        }
+        if (this.shouldCollect()) this.collect();
+    }
+
+    // --- Garbage collection of strings ---
+
+    shouldCollect () {
+        return this.stringsMade > this.stringsUntilCollection;
+    }
+
+    collect () {
+        const marks = new Uint8Array(this.strings.length);
+        const U32 = this.U32;
+        /**
+         * @param {number} start
+         * @param {number} end
+         */
+        const markRange = (start, end) => {
+            for (let i = (start >>> 2) + 1; i < (end >>> 2); i += 2) {
+                const tag = U32[i];
+                if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) {
+                    const handle = U32[i - 1];
+                    if (handle < marks.length) marks[handle] = 1;
+                }
+            }
+        };
+        for (const memory of this.targets) {
+            if (!memory) continue;
+            markRange(memory.address + L.TARGET_VARIABLES, memory.address + L.TARGET_VARIABLES + memory.layout.used);
+            for (const chunk of memory.chunks) markRange(chunk, chunk + L.CHUNK_SIZE);
+        }
+        for (const list of this.lists) {
+            if (!list || list._array !== null) continue;
+            const data = U32[(list._address + L.LIST_DATA) >>> 2];
+            markRange(data, data + (U32[(list._address + L.LIST_LENGTH) >>> 2] * 8));
+        }
+        for (const thread of this.threads) markRange(thread.buffer, thread.buffer + thread.used);
+        markRange(L.RESULT, L.RESULT + 8);
+
+        // Numbers of strings that are gone would never be found again
+        this.folds.clear();
+        const entries = this.stringTable >>> 2;
+        const freeHandles = [];
+        for (let handle = this.strings.length - 1; handle >= 0; handle--) {
+            const entry = entries + (handle << (L.STRING_SHIFT - 2));
+            if (marks[handle] === 0 && (U32[entry + (L.STRING_FLAGS >>> 2)] & L.STRING_PINNED) === 0) {
+                const characters = U32[entry + (L.STRING_CHARS >>> 2)];
+                if (characters !== 0) {
+                    this.free(characters);
+                    U32[entry + (L.STRING_CHARS >>> 2)] = 0;
+                }
+                this.strings[handle] = null;
+                freeHandles.push(handle);
+            } else {
+                U32[entry + (L.STRING_FOLD >>> 2)] = 0;
+            }
+        }
+        this.nextFold = 1;
+        this.freeHandles = freeHandles;
+        this.stringsMade = 0;
+        this.stringsUntilCollection = Math.max(100000, this.strings.length - freeHandles.length);
+        if (this.runtime.debug) log.info(`wasm: ${freeHandles.length} of ${this.strings.length} strings were garbage`);
+    }
+}
+
+module.exports = {
+    Store,
+    WasmScalar,
+    WasmList
+};

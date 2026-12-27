@@ -1,0 +1,635 @@
+// @ts-check
+
+const {StackOpcode, InputOpcode} = require('../enums');
+const Cast = require('../../util/cast');
+const Timer = require('../../util/timer');
+const Trig = require('../../util/tw-trig');
+
+/**
+ * @fileoverview Blocks that generated WebAssembly runs by calling JavaScript.
+ *
+ * Arguments:
+ *   n: number
+ *   s: string (arrives as handle)
+ *   b: boolean (arrives as 0 or 1)
+ *   v: anything (arrives in memory, see env.arg)
+ *   c: color (arrives as 0xRRGGBB)
+ *   k: string constant that is written in the block, like the name of an effect (arrives as handle)
+ *   o: name of a target that is written in the block (arrives as index, see env.site)
+ * Results: n, s, b, v, or undefined for command blocks.
+ *
+ * Effect on variables that the script currently keeps in WebAssembly's local variables:
+ *   touches undefined: the block doesn't look at variables
+ *   touches 'read': the block might read variables
+ *   touches 'write': the block might change variables, or run code from extensions
+ */
+
+/**
+ * @typedef BlockDefinition
+ * @property {Array<[string, string]>} [args] Names of inputs and their types
+ * @property {string} [result]
+ * @property {string} [touches]
+ * @property {boolean} [notStage] Does nothing in the stage
+ * @property {(env: any) => Function} make The function gets the target's address and then the arguments
+ */
+
+const limitPrecision = value => {
+    const rounded = Math.round(value);
+    const delta = value - rounded;
+    return (Math.abs(delta) < 1e-9) ? rounded : value;
+};
+
+/** @type {Record<string, BlockDefinition>} */
+const inputs = {
+    [InputOpcode.SENSING_KEY_DOWN]: {
+        args: [['key', 'v']], result: 'b',
+        make: ({runtime, arg}) => () => runtime.ioDevices.keyboard.getKeyIsDown(arg(0))
+    },
+    [InputOpcode.LOOKS_SIZE_GET]: {
+        result: 'n',
+        make: ({target}) => T => Math.round(target(T).size)
+    },
+    [InputOpcode.LOOKS_BACKDROP_NAME]: {
+        result: 's',
+        make: ({stage}) => () => stage().getCostumes()[stage().currentCostume].name
+    },
+    [InputOpcode.LOOKS_BACKDROP_NUMBER]: {
+        result: 'n',
+        make: ({stage}) => () => stage().currentCostume + 1
+    },
+    [InputOpcode.LOOKS_COSTUME_NAME]: {
+        result: 's',
+        make: ({target}) => T => target(T).getCostumes()[target(T).currentCostume].name
+    },
+    [InputOpcode.LOOKS_COSTUME_NUMBER]: {
+        result: 'n',
+        make: ({target}) => T => target(T).currentCostume + 1
+    },
+    [InputOpcode.MOTION_DIRECTION_GET]: {
+        result: 'n',
+        make: ({target}) => T => target(T).direction
+    },
+    [InputOpcode.MOTION_X_GET]: {
+        result: 'n',
+        make: ({target}) => T => limitPrecision(target(T).x)
+    },
+    [InputOpcode.MOTION_Y_GET]: {
+        result: 'n',
+        make: ({target}) => T => limitPrecision(target(T).y)
+    },
+    [InputOpcode.SENSING_MOUSE_DOWN]: {
+        result: 'b',
+        make: ({runtime}) => () => runtime.ioDevices.mouse.getIsDown()
+    },
+    [InputOpcode.SENSING_MOUSE_X]: {
+        result: 'n',
+        make: ({runtime}) => () => runtime.ioDevices.mouse.getScratchX()
+    },
+    [InputOpcode.SENSING_MOUSE_Y]: {
+        result: 'n',
+        make: ({runtime}) => () => runtime.ioDevices.mouse.getScratchY()
+    },
+    [InputOpcode.OP_RANDOM]: {
+        args: [['low', 'v'], ['high', 'v']], result: 'n',
+        make: ({runtime, arg}) => () => runtime.ext_scratch3_operators._random(arg(0), arg(1))
+    },
+    [InputOpcode.OP_CONTAINS]: {
+        args: [['string', 's'], ['contains', 's']], result: 'b',
+        make: ({string}) => (T, a, b) => string(a).toLowerCase()
+            .indexOf(string(b).toLowerCase()) !== -1
+    },
+    [InputOpcode.SENSING_ANSWER]: {
+        result: 'v',
+        make: ({runtime}) => () => runtime.ext_scratch3_sensing._answer
+    },
+    [InputOpcode.SENSING_COLOR_TOUCHING_COLOR]: {
+        args: [['target', 'c'], ['mask', 'c']], result: 'b',
+        make: ({target, color}) => (T, a, b) => target(T).colorIsTouchingColor(color(a), color(b))
+    },
+    [InputOpcode.SENSING_TOUCHING_COLOR]: {
+        args: [['color', 'c']], result: 'b',
+        make: ({target, color}) => (T, a) => target(T).isTouchingColor(color(a))
+    },
+    [InputOpcode.SENSING_TOUCHING_OBJECT]: {
+        args: [['object', 'v']], result: 'b',
+        make: ({target, arg}) => T => target(T).isTouchingObject(arg(0))
+    },
+    [InputOpcode.SENSING_TIME_DATE]: {result: 'n', make: () => () => new Date().getDate()},
+    [InputOpcode.SENSING_TIME_WEEKDAY]: {result: 'n', make: () => () => new Date().getDay() + 1},
+    [InputOpcode.SENSING_TIME_DAYS_SINCE_2000]: {
+        result: 'n',
+        make: () => () => (Date.now() - 946684800000) / (24 * 60 * 60 * 1000)
+    },
+    [InputOpcode.SENSING_TIME_HOUR]: {result: 'n', make: () => () => new Date().getHours()},
+    [InputOpcode.SENSING_TIME_MINUTE]: {result: 'n', make: () => () => new Date().getMinutes()},
+    [InputOpcode.SENSING_TIME_MONTH]: {result: 'n', make: () => () => new Date().getMonth() + 1},
+    [InputOpcode.SENSING_TIME_SECOND]: {result: 'n', make: () => () => new Date().getSeconds()},
+    [InputOpcode.SENSING_TIME_YEAR]: {result: 'n', make: () => () => new Date().getFullYear()},
+    [InputOpcode.SENSING_DISTANCE]: {
+        args: [['target', 'v']], result: 'n',
+        make: ({runtime, target, arg}) => T => {
+            const self = target(T);
+            if (self.isStage) return 10000;
+            const menu = arg(0);
+            let targetX = 0;
+            let targetY = 0;
+            if (menu === '_mouse_') {
+                targetX = runtime.ioDevices.mouse.getScratchX();
+                targetY = runtime.ioDevices.mouse.getScratchY();
+            } else {
+                const distTarget = runtime.getSpriteTargetByName(menu);
+                if (!distTarget) return 10000;
+                targetX = distTarget.x;
+                targetY = distTarget.y;
+            }
+            const dx = self.x - targetX;
+            const dy = self.y - targetY;
+            return Math.sqrt((dx * dx) + (dy * dy));
+        }
+    },
+    [InputOpcode.SENSING_OF]: {
+        args: [['object', 'v'], ['property', 'k']], result: 'v', touches: 'read',
+        make: ({runtime, arg, string}) => (T, property) => runtime.ext_scratch3_sensing.getAttributeOf({
+            OBJECT: arg(0),
+            PROPERTY: string(property)
+        })
+    },
+    [InputOpcode.SENSING_OF_BACKDROP_NUMBER]: {result: 'n', make: ({stage}) => () => stage().currentCostume + 1},
+    [InputOpcode.SENSING_OF_BACKDROP_NAME]: {
+        result: 's',
+        make: ({stage}) => () => stage().getCostumes()[stage().currentCostume].name
+    },
+    [InputOpcode.SENSING_OF_VOLUME]: {
+        args: [['object', 'o']], result: 'v',
+        make: ({site}) => (T, o) => (site(o) ? site(o).volume : 0)
+    },
+    [InputOpcode.SENSING_OF_POS_X]: {
+        args: [['object', 'o']], result: 'n',
+        make: ({site}) => (T, o) => (site(o) ? site(o).x : 0)
+    },
+    [InputOpcode.SENSING_OF_POS_Y]: {
+        args: [['object', 'o']], result: 'n',
+        make: ({site}) => (T, o) => (site(o) ? site(o).y : 0)
+    },
+    [InputOpcode.SENSING_OF_DIRECTION]: {
+        args: [['object', 'o']], result: 'n',
+        make: ({site}) => (T, o) => (site(o) ? site(o).direction : 0)
+    },
+    [InputOpcode.SENSING_OF_COSTUME_NUMBER]: {
+        args: [['object', 'o']], result: 'n',
+        make: ({site}) => (T, o) => (site(o) ? site(o).currentCostume + 1 : 0)
+    },
+    [InputOpcode.SENSING_OF_COSTUME_NAME]: {
+        args: [['object', 'o']], result: 'v',
+        make: ({site}) => (T, o) => (site(o) ? site(o).getCostumes()[site(o).currentCostume].name : 0)
+    },
+    [InputOpcode.SENSING_OF_SIZE]: {
+        args: [['object', 'o']], result: 'n',
+        make: ({site}) => (T, o) => (site(o) ? site(o).size : 0)
+    },
+    [InputOpcode.SENSING_OF_VAR]: {
+        args: [['object', 'o'], ['property', 'k']], result: 'v', touches: 'read',
+        make: ({site, string}) => (T, o, property) => {
+            const target = site(o);
+            const variable = target && target.lookupVariableByNameAndType(string(property), '', true);
+            return variable ? variable.value : 0;
+        }
+    },
+    [InputOpcode.SENSING_USERNAME]: {
+        result: 'v',
+        make: ({runtime}) => () => runtime.ioDevices.userData.getUsername()
+    },
+    [InputOpcode.SENSING_TIMER_GET]: {
+        result: 'n',
+        make: ({runtime}) => () => runtime.ioDevices.clock.projectTimer()
+    },
+    [InputOpcode.CONTROL_COUNTER]: {
+        result: 'n',
+        make: ({runtime}) => () => runtime.ext_scratch3_control._counter
+    },
+    [InputOpcode.TW_KEY_LAST_PRESSED]: {
+        result: 'v',
+        make: ({runtime}) => () => runtime.ioDevices.keyboard.getLastKeyPressed()
+    }
+};
+
+/**
+ * @param {string} element
+ * @param {boolean} value
+ * @returns {BlockDefinition}
+ */
+const showMonitor = (element, value) => ({
+    args: [[element, 'id']],
+    touches: 'write',
+    make: ({runtime, string}) => (T, id) => {
+        runtime.monitorBlocks.changeBlock({id: string(id), element: 'checkbox', value}, runtime);
+    }
+});
+
+/** @type {Record<string, BlockDefinition>} */
+const stacked = {
+    [StackOpcode.CONTROL_CLONE_CREATE]: {
+        args: [['target', 's']], touches: 'write',
+        make: ({runtime, target, string}) => (T, name) => {
+            runtime.ext_scratch3_control._createClone(string(name), target(T));
+        }
+    },
+    [StackOpcode.CONTROL_STOP_OTHERS]: {
+        touches: 'write',
+        make: ({runtime, target, globalState}) => T => {
+            runtime.stopForTarget(target(T), globalState.thread);
+        }
+    },
+    [StackOpcode.CONTROL_CLEAR_COUNTER]: {
+        make: ({runtime}) => () => {
+            runtime.ext_scratch3_control._counter = 0;
+        }
+    },
+    [StackOpcode.CONTORL_INCR_COUNTER]: {
+        make: ({runtime}) => () => {
+            runtime.ext_scratch3_control._counter++;
+        }
+    },
+    [StackOpcode.EVENT_BROADCAST]: {
+        args: [['broadcast', 'v']], touches: 'write',
+        make: ({runtime, arg}) => () => {
+            runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: arg(0)});
+        }
+    },
+    [StackOpcode.LIST_HIDE]: showMonitor('list', false),
+    [StackOpcode.LIST_SHOW]: showMonitor('list', true),
+    [StackOpcode.VAR_HIDE]: showMonitor('variable', false),
+    [StackOpcode.VAR_SHOW]: showMonitor('variable', true),
+
+    [StackOpcode.LOOKS_LAYER_BACKWARD]: {
+        args: [['layers', 'n']], notStage: true,
+        make: ({target}) => (T, layers) => target(T).goBackwardLayers(layers)
+    },
+    [StackOpcode.LOOKS_LAYER_FORWARD]: {
+        args: [['layers', 'n']], notStage: true,
+        make: ({target}) => (T, layers) => target(T).goForwardLayers(layers)
+    },
+    [StackOpcode.LOOKS_LAYER_BACK]: {
+        notStage: true,
+        make: ({target}) => T => target(T).goToBack()
+    },
+    [StackOpcode.LOOKS_LAYER_FRONT]: {
+        notStage: true,
+        make: ({target}) => T => target(T).goToFront()
+    },
+    [StackOpcode.LOOKS_EFFECT_CLEAR]: {
+        make: ({target}) => T => target(T).clearEffects()
+    },
+    [StackOpcode.LOOKS_EFFECT_CHANGE]: {
+        args: [['effect', 'k'], ['value', 'n']],
+        make: ({runtime, target, string}) => (T, effect, value) => {
+            const self = target(T);
+            const name = string(effect);
+            if (!Object.prototype.hasOwnProperty.call(self.effects, name)) return;
+            self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value + self.effects[name]));
+        }
+    },
+    [StackOpcode.LOOKS_EFFECT_SET]: {
+        args: [['effect', 'k'], ['value', 'n']],
+        make: ({runtime, target, string}) => (T, effect, value) => {
+            const self = target(T);
+            const name = string(effect);
+            if (!Object.prototype.hasOwnProperty.call(self.effects, name)) return;
+            self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
+        }
+    },
+    [StackOpcode.LOOKS_SIZE_CHANGE]: {
+        args: [['size', 'n']],
+        make: ({target}) => (T, size) => target(T).setSize(target(T).size + size)
+    },
+    [StackOpcode.LOOKS_SIZE_SET]: {
+        args: [['size', 'n']],
+        make: ({target}) => (T, size) => target(T).setSize(size)
+    },
+    [StackOpcode.LOOKS_HIDE]: {
+        make: ({runtime, target}) => T => {
+            target(T).setVisible(false);
+            runtime.ext_scratch3_looks._renderBubble(target(T));
+        }
+    },
+    [StackOpcode.LOOKS_SHOW]: {
+        make: ({runtime, target}) => T => {
+            target(T).setVisible(true);
+            runtime.ext_scratch3_looks._renderBubble(target(T));
+        }
+    },
+    [StackOpcode.LOOKS_BACKDROP_NEXT]: {
+        touches: 'write',
+        make: ({runtime, stage}) => () => {
+            runtime.ext_scratch3_looks._setBackdrop(stage(), stage().currentCostume + 1, true);
+        }
+    },
+    [StackOpcode.LOOKS_BACKDROP_SET]: {
+        args: [['backdrop', 'v']], touches: 'write',
+        make: ({runtime, stage, arg}) => () => {
+            runtime.ext_scratch3_looks._setBackdrop(stage(), arg(0));
+        }
+    },
+    [StackOpcode.LOOKS_COSTUME_NEXT]: {
+        make: ({target}) => T => target(T).setCostume(target(T).currentCostume + 1)
+    },
+    [StackOpcode.LOOKS_COSTUME_SET]: {
+        args: [['costume', 'v']],
+        make: ({runtime, target, arg}) => T => {
+            runtime.ext_scratch3_looks._setCostume(target(T), arg(0));
+        }
+    },
+    [StackOpcode.LOOKS_SAY]: {
+        args: [['message', 'v']], touches: 'write',
+        make: ({runtime, target, arg}) => T => runtime.ext_scratch3_looks._say(arg(0), target(T))
+    },
+    [StackOpcode.LOOKS_THINK]: {
+        args: [['message', 'v']], touches: 'write',
+        make: ({runtime, target, arg}) => T => runtime.ext_scratch3_looks._think(arg(0), target(T))
+    },
+
+    [StackOpcode.MOTION_X_CHANGE]: {
+        args: [['dx', 'n']],
+        make: ({target}) => (T, dx) => {
+            const self = target(T);
+            self.setXY(self.x + dx, self.y);
+        }
+    },
+    [StackOpcode.MOTION_Y_CHANGE]: {
+        args: [['dy', 'n']],
+        make: ({target}) => (T, dy) => {
+            const self = target(T);
+            self.setXY(self.x, self.y + dy);
+        }
+    },
+    [StackOpcode.MOTION_X_SET]: {
+        args: [['x', 'n']],
+        make: ({target}) => (T, x) => target(T).setXY(x, target(T).y)
+    },
+    [StackOpcode.MOTION_Y_SET]: {
+        args: [['y', 'n']],
+        make: ({target}) => (T, y) => target(T).setXY(target(T).x, y)
+    },
+    [StackOpcode.MOTION_XY_SET]: {
+        args: [['x', 'n'], ['y', 'n']],
+        make: ({target}) => (T, x, y) => target(T).setXY(x, y)
+    },
+    [StackOpcode.MOTION_IF_ON_EDGE_BOUNCE]: {
+        make: ({runtime, target}) => T => runtime.ext_scratch3_motion._ifOnEdgeBounce(target(T))
+    },
+    [StackOpcode.MOTION_DIRECTION_SET]: {
+        args: [['direction', 'n']],
+        make: ({target}) => (T, direction) => target(T).setDirection(direction)
+    },
+    [StackOpcode.MOTION_ROTATION_STYLE_SET]: {
+        args: [['style', 'k']],
+        make: ({target, string}) => (T, style) => target(T).setRotationStyle(string(style))
+    },
+    [StackOpcode.MOTION_STEP]: {
+        args: [['steps', 'n']],
+        make: ({runtime, target}) => (T, steps) => runtime.ext_scratch3_motion._moveSteps(steps, target(T))
+    },
+
+    [StackOpcode.PEN_CLEAR]: {
+        make: ({runtime}) => () => runtime.ext_pen.clear()
+    },
+    [StackOpcode.PEN_DOWN]: {
+        make: ({runtime, target}) => T => runtime.ext_pen._penDown(target(T))
+    },
+    [StackOpcode.PEN_UP]: {
+        make: ({runtime, target}) => T => runtime.ext_pen._penUp(target(T))
+    },
+    [StackOpcode.PEN_STAMP]: {
+        make: ({runtime, target}) => T => runtime.ext_pen._stamp(target(T))
+    },
+    [StackOpcode.PEN_COLOR_SET]: {
+        args: [['color', 'v']],
+        make: ({runtime, target, arg}) => T => runtime.ext_pen._setPenColorToColor(arg(0), target(T))
+    },
+    [StackOpcode.PEN_SIZE_SET]: {
+        args: [['size', 'n']],
+        make: ({runtime, target}) => (T, size) => runtime.ext_pen._setPenSizeTo(size, target(T))
+    },
+    [StackOpcode.PEN_SIZE_CHANGE]: {
+        args: [['size', 'n']],
+        make: ({runtime, target}) => (T, size) => runtime.ext_pen._changePenSizeBy(size, target(T))
+    },
+    [StackOpcode.PEN_COLOR_PARAM_SET]: {
+        args: [['param', 'v'], ['value', 'n']],
+        make: ({runtime, target, arg}) => (T, value) => {
+            const pen = runtime.ext_pen;
+            pen._setOrChangeColorParam(arg(0), value, pen._getPenState(target(T)), false);
+        }
+    },
+    [StackOpcode.PEN_COLOR_PARAM_CHANGE]: {
+        args: [['param', 'v'], ['value', 'n']],
+        make: ({runtime, target, arg}) => (T, value) => {
+            const pen = runtime.ext_pen;
+            pen._setOrChangeColorParam(arg(0), value, pen._getPenState(target(T)), true);
+        }
+    },
+    [StackOpcode.PEN_COLOR_HUE_CHANGE_LEGACY]: {
+        args: [['hue', 'n']],
+        make: ({runtime, target}) => (T, hue) => runtime.ext_pen._changePenHueBy(hue, target(T))
+    },
+    [StackOpcode.PEN_COLOR_HUE_SET_LEGACY]: {
+        args: [['hue', 'n']],
+        make: ({runtime, target}) => (T, hue) => runtime.ext_pen._setPenHueToNumber(hue, target(T))
+    },
+    [StackOpcode.PEN_COLOR_SHADE_CHANGE_LEGACY]: {
+        args: [['shade', 'n']],
+        make: ({runtime, target}) => (T, shade) => runtime.ext_pen._changePenShadeBy(shade, target(T))
+    },
+    [StackOpcode.PEN_COLOR_SHADE_SET_LEGACY]: {
+        args: [['shade', 'n']],
+        make: ({runtime, target}) => (T, shade) => runtime.ext_pen._setPenShadeToNumber(shade, target(T))
+    },
+
+    [StackOpcode.SENSING_TIMER_RESET]: {
+        make: ({runtime}) => () => runtime.ioDevices.clock.resetProjectTimer()
+    }
+};
+
+/**
+ * Functions used by generated code that are not blocks by themselves.
+ * params and result use the types of WebAssembly: i for i32, f for f64.
+ * @type {Record<string, {params: string, result: string, make: (env: any) => Function}>}
+ */
+const helpers = {
+    // Strings
+    parse: {params: 'i', result: '', make: ({store}) => handle => store.parse(handle)},
+    fold: {params: 'i', result: 'i', make: ({store}) => handle => store.fold(handle)},
+    numberToString: {
+        params: 'f', result: 'i',
+        make: ({store}) => {
+            const {integers} = store;
+            const limit = integers.length;
+            return number => {
+                if (number >= 0 && number < limit) {
+                    const integer = number | 0;
+                    if (integer === number) return integers[integer];
+                }
+                return store.string(`${number}`);
+            };
+        }
+    },
+    // For values that are not strings or finite numbers
+    otherToString: {params: '', result: 'i', make: ({store, arg}) => () => store.string(`${arg(0)}`)},
+    otherToNumber: {params: '', result: 'f', make: ({arg}) => () => +arg(0)},
+    otherToBoolean: {params: '', result: 'i', make: ({arg}) => () => Cast.toBoolean(arg(0))},
+    toColor: {
+        params: '', result: 'i',
+        make: ({arg}) => () => {
+            const [r, g, b] = Cast.toRgbColorList(arg(0));
+            return (r << 16) | (g << 8) | b;
+        }
+    },
+    join: {
+        params: 'ii', result: 'i',
+        make: ({store}) => (a, b) => store.string(store.strings[a] + store.strings[b])
+    },
+    character: {params: 'i', result: 'i', make: ({store}) => code => store.string(String.fromCharCode(code))},
+    letter: {
+        params: 'ii', result: 'i',
+        make: ({store}) => {
+            // Copy strings when they get used more than once
+            let lastHandle = -1;
+            let uses = 0;
+            return (handle, index) => {
+                if (handle === lastHandle) {
+                    uses++;
+                    if (uses === 4) store.flatten(handle);
+                } else {
+                    lastHandle = handle;
+                    uses = 0;
+                }
+                return store.string(store.strings[handle].charAt(index));
+            };
+        }
+    },
+    equalSlow: {
+        params: '', result: 'i',
+        make: ({arg}) => () => Cast.compare(arg(0), arg(1)) === 0
+    },
+    lessSlow: {
+        params: '', result: 'i',
+        make: ({arg}) => () => {
+            const v1 = arg(0);
+            const v2 = arg(1);
+            if (typeof v1 === 'number' && typeof v2 === 'number' && v2 === v2) return v1 < v2;
+            return Cast.compare(v1, v2) < 0;
+        }
+    },
+    greaterSlow: {
+        params: '', result: 'i',
+        make: ({arg}) => () => {
+            const v1 = arg(0);
+            const v2 = arg(1);
+            if (typeof v1 === 'number' && typeof v2 === 'number' && v1 === v1) return v1 > v2;
+            return Cast.compare(v1, v2) > 0;
+        }
+    },
+
+    // Lists
+    listLoad: {params: 'i', result: '', make: ({store}) => list => store.moveListToWasm(list)},
+    listGrow: {params: 'i', result: '', make: ({store}) => list => store.growList(list)},
+    // The list is not in JavaScript and the index is not a number.
+    listIndex: {
+        params: 'i', result: 'i',
+        make: ({arg}) => length => {
+            const index = arg(0);
+            if (index === 'last') return length - 1;
+            if (index === 'random' || index === 'any') {
+                return length > 0 ? (Math.random() * length) | 0 : -1;
+            }
+            const number = (+index || 0) | 0;
+            return number < 1 || number > length ? -1 : number - 1;
+        }
+    },
+    isAll: {params: '', result: 'i', make: ({arg}) => () => arg(0) === 'all'},
+    listContents: {
+        params: 'i', result: 'i',
+        make: ({store}) => list => {
+            const items = store.readList(list);
+            for (let i = 0; i < items.length; i++) {
+                if ((`${items[i]}`).length !== 1) return store.string(items.join(' '));
+            }
+            return store.string(items.join(''));
+        }
+    },
+
+    // Math
+    random: {params: '', result: 'f', make: () => () => Math.random()},
+    fmod: {params: 'ff', result: 'f', make: () => (n, modulus) => n % modulus},
+    sin: {params: 'f', result: 'f', make: () => Trig.sin},
+    cos: {params: 'f', result: 'f', make: () => Trig.cos},
+    tan: {params: 'f', result: 'f', make: () => Trig.tan},
+    asin: {params: 'f', result: 'f', make: () => Math.asin},
+    acos: {params: 'f', result: 'f', make: () => Math.acos},
+    atan: {params: 'f', result: 'f', make: () => Math.atan},
+    exp: {params: 'f', result: 'f', make: () => Math.exp},
+    log: {params: 'f', result: 'f', make: () => Math.log},
+    pow10: {params: 'f', result: 'f', make: () => n => 10 ** n},
+
+    // Control
+    check: {params: '', result: 'i', make: ({control}) => control.check},
+    checkStuck: {params: '', result: 'i', make: ({control}) => control.checkStuck},
+    growFrames: {params: 'i', result: 'i', make: ({control}) => control.growFrames},
+    deleteClone: {
+        params: 'i', result: 'i',
+        make: ({runtime, target}) => T => {
+            const self = target(T);
+            if (self.isOriginal) return 0;
+            runtime.disposeTarget(self);
+            runtime.stopForTarget(self);
+            return 1;
+        }
+    },
+    stopAll: {params: '', result: '', make: ({runtime}) => () => runtime.stopAll()},
+    startWait: {
+        params: '', result: '',
+        make: ({runtime, globalState}) => () => {
+            const timer = new Timer({now: () => runtime.currentMSecs});
+            timer.start();
+            globalState.thread.timer = timer;
+            runtime.requestRedraw();
+        }
+    },
+    waiting: {
+        params: 'f', result: 'i',
+        make: ({globalState}) => duration => {
+            const {thread} = globalState;
+            if (thread.timer.timeElapsed() < duration) return 1;
+            thread.timer = null;
+            return 0;
+        }
+    },
+    // Blocks that can pause. These return 0 if the block is done, otherwise see RunningScript
+    startSite: {params: 'ii', result: 'i', make: ({control}) => control.startSite},
+    resumeSite: {params: '', result: 'i', make: ({control}) => control.resumeSite},
+    updateCloud: {
+        params: 'i', result: '',
+        make: ({runtime, string, arg}) => name => {
+            runtime.ioDevices.cloud.requestUpdateVariable(string(name), arg(0));
+        }
+    },
+    resetInterpolation: {
+        params: 'i', result: '',
+        make: ({target}) => T => {
+            const self = target(T);
+            if (self.interpolationData) self.interpolationData = null;
+        }
+    },
+    edge: {
+        params: 'iii', result: 'i',
+        make: ({target, string}) => (T, blockId, value) => {
+            const self = target(T);
+            const id = string(blockId);
+            const hasOldValue = self.hasEdgeActivatedValue(id);
+            const oldValue = self.updateEdgeActivatedValue(id, value !== 0);
+            return hasOldValue ? (!oldValue && value !== 0) : value;
+        }
+    }
+};
+
+module.exports = {inputs, stacked, helpers};

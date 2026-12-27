@@ -498,7 +498,7 @@ class Thread {
         }
 
         const fn = script.getFunction(this.target);
-        this.generator = script.yields ? fn() : null;
+        this.generator = script.yields ? fn(this) : null;
         this.compiledFunction = script.yields ? null : fn;
         this.executableHat = script.executableHat;
 

@@ -76,6 +76,14 @@ class Variable {
         return new SpecializedVariable(id, name, type, isCloud);
     }
 
+    /**
+     * Get the value for reading only. Can be faster than .value for lists.
+     * @returns {*}
+     */
+    peek () {
+        return this.value;
+    }
+
     toXML (isLocal) {
         isLocal = (isLocal === true);
         return `<variable type="${this.type}" id="${xmlEscape(this.id)}" islocal="${isLocal

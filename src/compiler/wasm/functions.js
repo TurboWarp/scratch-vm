@@ -1,0 +1,460 @@
+// @ts-check
+
+const {I32, F64, VOID, Label, Func, op} = require('./encoder');
+const L = require('./layout');
+
+/**
+ * @fileoverview Functions written in WebAssembly that generated scripts use. Each module gets its own copy of the ones
+ * that it needs.
+ *
+ * Every function is called with (m, f): m.use(name) gets another one of these, m.js(name) a function from blocks.js.
+ */
+
+const highWord = value => [value, op.i64reinterpret, op.i64(32n), op.i64shru, op.i32wrap];
+const lowWord = value => [value, op.i64reinterpret, op.i32wrap];
+
+/** @param {any} handle code for i32 */
+const boxString = handle => [
+    handle, op.i64extendu, op.i64(BigInt(L.TAG_STRING) << 32n), op.i64or, op.f64reinterpret
+];
+
+/** @param {any} value code for i32 that is 0 or 1 */
+const boxBoolean = value => [
+    value, op.i64extendu, op.i64(BigInt(L.TAG_BOOLEAN) << 32n), op.i64or, op.f64reinterpret
+];
+
+/** @param {any} handle code for i32 */
+const stringEntry = handle => [
+    handle, op.i32(L.STRING_SHIFT), op.i32shl, op.i32(0), op.i32load(L.STRING_TABLE), op.i32add
+];
+
+const storeArg = (index, value) => [op.i32(0), value, op.f64store(L.ARGS + (index * 8))];
+
+const EMPTY = op.f64bits(L.HANDLE_EMPTY, L.TAG_STRING);
+
+/** @type {Record<string, {params: number[], results: number[], make: (m: any, f: Func) => any}>} */
+const functions = {
+    // Scratch's conversion to number. Never returns NaN.
+    toNumber: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const tag = f.local(I32);
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
+                highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry),
+                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and, op.i32eqz,
+                    op.if(VOID, [
+                        lowWord(op.get(0)), op.call(m.js('parse')),
+                        // The table could have moved
+                        stringEntry(lowWord(op.get(0))), op.set(entry)
+                    ]),
+                    op.get(entry), op.f64load(L.STRING_NUMBER), op.return
+                ]),
+                op.get(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
+                op.if(VOID, [lowWord(op.get(0)), op.f64convertu, op.return]),
+                op.get(tag), op.i32(L.TAG_OBJECT), op.i32eq,
+                op.if(VOID, [
+                    storeArg(0, op.get(0)),
+                    op.call(m.js('otherToNumber')), op.call(m.use('nanToZero')), op.return
+                ]),
+                op.f64(0)
+            ];
+        }
+    },
+
+    nanToZero: {
+        params: [F64], results: [F64],
+        make: () => [op.get(0), op.f64(0), op.get(0), op.get(0), op.f64eq, op.select]
+    },
+
+    // JavaScript's conversion to number
+    toNumberOrNaN: {
+        params: [F64], results: [F64],
+        make: m => [
+            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
+            storeArg(0, op.get(0)), op.call(m.js('otherToNumber'))
+        ]
+    },
+
+    toBoolean: {
+        params: [F64], results: [I32],
+        make: m => [
+            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.f64(0), op.f64ne, op.return]),
+            highWord(op.get(0)), op.i32(L.TAG_BOOLEAN), op.i32eq,
+            op.if(VOID, [lowWord(op.get(0)), op.return]),
+            storeArg(0, op.get(0)), op.call(m.js('otherToBoolean'))
+        ]
+    },
+
+    // Returns a handle
+    toString: {
+        params: [F64], results: [I32],
+        make: m => [
+            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.call(m.js('numberToString')), op.return]),
+            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+            op.if(VOID, [lowWord(op.get(0)), op.return]),
+            storeArg(0, op.get(0)), op.call(m.js('otherToString'))
+        ]
+    },
+
+    // The number that a value has in a comparison. NaN if it has to be compared as text.
+    toComparable: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const tag = f.local(I32);
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
+                highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry),
+                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and, op.i32eqz,
+                    op.if(VOID, [
+                        lowWord(op.get(0)), op.call(m.js('parse')),
+                        stringEntry(lowWord(op.get(0))), op.set(entry)
+                    ]),
+                    op.get(entry), op.f64load(L.STRING_COMPARE), op.return
+                ]),
+                op.f64(NaN)
+            ];
+        }
+    },
+
+    fold: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const fold = f.local(I32);
+            return [
+                stringEntry(op.get(0)), op.i32load(L.STRING_FOLD), op.tee(fold),
+                op.if(I32, [op.get(fold)], [op.get(0), op.call(m.js('fold'))])
+            ];
+        }
+    },
+
+    equal: {
+        params: [F64, F64], results: [I32],
+        make: (m, f) => {
+            const a = f.local(F64);
+            const b = f.local(F64);
+            return [
+                op.get(0), op.get(1), op.f64eq, op.if(VOID, [op.i32(1), op.return]),
+                op.get(0), op.get(0), op.f64eq, op.get(1), op.get(1), op.f64eq, op.i32and,
+                op.if(VOID, [op.i32(0), op.return]),
+
+                op.get(0), op.call(m.use('toComparable')), op.set(a),
+                op.get(1), op.call(m.use('toComparable')), op.set(b),
+                op.get(a), op.get(a), op.f64eq, op.get(b), op.get(b), op.f64eq, op.i32and,
+                op.if(VOID, [op.get(a), op.get(b), op.f64eq, op.return]),
+
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
+                op.if(VOID, [
+                    // Two strings
+                    lowWord(op.get(0)), lowWord(op.get(1)), op.i32eq,
+                    op.if(VOID, [op.i32(1), op.return]),
+                    lowWord(op.get(0)), op.call(m.use('fold')),
+                    lowWord(op.get(1)), op.call(m.use('fold')),
+                    op.i32eq, op.return
+                ]),
+                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('equalSlow'))
+            ];
+        }
+    },
+
+    less: {
+        params: [F64, F64], results: [I32],
+        make: (m, f) => {
+            const a = f.local(F64);
+            const b = f.local(F64);
+            return [
+                op.get(0), op.call(m.use('toComparable')), op.tee(a),
+                op.get(a), op.f64eq,
+                op.get(1), op.call(m.use('toComparable')), op.tee(b),
+                op.get(b), op.f64eq, op.i32and,
+                op.if(I32,
+                    [op.get(a), op.get(b), op.f64lt],
+                    [storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('lessSlow'))]
+                )
+            ];
+        }
+    },
+
+    greater: {
+        params: [F64, F64], results: [I32],
+        make: (m, f) => {
+            const a = f.local(F64);
+            const b = f.local(F64);
+            return [
+                op.get(0), op.call(m.use('toComparable')), op.tee(a),
+                op.get(a), op.f64eq,
+                op.get(1), op.call(m.use('toComparable')), op.tee(b),
+                op.get(b), op.f64eq, op.i32and,
+                op.if(I32,
+                    [op.get(a), op.get(b), op.f64gt],
+                    [storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('greaterSlow'))]
+                )
+            ];
+        }
+    },
+
+    // Remainder with the sign of the divisor
+    mod: {
+        params: [F64, F64], results: [F64],
+        make: (m, f) => {
+            const result = f.local(F64);
+            return [
+                // Whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
+                op.get(0), op.f64trunc, op.get(0), op.f64eq,
+                op.get(1), op.f64trunc, op.get(1), op.f64eq, op.i32and,
+                op.get(0), op.f64abs, op.f64(2 ** 52), op.f64lt, op.i32and,
+                op.get(1), op.f64abs, op.f64(2 ** 52), op.f64lt, op.i32and,
+                op.get(1), op.f64(0), op.f64ne, op.i32and,
+                op.if(VOID, [
+                    op.get(0), op.get(0), op.get(1), op.f64div, op.f64floor, op.get(1), op.f64mul, op.f64sub,
+                    op.tee(result), op.f64(0), op.f64eq,
+                    // -6 mod 3 is -0
+                    op.if(VOID, [op.f64(0), op.get(0), op.f64copysign, op.return]),
+                    // The division can round up to the next whole number
+                    op.get(result), op.get(1), op.f64div, op.f64(0), op.f64lt,
+                    op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
+                    op.get(result), op.return
+                ]),
+                op.get(0), op.get(1), op.call(m.js('fmod')), op.tee(result),
+                op.get(1), op.f64div, op.f64(0), op.f64lt,
+                op.if(F64, [op.get(result), op.get(1), op.f64add], [op.get(result)])
+            ];
+        }
+    },
+
+    // Math.round
+    round: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const floor = f.local(F64);
+            return [
+                op.get(0), op.f64floor, op.tee(floor),
+                op.f64(1), op.f64(0), op.get(0), op.get(floor), op.f64sub, op.f64(0.5), op.f64ge, op.select,
+                op.f64add, op.get(0), op.f64copysign
+            ];
+        }
+    },
+
+    // (handle, index starting at 0) -> handle
+    letter: {
+        params: [I32, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            const chars = f.local(I32);
+            const code = f.local(I32);
+            return [
+                op.get(1), stringEntry(op.get(0)), op.tee(entry), op.i32load(L.STRING_LENGTH), op.i32geu,
+                op.if(VOID, [op.i32(L.HANDLE_EMPTY), op.return]),
+                op.get(0), op.i32(256), op.i32ltu, op.if(VOID, [op.get(0), op.return]),
+                op.get(entry), op.i32load(L.STRING_CHARS), op.tee(chars), op.i32eqz,
+                op.if(VOID, [op.get(0), op.get(1), op.call(m.js('letter')), op.return]),
+                op.get(chars), op.get(1), op.i32(1), op.i32shl, op.i32add, op.i32load16u(), op.tee(code),
+                op.i32(256), op.i32ltu,
+                op.if(I32, [op.get(code)], [op.get(code), op.call(m.js('character'))])
+            ];
+        }
+    },
+
+    // (list, index starting at 0). For indexes that don't exist, or lists that are in JavaScript.
+    listGetSlow: {
+        params: [I32, I32], results: [F64],
+        make: m => [
+            op.get(0), op.i32load(L.LIST_IN_JS),
+            op.if(VOID, [
+                op.get(0), op.call(m.js('listLoad')),
+                op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
+                op.if(VOID, [
+                    op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.f64load(),
+                    op.return
+                ])
+            ]),
+            EMPTY
+        ]
+    },
+
+    // (list, index starting at 0, value)
+    listSetSlow: {
+        params: [I32, I32, F64], results: [],
+        make: m => [
+            op.get(0), op.i32load(L.LIST_IN_JS),
+            op.if(VOID, [
+                op.get(0), op.call(m.js('listLoad')),
+                op.get(1), op.get(0), op.i32load(L.LIST_LENGTH), op.i32ltu,
+                op.if(VOID, [
+                    op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add,
+                    op.get(2), op.f64store()
+                ])
+            ])
+        ]
+    },
+
+    // (list) -> number of items
+    listLength: {
+        params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.i32load(L.LIST_IN_JS), op.if(VOID, [op.get(0), op.call(m.js('listLoad'))]),
+            op.get(0), op.i32load(L.LIST_LENGTH)
+        ]
+    },
+
+    // (list, index in any form, number of items that are allowed after the end) -> index starting at 0, -1 if invalid
+    listIndex: {
+        params: [I32, F64, I32], results: [I32],
+        make: (m, f) => {
+            const length = f.local(I32);
+            const index = f.local(I32);
+            return [
+                op.get(0), op.call(m.use('listLength')), op.get(2), op.i32add, op.set(length),
+                op.get(1), op.get(1), op.f64eq,
+                op.if(VOID, [
+                    op.get(1), op.i32truncu, op.i32(1), op.i32sub, op.tee(index),
+                    op.get(length), op.i32ltu,
+                    op.if(I32, [op.get(index)], [op.i32(-1)]),
+                    op.return
+                ]),
+                storeArg(0, op.get(1)), op.get(length), op.call(m.js('listIndex'))
+            ];
+        }
+    },
+
+    listPush: {
+        params: [I32, F64], results: [],
+        make: (m, f) => {
+            const length = f.local(I32);
+            return [
+                op.get(0), op.i32load(L.LIST_LENGTH), op.tee(length),
+                op.get(0), op.i32load(L.LIST_CAPACITY), op.i32eq,
+                op.if(VOID, [
+                    op.get(0), op.call(m.js('listGrow')),
+                    op.get(0), op.i32load(L.LIST_LENGTH), op.set(length)
+                ]),
+                op.get(0), op.i32load(L.LIST_DATA), op.get(length), op.i32(3), op.i32shl, op.i32add,
+                op.get(1), op.f64store(),
+                op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH)
+            ];
+        }
+    },
+
+    // (list, index starting at 0 or -1, value)
+    listInsert: {
+        params: [I32, I32, F64], results: [],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const length = f.local(I32);
+            return [
+                op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
+                op.get(1), op.i32eqz,
+                op.get(0), op.i32load(L.LIST_DATA), op.get(0), op.i32load(L.LIST_BASE), op.i32gtu, op.i32and,
+                op.if(VOID, [
+                    // There is space before the first item
+                    op.get(0), op.get(0), op.i32load(L.LIST_DATA), op.i32(8), op.i32sub, op.tee(at),
+                    op.i32store(L.LIST_DATA),
+                    op.get(at), op.get(2), op.f64store(),
+                    op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH),
+                    op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32add,
+                    op.i32store(L.LIST_CAPACITY),
+                    op.return
+                ]),
+                op.get(0), op.i32load(L.LIST_LENGTH), op.tee(length),
+                op.get(0), op.i32load(L.LIST_CAPACITY), op.i32eq,
+                op.if(VOID, [op.get(0), op.call(m.js('listGrow'))]),
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.set(at),
+                op.get(at), op.i32(8), op.i32add, op.get(at),
+                op.get(length), op.get(1), op.i32sub, op.i32(3), op.i32shl, op.memoryCopy,
+                op.get(at), op.get(2), op.f64store(),
+                op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH)
+            ];
+        }
+    },
+
+    // (list, index starting at 0 or -1)
+    listDelete: {
+        params: [I32, I32], results: [],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const length = f.local(I32);
+            return [
+                op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
+                op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(1), op.i32sub, op.tee(length),
+                op.i32store(L.LIST_LENGTH),
+                op.get(1), op.i32eqz,
+                op.if(VOID, [
+                    op.get(0), op.get(0), op.i32load(L.LIST_DATA), op.i32(8), op.i32add, op.i32store(L.LIST_DATA),
+                    op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32sub,
+                    op.i32store(L.LIST_CAPACITY),
+                    op.return
+                ]),
+                op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.tee(at),
+                op.get(at), op.i32(8), op.i32add,
+                op.get(length), op.get(1), op.i32sub, op.i32(3), op.i32shl, op.memoryCopy
+            ];
+        }
+    },
+
+    listClear: {
+        params: [I32], results: [],
+        make: m => [
+            op.get(0), op.call(m.use('listLength')), op.drop,
+            op.get(0), op.i32(0), op.i32store(L.LIST_LENGTH)
+        ]
+    },
+
+    // (list, value) -> index starting at 1 or 0
+    listFind: {
+        params: [I32, F64], results: [I32],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const start = f.local(I32);
+            const end = f.local(I32);
+            const item = f.local(F64);
+            const loop = new Label();
+            const number = new Label();
+            const done = new Label();
+            const found = new Label();
+            const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
+            return [
+                op.get(0), op.i32load(L.LIST_IN_JS), op.if(VOID, [op.get(0), op.call(m.js('listLoad'))]),
+                op.get(0), op.i32load(L.LIST_DATA), op.tee(at), op.tee(start),
+                op.get(0), op.i32load(L.LIST_LENGTH), op.i32(3), op.i32shl, op.i32add, op.set(end),
+                op.block(done, VOID,
+                    op.block(found, VOID,
+                        op.get(1), op.get(1), op.f64eq,
+                        op.if(VOID, [
+                            op.loop(number, VOID,
+                                op.get(at), op.get(end), op.i32eq, op.brIf(done),
+                                op.get(at), op.f64load(), op.tee(item), op.get(1), op.f64eq, op.brIf(found),
+                                op.get(item), op.get(item), op.f64ne,
+                                op.if(VOID, [op.get(item), op.get(1), op.call(m.use('equal')), op.brIf(found)]),
+                                next, op.br(number)
+                            )
+                        ]),
+                        op.loop(loop, VOID,
+                            op.get(at), op.get(end), op.i32eq, op.brIf(done),
+                            op.get(at), op.f64load(), op.get(1), op.call(m.use('equal')), op.brIf(found),
+                            next, op.br(loop)
+                        )
+                    ),
+                    op.get(at), op.get(start), op.i32sub, op.i32(3), op.i32shru, op.i32(1), op.i32add, op.return
+                ),
+                op.i32(0)
+            ];
+        }
+    }
+};
+
+module.exports = {
+    functions,
+    highWord,
+    lowWord,
+    boxString,
+    boxBoolean,
+    storeArg,
+    EMPTY
+};

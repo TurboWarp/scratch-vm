@@ -96,7 +96,7 @@ class Scratch3DataBlocks {
 
         // If block is running for monitors, return the list array directly.
         if (util.thread.updateMonitor) {
-            return list.value;
+            return list.peek();
         }
 
         // Determine if the list is all single letters.

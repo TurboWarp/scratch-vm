@@ -1,0 +1,470 @@
+// @ts-check
+
+/**
+ * @fileoverview Minimal WebAssembly binary encoder.
+ *
+ * Code is a tree of nested arrays. Numbers in it are bytes, objects are control flow whose encoding depends
+ * on where it ends up (branches count the blocks around them, calls need the final function index).
+ */
+
+const I32 = 0x7f;
+const I64 = 0x7e;
+const F64 = 0x7c;
+const VOID = 0x40;
+
+/**
+ * @param {number} n
+ * @returns {number[]}
+ */
+const uleb = n => {
+    const out = [];
+    do {
+        let byte = n % 128;
+        n = Math.floor(n / 128);
+        if (n !== 0) byte |= 0x80;
+        out.push(byte);
+    } while (n !== 0);
+    return out;
+};
+
+/**
+ * @param {number} n Integer that fits in 32 bits, signed or unsigned.
+ * @returns {number[]}
+ */
+const sleb = n => {
+    n |= 0;
+    const out = [];
+    for (;;) {
+        const byte = n & 0x7f;
+        n >>= 7;
+        if ((n === 0 && !(byte & 0x40)) || (n === -1 && (byte & 0x40))) {
+            out.push(byte);
+            return out;
+        }
+        out.push(byte | 0x80);
+    }
+};
+
+/**
+ * @param {bigint} n
+ * @returns {number[]}
+ */
+const sleb64 = n => {
+    n = BigInt.asIntN(64, n);
+    const out = [];
+    for (;;) {
+        const byte = Number(n & 0x7fn);
+        n >>= 7n;
+        if ((n === 0n && !(byte & 0x40)) || (n === -1n && (byte & 0x40))) {
+            out.push(byte);
+            return out;
+        }
+        out.push(byte | 0x80);
+    }
+};
+
+const f64Scratch = new Float64Array(1);
+const f64Bytes = new Uint8Array(f64Scratch.buffer);
+const f64Words = new Uint32Array(f64Scratch.buffer);
+
+/** Something that can be branched to. */
+class Label {}
+
+/**
+ * Something that can be called.
+ */
+class Callable {
+    /**
+     * @param {string} name
+     * @param {number[]} params
+     * @param {number[]} results
+     */
+    constructor (name, params, results) {
+        this.name = name;
+        this.params = params;
+        this.results = results;
+        this.index = -1;
+    }
+}
+
+class Func extends Callable {
+    /**
+     * @param {string} name
+     * @param {number[]} params
+     * @param {number[]} results
+     */
+    constructor (name, params, results) {
+        super(name, params, results);
+        /** @type {number[]} */
+        this.locals = [];
+        /** @type {any} */
+        this.code = [];
+        this.exported = false;
+    }
+
+    /**
+     * @param {number} type
+     * @returns {number} Index of the new local
+     */
+    local (type) {
+        this.locals.push(type);
+        return this.params.length + this.locals.length - 1;
+    }
+}
+
+// Everything below makes code. The names follow the names of the instructions.
+const memarg = (align, offset) => [align, ...uleb(offset)];
+const op = {
+    get: i => [0x20, ...uleb(i)],
+    set: i => [0x21, ...uleb(i)],
+    tee: i => [0x22, ...uleb(i)],
+    i32: n => [0x41, ...sleb(n)],
+    /** @param {bigint} n */
+    i64: n => [0x42, ...sleb64(n)],
+    f64: n => {
+        f64Scratch[0] = n;
+        return [0x44, ...f64Bytes];
+    },
+    /**
+     * A 64 bit float from its bits, for NaNs that carry something.
+     * @param {number} low
+     * @param {number} high
+     * @returns {number[]}
+     */
+    f64bits: (low, high) => {
+        f64Words[0] = low;
+        f64Words[1] = high;
+        return [0x44, ...f64Bytes];
+    },
+
+    f64load: (offset = 0) => [0x2b, ...memarg(3, offset)],
+    f64store: (offset = 0) => [0x39, ...memarg(3, offset)],
+    i32load: (offset = 0) => [0x28, ...memarg(2, offset)],
+    i32store: (offset = 0) => [0x36, ...memarg(2, offset)],
+    i64load: (offset = 0) => [0x29, ...memarg(3, offset)],
+    i64store: (offset = 0) => [0x37, ...memarg(3, offset)],
+    i32load16u: (offset = 0) => [0x2f, ...memarg(1, offset)],
+    i32load8u: (offset = 0) => [0x2d, ...memarg(0, offset)],
+    memoryCopy: [0xfc, 0x0a, 0, 0],
+
+    /** @param {Label} label */
+    block: (label, type, ...code) => [{t: 0, op: 0x02, label, type}, code, {t: 1}],
+    /** @param {Label} label Branches to it start the loop again. */
+    loop: (label, type, ...code) => [{t: 0, op: 0x03, label, type}, code, {t: 1}],
+    if: (type, then, otherwise) => [{t: 0, op: 0x04, label: null, type}, then, otherwise ? [0x05, otherwise] : [], {t: 1}],
+    br: label => ({t: 2, op: 0x0c, label}),
+    brIf: label => ({t: 2, op: 0x0d, label}),
+    /** @param {Callable} callable */
+    call: callable => ({t: 3, callable}),
+    return: [0x0f],
+    unreachable: [0x00],
+    drop: [0x1a],
+    select: [0x1b],
+
+    i32eqz: [0x45],
+    i32eq: [0x46],
+    i32ne: [0x47],
+    i32lts: [0x48],
+    i32ltu: [0x49],
+    i32gts: [0x4a],
+    i32gtu: [0x4b],
+    i32les: [0x4c],
+    i32leu: [0x4d],
+    i32ges: [0x4e],
+    i32geu: [0x4f],
+    i64eqz: [0x50],
+    i64eq: [0x51],
+    i64ne: [0x52],
+    f64eq: [0x61],
+    f64ne: [0x62],
+    f64lt: [0x63],
+    f64gt: [0x64],
+    f64le: [0x65],
+    f64ge: [0x66],
+    i32add: [0x6a],
+    i32sub: [0x6b],
+    i32mul: [0x6c],
+    i32and: [0x71],
+    i32or: [0x72],
+    i32xor: [0x73],
+    i32shl: [0x74],
+    i32shrs: [0x75],
+    i32shru: [0x76],
+    i64add: [0x7c],
+    i64sub: [0x7d],
+    i64and: [0x83],
+    i64or: [0x84],
+    i64xor: [0x85],
+    i64shl: [0x86],
+    i64shru: [0x88],
+    f64abs: [0x99],
+    f64neg: [0x9a],
+    f64ceil: [0x9b],
+    f64floor: [0x9c],
+    f64trunc: [0x9d],
+    f64nearest: [0x9e],
+    f64sqrt: [0x9f],
+    f64add: [0xa0],
+    f64sub: [0xa1],
+    f64mul: [0xa2],
+    f64div: [0xa3],
+    f64min: [0xa4],
+    f64max: [0xa5],
+    f64copysign: [0xa6],
+    i32wrap: [0xa7],
+    i64extends: [0xac],
+    i64extendu: [0xad],
+    f64converts: [0xb7],
+    f64convertu: [0xb8],
+    i64reinterpret: [0xbd],
+    f64reinterpret: [0xbf],
+    i32truncs: [0xfc, 0x02],
+    i32truncu: [0xfc, 0x03],
+    i64truncs: [0xfc, 0x06],
+    f64convertsi64: [0xb9],
+    i64rems: [0x81],
+    i32rems: [0x6f],
+    i32remu: [0x70]
+};
+
+class Output {
+    constructor () {
+        this.bytes = new Uint8Array(1024);
+        this.length = 0;
+    }
+
+    /** @param {number} extra */
+    reserve (extra) {
+        if (this.length + extra > this.bytes.length) {
+            const bigger = new Uint8Array(Math.max(this.bytes.length * 2, this.length + extra));
+            bigger.set(this.bytes.subarray(0, this.length));
+            this.bytes = bigger;
+        }
+    }
+
+    /** @param {number} byte */
+    byte (byte) {
+        if (this.length === this.bytes.length) this.reserve(1);
+        this.bytes[this.length++] = byte;
+    }
+
+    /** @param {number} n */
+    uleb (n) {
+        while (n >= 128) {
+            this.byte((n % 128) | 0x80);
+            n = Math.floor(n / 128);
+        }
+        this.byte(n);
+    }
+
+    /** @param {ArrayLike<number>} list */
+    all (list) {
+        for (let i = 0; i < list.length; i++) this.byte(list[i]);
+    }
+
+    /** @param {string} name */
+    name (name) {
+        const encoded = new TextEncoder().encode(name);
+        this.uleb(encoded.length);
+        this.all(encoded);
+    }
+
+    /** @param {Output} other */
+    append (other) {
+        this.reserve(other.length);
+        this.bytes.set(other.bytes.subarray(0, other.length), this.length);
+        this.length += other.length;
+    }
+
+    /**
+     * @param {number} id
+     * @param {Output} content
+     */
+    section (id, content) {
+        this.byte(id);
+        this.uleb(content.length);
+        this.append(content);
+    }
+
+    finish () {
+        return this.bytes.slice(0, this.length);
+    }
+}
+
+/**
+ * @param {any} code
+ * @param {Output} out
+ * @param {Array<Label|null>} labels Blocks around this code, innermost last.
+ */
+const encodeCode = (code, out, labels) => {
+    for (let i = 0; i < code.length; i++) {
+        const item = code[i];
+        if (typeof item === 'number') {
+            out.byte(item);
+        } else if (Array.isArray(item)) {
+            encodeCode(item, out, labels);
+        } else if (item.t === 0) {
+            labels.push(item.label);
+            out.byte(item.op);
+            out.byte(item.type);
+        } else if (item.t === 1) {
+            labels.pop();
+            out.byte(0x0b);
+        } else if (item.t === 2) {
+            const index = labels.lastIndexOf(item.label);
+            if (index === -1) throw new Error('wasm: branch to a label that is not around it');
+            out.byte(item.op);
+            out.uleb(labels.length - 1 - index);
+        } else if (item.t === 3) {
+            if (item.callable.index === -1) throw new Error(`wasm: ${item.callable.name} is not in this module`);
+            out.byte(0x10);
+            out.uleb(item.callable.index);
+        } else {
+            throw new Error('wasm: unknown code');
+        }
+    }
+};
+
+class Module {
+    constructor () {
+        /** @type {Array<{module: string, callable: Callable}>} */
+        this.imports = [];
+        /** @type {Func[]} */
+        this.funcs = [];
+    }
+
+    /**
+     * @param {string} module
+     * @param {string} name
+     * @param {number[]} params
+     * @param {number[]} results
+     * @returns {Callable}
+     */
+    import (module, name, params, results) {
+        const callable = new Callable(name, params, results);
+        this.imports.push({module, callable});
+        return callable;
+    }
+
+    /**
+     * @param {Func} func
+     * @returns {Func}
+     */
+    add (func) {
+        this.funcs.push(func);
+        return func;
+    }
+
+    /**
+     * @param {boolean} [names] Include names of functions, for profilers and errors.
+     * @returns {Uint8Array}
+     */
+    encode (names) {
+        /** @type {Map<string, number>} */
+        const types = new Map();
+        const typeOf = ({params, results}) => {
+            const key = `${params.join()}>${results.join()}`;
+            if (!types.has(key)) {
+                types.set(key, types.size);
+                typeSection.byte(0x60);
+                typeSection.uleb(params.length);
+                typeSection.all(params);
+                typeSection.uleb(results.length);
+                typeSection.all(results);
+            }
+            return /** @type {number} */ (types.get(key));
+        };
+
+        const typeSection = new Output();
+        const importSection = new Output();
+        const functionSection = new Output();
+        const exportSection = new Output();
+        const codeSection = new Output();
+
+        let index = 0;
+        importSection.uleb(this.imports.length + 1);
+        importSection.name('env');
+        importSection.name('memory');
+        importSection.byte(2);
+        importSection.byte(0);
+        importSection.uleb(1);
+        for (const {module, callable} of this.imports) {
+            importSection.name(module);
+            importSection.name(callable.name);
+            importSection.byte(0);
+            importSection.uleb(typeOf(callable));
+            callable.index = index++;
+        }
+
+        functionSection.uleb(this.funcs.length);
+        for (const func of this.funcs) {
+            functionSection.uleb(typeOf(func));
+            func.index = index++;
+        }
+
+        const exported = this.funcs.filter(i => i.exported);
+        exportSection.uleb(exported.length);
+        for (const func of exported) {
+            exportSection.name(func.name);
+            exportSection.byte(0);
+            exportSection.uleb(func.index);
+        }
+
+        codeSection.uleb(this.funcs.length);
+        for (const func of this.funcs) {
+            const body = new Output();
+            const groups = [];
+            for (const type of func.locals) {
+                if (groups.length && groups[groups.length - 1][1] === type) groups[groups.length - 1][0]++;
+                else groups.push([1, type]);
+            }
+            body.uleb(groups.length);
+            for (const [count, type] of groups) {
+                body.uleb(count);
+                body.byte(type);
+            }
+            encodeCode(func.code, body, [null]);
+            body.byte(0x0b);
+            codeSection.uleb(body.length);
+            codeSection.append(body);
+        }
+
+        const out = new Output();
+        out.all([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+        const typeSectionWithCount = new Output();
+        typeSectionWithCount.uleb(types.size);
+        typeSectionWithCount.append(typeSection);
+        out.section(1, typeSectionWithCount);
+        out.section(2, importSection);
+        out.section(3, functionSection);
+        out.section(7, exportSection);
+        out.section(10, codeSection);
+
+        if (names) {
+            const map = new Output();
+            map.uleb(this.funcs.length);
+            for (const func of this.funcs) {
+                map.uleb(func.index);
+                map.name(func.name);
+            }
+            const custom = new Output();
+            custom.name('name');
+            custom.section(1, map);
+            out.section(0, custom);
+        }
+
+        return out.finish();
+    }
+}
+
+module.exports = {
+    I32,
+    I64,
+    F64,
+    VOID,
+    Label,
+    Callable,
+    Func,
+    Module,
+    op
+};

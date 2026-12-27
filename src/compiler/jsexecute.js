@@ -730,6 +730,7 @@ const scopedEval = (source, functions) => {
     }
 };
 
+execute.globalState = globalState;
 execute.scopedEval = scopedEval;
 execute.runtimeFunctions = runtimeFunctions;
 execute.addRuntimeFunction = addRuntimeFunction;

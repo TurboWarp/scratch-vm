@@ -1,0 +1,1749 @@
+// @ts-check
+
+const {StackOpcode, InputOpcode, InputType} = require('../enums');
+const BlockType = require('../../extension-support/block-type');
+const Cast = require('../../util/cast');
+const {I32, F64, VOID, Label, Func, Module, op} = require('./encoder');
+const {functions, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
+const {Analysis, variableKey} = require('./analysis');
+const blocks = require('./blocks');
+const L = require('./layout');
+
+/** @typedef {import('../intermediate').IntermediateInput} IntermediateInput */
+
+/**
+ * @fileoverview Convert intermediate representations to WebAssembly.
+ *
+ * Scripts and custom blocks become functions with the target's address as first parameter.
+ *
+ * Some functions can stop early ("exit"). They return a status: 0 when done, STATUS_PAUSED, or STATUS_RETIRED.
+ * To pause, a function saves its local variables to memory together with the number of the place where it was, and
+ * returns STATUS_PAUSED. Its caller sees that and does the same. To resume, the outermost function is called again with
+ * its second parameter set to 1. It restores its local variables, jumps to where it was, and calls the next function
+ * in the same way.
+ *
+ * To be able to jump, each stack of blocks is made of a list of pieces ("atoms"). Those that contain places where a
+ * function can resume know the numbers of these places, and at the start of the stack there is a jump to the right one.
+ */
+
+/** Something that can't be compiled to WebAssembly (but probably to JavaScript). */
+class UnsupportedError extends Error {}
+
+const STATUS_PAUSED = 1;
+const STATUS_RETIRED = 2;
+/** The block is done, but its promise only just resolved. See StackOpcode.COMPATIBILITY_LAYER in jsgen */
+const STATUS_RESUMED_FROM_PROMISE = 3;
+
+/** Iterations of loops until the next call of check() */
+const LOOP_BUDGET = 1000;
+/** Iterations of loops until they check whether they are stuck. Same as in JavaScript. */
+const STUCK_BUDGET = 100;
+
+/**
+ * A piece of a stack of blocks.
+ * @typedef Atom
+ * @property {any} code
+ * @property {number} first First place in here where the function can resume. -1 if none.
+ * @property {number} last Last one
+ */
+
+/**
+ * Generates a module from scripts and the custom blocks they need.
+ */
+class WasmGenerator {
+    /**
+     * @param {import('./store').Store} store
+     * @param {any} target
+     * @param {any[]} scripts IntermediateScripts
+     * @param {Record<string, any>} procedures IntermediateScripts by variant
+     */
+    constructor (store, target, scripts, procedures) {
+        this.store = store;
+        this.target = target;
+        this.stage = store.runtime.getTargetForStage();
+        this.memory = store.getTarget(target);
+        this.stageMemory = store.getTarget(this.stage);
+        this.scripts = scripts;
+        this.procedures = procedures;
+        this.analysis = new Analysis(scripts, procedures);
+        this.module = new Module();
+        /** @type {Map<string, Func>} */
+        this.used = new Map();
+        /** @type {Map<string, import('./encoder').Callable>} */
+        this.imported = new Map();
+        /** @type {any[]} Things that JavaScript functions need to know about specific blocks */
+        this.sites = [];
+    }
+
+    // Used by functions.js
+
+    /**
+     * @param {string} name Name of something in functions.js
+     * @returns {Func}
+     */
+    use (name) {
+        const existing = this.used.get(name);
+        if (existing) return existing;
+        const definition = functions[name];
+        const func = new Func(name, definition.params, definition.results);
+        this.used.set(name, func);
+        this.module.add(func);
+        func.code = definition.make(this, func);
+        return func;
+    }
+
+    /**
+     * @param {string} name Name of a helper in blocks.js
+     * @returns {import('./encoder').Callable}
+     */
+    js (name) {
+        const existing = this.imported.get(name);
+        if (existing) return existing;
+        const type = i => (i === 'i' ? I32 : F64);
+        const {params, result} = blocks.helpers[name];
+        const imported = this.module.import('js', name, [...params].map(type), [...result].map(type));
+        this.imported.set(name, imported);
+        return imported;
+    }
+
+    /**
+     * @param {'input'|'stacked'} kind
+     * @param {string} opcode
+     * @param {import('./blocks').BlockDefinition} definition
+     * @returns {import('./encoder').Callable}
+     */
+    jsBlock (kind, opcode, definition) {
+        const key = `${kind}:${opcode}`;
+        const existing = this.imported.get(key);
+        if (existing) return existing;
+        const params = [I32];
+        for (const [_, type] of definition.args || []) {
+            if (type === 'n') params.push(F64);
+            else if (type !== 'v') params.push(I32);
+        }
+        // Strings and values are returned in memory
+        const results = definition.result === 'n' ? [F64] : (definition.result === 'b' ? [I32] : []);
+        const imported = this.module.import(kind, opcode, params, results);
+        this.imported.set(key, imported);
+        return imported;
+    }
+
+    /**
+     * @param {any} variable
+     * @returns {{base: any, offset: number}} Where a variable or a list header is
+     */
+    addressOf (variable) {
+        const isStage = variable.scope === 'stage' || this.target === this.stage;
+        const memory = isStage ? this.stageMemory : this.memory;
+        const slot = this.store.addVariable(memory, variable.id);
+        if (isStage) {
+            return {base: op.i32(0), offset: this.store.addressOf(memory, slot)};
+        }
+        if (slot.chunk === -1) return {base: op.get(0), offset: slot.offset};
+        return {
+            base: [op.get(0), op.i32load(L.TARGET_CHUNK_POINTERS + (slot.chunk * 4))],
+            offset: slot.offset
+        };
+    }
+
+    /**
+     * @returns {Uint8Array}
+     */
+    generate () {
+        const all = [...this.scripts, ...Object.values(this.procedures).filter(i => i.stack !== null)];
+        all.forEach((script, i) => {
+            const info = /** @type {import('./analysis').ScriptInfo} */ (this.analysis.scripts.get(script));
+            const params = [I32];
+            if (info.exits) params.push(I32);
+            for (let j = 0; j < script.arguments.length; j++) params.push(F64);
+            const simplified = script.procedureCode.replace(/%\w/g, '').replace(/[^a-zA-Z0-9]+/g, '_');
+            const name = script.isProcedure ? `block${i}_${simplified.substring(0, 30)}` : `script${i}`;
+            info.func = this.module.add(
+                new Func(name, params, info.exits ? [I32] : (script.isProcedure ? [F64] : []))
+            );
+            info.func.exported = !script.isProcedure;
+        });
+        for (const script of all) {
+            new FunctionGenerator(this, script).generate();
+        }
+        return this.module.encode(true);
+    }
+}
+
+/**
+ * Which variables are in local variables at some point of a function.
+ */
+class VariableState {
+    constructor () {
+        /** @type {Set<string>} The local variable has the current value. */
+        this.valid = new Set();
+        /** @type {Set<string>} The value in memory is old. */
+        this.dirty = new Set();
+        /** This point is never reached. */
+        this.unreachable = false;
+    }
+
+    clone () {
+        const result = new VariableState();
+        result.valid = new Set(this.valid);
+        result.dirty = new Set(this.dirty);
+        result.unreachable = this.unreachable;
+        return result;
+    }
+}
+
+const NOTHING = new Set();
+const READ_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: false};
+const WRITE_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: true};
+
+class FunctionGenerator {
+    /**
+     * @param {WasmGenerator} generator
+     * @param {any} script
+     */
+    constructor (generator, script) {
+        this.generator = generator;
+        this.analysis = generator.analysis;
+        this.script = script;
+        const info = /** @type {import('./analysis').ScriptInfo} */ (generator.analysis.scripts.get(script));
+        this.func = /** @type {Func} */ (info.func);
+        this.exits = info.exits;
+        this.firstArgument = this.exits ? 2 : 1;
+
+        /** @type {Record<number, number[]>} Temporary local variables that are not used right now. */
+        this.freeTemporaries = {[I32]: [], [F64]: []};
+        /** @type {Record<number, number[]>} Same, for those that keep their value when the function pauses. */
+        this.freeSaved = {[I32]: [], [F64]: []};
+        /** @type {Array<[number, number]>} Types and indexes of temporaries of the current block. */
+        this.temporaries = [];
+        /** @type {Array<[number, number]>} */
+        this.savedTemporaries = [];
+        /** @type {Array<[number, number]>} All local variables that have to be saved */
+        this.saved = [];
+
+        // Local variables that only functions which exit need.
+        /** Where to resume. 0 when running normally. */
+        this.place = this.exits ? this.func.local(I32) : -1;
+        this.status = this.exits ? this.func.local(I32) : -1;
+        this.budget = -1;
+        this.exitLabel = new Label();
+        /** How many places there are */
+        this.places = 0;
+        this.stuckAddress = 0;
+
+        /** @type {Map<string, {local: number, base: any, offset: number}>} */
+        this.variables = new Map();
+        this.state = new VariableState();
+
+        /** @type {Atom[]} Atoms that have to run before the rest of what is currently being compiled. */
+        this.before = [];
+        this.isInHat = false;
+        this.usedModulo = false;
+        /** @type {Label[]} Branch here to go on with the next iteration. */
+        this.loops = [];
+    }
+
+    // --- Local variables ---
+
+    /**
+     * Local variable for use within the current block.
+     * @param {number} type
+     * @returns {number}
+     */
+    temporary (type) {
+        const free = this.freeTemporaries[type].pop();
+        const index = typeof free === 'number' ? free : this.func.local(type);
+        this.temporaries.push([type, index]);
+        return index;
+    }
+
+    /**
+     * Local variable for use within the current block that keeps its value when the function pauses.
+     * @param {number} type
+     * @returns {number}
+     */
+    savedTemporary (type) {
+        const free = this.freeSaved[type].pop();
+        let index;
+        if (typeof free === 'number') {
+            index = free;
+        } else {
+            index = this.func.local(type);
+            this.saved.push([type, index]);
+        }
+        this.savedTemporaries.push([type, index]);
+        return index;
+    }
+
+    // --- Variables ---
+
+    /** @param {any} variable */
+    slot (variable) {
+        const key = variableKey(variable);
+        let slot = this.variables.get(key);
+        if (!slot) {
+            const {base, offset} = this.generator.addressOf(variable);
+            slot = {local: this.func.local(F64), base, offset};
+            this.variables.set(key, slot);
+        }
+        return slot;
+    }
+
+    /**
+     * @param {any} variable
+     * @returns {any} code that leaves f64
+     */
+    readVariable (variable) {
+        const key = variableKey(variable);
+        const slot = this.slot(variable);
+        if (this.state.valid.has(key)) return op.get(slot.local);
+        this.state.valid.add(key);
+        return [slot.base, op.f64load(slot.offset), op.tee(slot.local)];
+    }
+
+    /**
+     * @param {any} variable
+     * @param {any} value code
+     */
+    writeVariable (variable, value) {
+        const key = variableKey(variable);
+        const slot = this.slot(variable);
+        this.state.valid.add(key);
+        this.state.dirty.add(key);
+        return [value, op.set(slot.local)];
+    }
+
+    /**
+     * Code to copy from local variables to memory.
+     * @param {Iterable<string>} keys
+     */
+    storeVariables (keys) {
+        const code = [];
+        for (const key of keys) {
+            const slot = /** @type {any} */ (this.variables.get(key));
+            code.push(slot.base, op.get(slot.local), op.f64store(slot.offset));
+        }
+        return code;
+    }
+
+    /**
+     * Code to copy from memory to local variables.
+     * @param {Iterable<string>} keys
+     */
+    loadVariables (keys) {
+        const code = [];
+        for (const key of keys) {
+            const slot = /** @type {any} */ (this.variables.get(key));
+            code.push(slot.base, op.f64load(slot.offset), op.set(slot.local));
+        }
+        return code;
+    }
+
+    /** Make memory up to date. */
+    flush () {
+        const code = this.storeVariables(this.state.dirty);
+        this.state.dirty.clear();
+        return code;
+    }
+
+    /**
+     * Something is about to run that might use variables in memory.
+     * @param {{reads: Set<string>, writes: Set<string>, readsAll: boolean, writesAll: boolean}} effects
+     * @returns {any} code
+     */
+    prepareFor (effects) {
+        const {state} = this;
+        if (effects.writesAll) {
+            const code = this.flush();
+            state.valid.clear();
+            return code;
+        }
+        const needed = [];
+        for (const key of state.dirty) {
+            if (effects.readsAll || effects.reads.has(key) || effects.writes.has(key)) needed.push(key);
+        }
+        for (const key of needed) state.dirty.delete(key);
+        for (const key of effects.writes) state.valid.delete(key);
+        return this.storeVariables(needed);
+    }
+
+    /**
+     * Two branches come together again.
+     * @param {VariableState} a
+     * @param {VariableState} b
+     * @returns {{state: VariableState, endOfA: any[], endOfB: any[]}}
+     */
+    merge (a, b) {
+        if (a.unreachable) return {state: b.clone(), endOfA: [], endOfB: []};
+        if (b.unreachable) return {state: a.clone(), endOfA: [], endOfB: []};
+        const state = new VariableState();
+        for (const key of a.valid) if (b.valid.has(key)) state.valid.add(key);
+        const lost = side => {
+            const result = [];
+            for (const key of side.dirty) {
+                if (state.valid.has(key)) state.dirty.add(key);
+                else result.push(key);
+            }
+            return this.storeVariables(result);
+        };
+        return {state, endOfA: lost(a), endOfB: lost(b)};
+    }
+
+    // --- Atoms ---
+
+    /**
+     * @param {any} code
+     * @returns {Atom}
+     */
+    atom (code) {
+        return {code, first: -1, last: -1};
+    }
+
+    /**
+     * Make code from atoms.
+     * @param {Atom[]} atoms
+     * @param {number} [startPlace] Resuming at this place starts at the first atom,
+     * @param {any} [startCode] after running this.
+     * @returns {any} code
+     */
+    assemble (atoms, startPlace = -1, startCode = []) {
+        const resumable = atoms.filter(i => i.first !== -1);
+        if (resumable.length === 0) return atoms.map(i => i.code);
+        if (startPlace === -1 && resumable.length === 1 && atoms[0] === resumable[0]) {
+            return atoms.map(i => i.code);
+        }
+
+        const labels = resumable.map(() => new Label());
+        /** @type {any} */
+        let jumps = resumable.map((atom, i) => (
+            i === resumable.length - 1 ?
+                op.br(labels[i]) :
+                [op.get(this.place), op.i32(atom.last), op.i32les, op.brIf(labels[i])]
+        ));
+        if (startPlace !== -1) {
+            jumps = [
+                op.get(this.place), op.i32(startPlace), op.i32eq,
+                op.if(VOID, [op.i32(0), op.set(this.place), startCode], jumps)
+            ];
+        }
+        /** @type {any} */
+        let code = [op.get(this.place), op.if(VOID, jumps)];
+        for (const atom of atoms) {
+            const index = resumable.indexOf(atom);
+            if (index !== -1) code = op.block(labels[index], VOID, code);
+            code = [code, atom.code];
+        }
+        return code;
+    }
+
+    /**
+     * Run a function while collecting what has to run before its result.
+     * @template T
+     * @param {() => T} callback
+     * @returns {[Atom[], T]}
+     */
+    collect (callback) {
+        const before = this.before;
+        this.before = [];
+        const result = callback();
+        const atoms = this.before;
+        this.before = before;
+        return [atoms, result];
+    }
+
+    /**
+     * Something that can pause.
+     * @param {any} start code that leaves a status
+     * @param {any} resume code that leaves a status. Runs instead of start if this is where the function resumes.
+     * @param {any} [special] code to run with other statuses than 0
+     * @returns {Atom}
+     */
+    pausable (start, resume, special = []) {
+        const place = ++this.places;
+        return {
+            first: place,
+            last: place,
+            code: [
+                op.get(this.place),
+                op.if(I32, [
+                    op.i32(0), op.set(this.place),
+                    // Everything could have changed while the script was paused.
+                    this.loadVariables(this.state.valid),
+                    resume
+                ], start),
+                op.tee(this.status),
+                op.if(VOID, [
+                    special,
+                    this.storeVariables(this.state.dirty),
+                    op.i32(place), op.set(this.place),
+                    op.br(this.exitLabel)
+                ])
+            ]
+        };
+    }
+
+    /**
+     * Pause once.
+     * @returns {Atom}
+     */
+    yieldAtom () {
+        const place = ++this.places;
+        const flush = this.flush();
+        this.state.valid.clear();
+        return {
+            first: place,
+            last: place,
+            code: [
+                op.get(this.place), op.i32eqz,
+                op.if(VOID, [
+                    flush,
+                    op.i32(STATUS_PAUSED), op.set(this.status),
+                    op.i32(place), op.set(this.place),
+                    op.br(this.exitLabel)
+                ]),
+                op.i32(0), op.set(this.place)
+            ]
+        };
+    }
+
+    /**
+     * @param {any} condition code that leaves i32
+     * @param {() => Atom[]} makeThen
+     * @param {(() => Atom[])} [makeElse]
+     * @returns {Atom}
+     */
+    ifAtom (condition, makeThen, makeElse) {
+        const stateBefore = this.state;
+        this.state = stateBefore.clone();
+        const thenAtoms = makeThen();
+        const thenState = this.state;
+        const lastThen = this.places;
+        this.state = stateBefore.clone();
+        const elseAtoms = makeElse ? makeElse() : [];
+        const {state, endOfA, endOfB} = this.merge(thenState, this.state);
+        this.state = state;
+
+        const resumable = [...thenAtoms, ...elseAtoms].filter(i => i.first !== -1);
+        const thenCanResume = thenAtoms.some(i => i.first !== -1);
+        const hasElse = elseAtoms.length > 0 || endOfB.length > 0;
+        return {
+            first: resumable.length ? resumable[0].first : -1,
+            last: resumable.length ? resumable[resumable.length - 1].last : -1,
+            code: [
+                resumable.length ? [
+                    op.get(this.place),
+                    op.if(
+                        I32,
+                        thenCanResume ? [op.get(this.place), op.i32(lastThen), op.i32les] : op.i32(0),
+                        condition
+                    )
+                ] : condition,
+                op.if(
+                    VOID,
+                    [this.assemble(thenAtoms), endOfA],
+                    hasElse ? [this.assemble(elseAtoms), endOfB] : null
+                )
+            ]
+        };
+    }
+
+    // --- Inputs ---
+
+    /**
+     * Compile several inputs. If a later one can pause, the values of earlier ones are saved.
+     * @param {Array<[IntermediateInput, string]>} inputs Inputs with types, see input()
+     * @returns {any[]} code for each of them
+     */
+    operands (inputs) {
+        let lastExit = -1;
+        inputs.forEach(([input], i) => {
+            if (this.analysis.canExit(input)) lastExit = i;
+        });
+        return inputs.map(([input, type], i) => {
+            const code = this.input(input, type);
+            if (i >= lastExit || input.opcode === InputOpcode.CONSTANT) return code;
+            const saved = this.savedTemporary(type === 'n' || type === 'v' ? F64 : I32);
+            this.before.push(this.atom([code, op.set(saved)]));
+            return op.get(saved);
+        });
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @param {string} type n (number), b (boolean), s (string), v (value), i (index), or c (color)
+     * @returns {any} code
+     */
+    input (input, type) {
+        switch (type) {
+        case 'n': return this.number(input);
+        case 'b': return this.boolean(input);
+        case 's': return this.string(input);
+        case 'v': return this.value(input);
+        case 'i': return this.index(input);
+        case 'c': return this.color(input);
+        }
+        throw new Error(`wasm: unknown type ${type}`);
+    }
+
+    /**
+     * @param {IntermediateInput} a
+     * @param {IntermediateInput} b
+     * @param {any} instruction
+     */
+    arithmetic (a, b, instruction) {
+        const [left, right] = this.operands([[a, 'n'], [b, 'n']]);
+        return [left, right, instruction];
+    }
+
+    /**
+     * Which representation an input naturally has.
+     * @param {IntermediateInput} input
+     * @returns {'n'|'b'|'s'|'v'}
+     */
+    kind (input) {
+        switch (input.opcode) {
+        case InputOpcode.VAR_GET:
+        case InputOpcode.LIST_GET:
+        case InputOpcode.PROCEDURE_ARGUMENT:
+        case InputOpcode.PROCEDURE_CALL:
+        case InputOpcode.COMPATIBILITY_LAYER:
+        case InputOpcode.ADDON_CALL:
+            return input.isAlwaysType(InputType.NUMBER_OR_NAN) ? 'n' : 'v';
+        case InputOpcode.CONSTANT:
+            if (typeof input.inputs.value === 'number') return 'n';
+            if (typeof input.inputs.value === 'boolean') return 'b';
+            return 's';
+        case InputOpcode.NOP:
+            return 's';
+        }
+        const definition = blocks.inputs[input.opcode];
+        if (definition) return /** @type {any} */ (definition.result);
+        if (input.isAlwaysType(InputType.NUMBER_OR_NAN)) return 'n';
+        if (input.isAlwaysType(InputType.BOOLEAN)) return 'b';
+        if (input.isAlwaysType(InputType.STRING)) return 's';
+        return 'v';
+    }
+
+    /**
+     * Compile an input whose value is a number. Can be NaN if the input's type says so.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves f64
+     */
+    number (input) {
+        const {inputs} = input;
+        const {generator} = this;
+        switch (input.opcode) {
+        case InputOpcode.CONSTANT:
+            return op.f64(+inputs.value);
+
+        case InputOpcode.CAST_NUMBER: {
+            const {target} = inputs;
+            if (this.kind(target) === 'b') return [this.boolean(target), op.f64convertu];
+            const isNumber = target.isAlwaysType(InputType.NUMBER_OR_NAN);
+            const code = isNumber ? this.number(target) : this.value(target);
+            const temporary = this.temporary(F64);
+            if (isNumber) {
+                return [
+                    code, op.tee(temporary),
+                    op.f64(0),
+                    op.get(temporary), op.get(temporary), op.f64eq,
+                    op.select
+                ];
+            }
+            return [
+                code, op.tee(temporary),
+                op.get(temporary), op.f64eq,
+                op.if(F64, op.get(temporary), [op.get(temporary), op.call(generator.use('toNumber'))])
+            ];
+        }
+        case InputOpcode.CAST_NUMBER_OR_NAN: {
+            const {target} = inputs;
+            if (target.isAlwaysType(InputType.NUMBER_OR_NAN)) return this.number(target);
+            if (this.kind(target) === 'b') return [this.boolean(target), op.f64convertu];
+            return [this.value(target), op.call(generator.use('toNumberOrNaN'))];
+        }
+        case InputOpcode.CAST_NUMBER_INDEX:
+            return [this.index(input), op.f64converts];
+
+        case InputOpcode.OP_ADD: return this.arithmetic(inputs.left, inputs.right, op.f64add);
+        case InputOpcode.OP_SUBTRACT: return this.arithmetic(inputs.left, inputs.right, op.f64sub);
+        case InputOpcode.OP_MULTIPLY: return this.arithmetic(inputs.left, inputs.right, op.f64mul);
+        case InputOpcode.OP_DIVIDE: return this.arithmetic(inputs.left, inputs.right, op.f64div);
+        case InputOpcode.OP_MOD:
+            this.usedModulo = true;
+            return this.arithmetic(inputs.left, inputs.right, op.call(generator.use('mod')));
+
+        case InputOpcode.OP_ABS: return [this.number(inputs.value), op.f64abs];
+        case InputOpcode.OP_FLOOR: return [this.number(inputs.value), op.f64floor];
+        case InputOpcode.OP_CEILING: return [this.number(inputs.value), op.f64ceil];
+        case InputOpcode.OP_SQRT: return [this.number(inputs.value), op.f64sqrt];
+        case InputOpcode.OP_ROUND: return [this.number(inputs.value), op.call(generator.use('round'))];
+        case InputOpcode.OP_SIN: return [this.number(inputs.value), op.call(generator.js('sin'))];
+        case InputOpcode.OP_COS: return [this.number(inputs.value), op.call(generator.js('cos'))];
+        case InputOpcode.OP_TAN: return [this.number(inputs.value), op.call(generator.js('tan'))];
+        case InputOpcode.OP_ASIN: return this.degrees(inputs.value, 'asin');
+        case InputOpcode.OP_ACOS: return this.degrees(inputs.value, 'acos');
+        case InputOpcode.OP_ATAN: return this.degrees(inputs.value, 'atan');
+        case InputOpcode.OP_POW_E: return [this.number(inputs.value), op.call(generator.js('exp'))];
+        case InputOpcode.OP_POW_10: return [this.number(inputs.value), op.call(generator.js('pow10'))];
+        case InputOpcode.OP_LOG_E: return [this.number(inputs.value), op.call(generator.js('log'))];
+        case InputOpcode.OP_LOG_10:
+            return [this.number(inputs.value), op.call(generator.js('log')), op.f64(Math.LN10), op.f64div];
+
+        case InputOpcode.OP_RANDOM: {
+            if (!inputs.useInts && !inputs.useFloats) break;
+            const [low, high] = this.operands([[inputs.low, 'n'], [inputs.high, 'n']]);
+            const lowLocal = this.temporary(F64);
+            const highLocal = this.temporary(F64);
+            const random = op.call(generator.js('random'));
+            const start = [low, op.set(lowLocal), high, op.set(highLocal)];
+            if (inputs.useInts) {
+                return [
+                    start, op.get(lowLocal),
+                    random, op.get(highLocal), op.f64(1), op.f64add, op.get(lowLocal), op.f64sub,
+                    op.f64mul, op.f64floor, op.f64add
+                ];
+            }
+            return [
+                start,
+                random, op.get(highLocal), op.get(lowLocal), op.f64sub, op.f64mul,
+                op.get(lowLocal), op.f64add
+            ];
+        }
+
+        case InputOpcode.OP_LENGTH:
+            return [
+                this.stringEntry(this.string(inputs.string)), op.i32load(L.STRING_LENGTH), op.f64converts
+            ];
+
+        case InputOpcode.LIST_LENGTH: {
+            const list = this.list(inputs.list);
+            const length = this.temporary(I32);
+            return [
+                list.base, op.i32load(list.offset + L.LIST_LENGTH), op.tee(length),
+                op.if(I32, op.get(length), [list.pointer, op.call(generator.use('listLength'))]),
+                op.f64converts
+            ];
+        }
+        case InputOpcode.LIST_INDEX_OF: {
+            const item = this.value(inputs.item);
+            return [this.list(inputs.list).pointer, item, op.call(generator.use('listFind')), op.f64converts];
+        }
+        }
+
+        const kind = this.kind(input);
+        if (kind === 'b') return [this.boolean(input), op.f64convertu];
+        if (kind === 'n') {
+            return blocks.inputs[input.opcode] ? this.jsInput(input) : this.value(input);
+        }
+        return [this.value(input), op.call(generator.use('toNumberOrNaN'))];
+    }
+
+    /**
+     * @param {IntermediateInput} value
+     * @param {string} func
+     */
+    degrees (value, func) {
+        return [
+            this.number(value), op.call(this.generator.js(func)), op.f64(180), op.f64mul, op.f64(Math.PI), op.f64div
+        ];
+    }
+
+    /**
+     * Compile an input used as index. Decimals are cut off, and what is too big ends up as a very big index.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32
+     */
+    index (input) {
+        if (input.opcode === InputOpcode.CONSTANT) {
+            const value = Math.trunc(+input.inputs.value) || 0;
+            return op.i32(Math.max(-(2 ** 31), Math.min((2 ** 31) - 1, value)));
+        }
+        if (input.opcode === InputOpcode.CAST_NUMBER_INDEX) {
+            const {target} = input.inputs;
+            const kind = this.kind(target);
+            if (kind === 'b') return this.boolean(target);
+            if (kind === 'n') return [this.number(target), op.i32truncs];
+            return [this.number(target.toType(InputType.NUMBER)), op.i32truncs];
+        }
+        return [this.number(input), op.i32truncs];
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32: 0 or 1
+     */
+    boolean (input) {
+        const {inputs} = input;
+        const {generator} = this;
+        switch (input.opcode) {
+        case InputOpcode.CONSTANT:
+            return op.i32(Cast.toBoolean(inputs.value) ? 1 : 0);
+
+        case InputOpcode.CAST_BOOLEAN: {
+            const {target} = inputs;
+            const kind = this.kind(target);
+            if (kind === 'b') return this.boolean(target);
+            // NaN is false
+            if (kind === 'n') return [this.number(target), op.f64abs, op.f64(0), op.f64gt];
+            return [this.value(target), op.call(generator.use('toBoolean'))];
+        }
+
+        case InputOpcode.OP_NOT:
+            return [this.boolean(inputs.operand), op.i32eqz];
+        case InputOpcode.OP_AND:
+        case InputOpcode.OP_OR: {
+            const isAnd = input.opcode === InputOpcode.OP_AND;
+            const left = this.boolean(inputs.left);
+            if (this.analysis.canExit(inputs.right)) {
+                const result = this.savedTemporary(I32);
+                this.before.push(this.atom([left, op.set(result)]));
+                this.before.push(this.ifAtom([op.get(result), isAnd ? [] : op.i32eqz], () => {
+                    const [atoms, code] = this.collect(() => this.boolean(inputs.right));
+                    return [...atoms, this.atom([code, op.set(result)])];
+                }));
+                return op.get(result);
+            }
+            // The right side only runs sometimes, so not everything it does to variables is certain after it.
+            const stateBefore = this.state.clone();
+            const right = this.boolean(inputs.right);
+            const {state, endOfB: skipped} = this.merge(this.state, stateBefore);
+            this.state = state;
+            return isAnd ?
+                [left, op.if(I32, right, [skipped, op.i32(0)])] :
+                [left, op.if(I32, [skipped, op.i32(1)], right)];
+        }
+
+        case InputOpcode.OP_EQUALS: return this.compare(inputs.left, inputs.right, op.f64eq, 'equal');
+        case InputOpcode.OP_LESS: return this.compare(inputs.left, inputs.right, op.f64lt, 'less');
+        case InputOpcode.OP_GREATER: return this.compare(inputs.left, inputs.right, op.f64gt, 'greater');
+
+        case InputOpcode.LIST_CONTAINS: {
+            const item = this.value(inputs.item);
+            return [
+                this.list(inputs.list).pointer, item, op.call(generator.use('listFind')), op.i32(0), op.i32ne
+            ];
+        }
+        }
+
+        if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
+        if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
+        return [this.value(input), op.call(generator.use('toBoolean'))];
+    }
+
+    /**
+     * @param {IntermediateInput} left
+     * @param {IntermediateInput} right
+     * @param {any} instruction For numbers
+     * @param {string} slowName Function for everything else
+     */
+    compare (left, right, instruction, slowName) {
+        const isNumber = input => input.isAlwaysType(InputType.NUMBER);
+        if (isNumber(left) && isNumber(right)) {
+            return this.arithmetic(left, right, instruction);
+        }
+        const [a, b] = this.operands([[left, 'v'], [right, 'v']]);
+        const aLocal = this.temporary(F64);
+        const bLocal = this.temporary(F64);
+        const checkA = isNumber(left) ? [] : [op.get(aLocal), op.get(aLocal), op.f64eq];
+        const checkB = isNumber(right) ? [] : [op.get(bLocal), op.get(bLocal), op.f64eq];
+        return [
+            a, op.set(aLocal), b, op.set(bLocal),
+            checkA, checkB, checkA.length && checkB.length ? op.i32and : [],
+            op.if(
+                I32,
+                [op.get(aLocal), op.get(bLocal), instruction],
+                [op.get(aLocal), op.get(bLocal), op.call(this.generator.use(slowName))]
+            )
+        ];
+    }
+
+    /** @param {string} string */
+    constantHandle (string) {
+        return op.i32(this.generator.store.constant(string));
+    }
+
+    /** @param {any} handle code */
+    stringEntry (handle) {
+        return [handle, op.i32(L.STRING_SHIFT), op.i32shl, op.i32(0), op.i32load(L.STRING_TABLE), op.i32add];
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32: a handle
+     */
+    string (input) {
+        const {inputs} = input;
+        const {generator} = this;
+        switch (input.opcode) {
+        case InputOpcode.NOP:
+            return op.i32(L.HANDLE_EMPTY);
+        case InputOpcode.CONSTANT:
+            return this.constantHandle(`${inputs.value}`);
+
+        case InputOpcode.CAST_STRING: {
+            const {target} = inputs;
+            const kind = this.kind(target);
+            if (kind === 's') return this.string(target);
+            if (kind === 'b') {
+                return [op.i32(L.HANDLE_TRUE), op.i32(L.HANDLE_FALSE), this.boolean(target), op.select];
+            }
+            if (kind === 'n') return [this.number(target), op.call(generator.js('numberToString'))];
+            return [this.value(target), op.call(generator.use('toString'))];
+        }
+
+        case InputOpcode.OP_JOIN: {
+            const [left, right] = this.operands([[inputs.left, 's'], [inputs.right, 's']]);
+            return [left, right, op.call(generator.js('join'))];
+        }
+        case InputOpcode.OP_LETTER_OF: {
+            const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
+            return [string, letter, op.i32(1), op.i32sub, op.call(generator.use('letter'))];
+        }
+        case InputOpcode.LIST_CONTENTS: {
+            const list = this.list(inputs.list);
+            return [
+                list.pointer, op.call(generator.use('listLength')), op.drop,
+                list.pointer, op.call(generator.js('listContents'))
+            ];
+        }
+        }
+        return [this.value(input), op.call(generator.use('toString'))];
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32: 0xRRGGBB
+     */
+    color (input) {
+        if (input.opcode === InputOpcode.CONSTANT) {
+            const [r, g, b] = input.inputs.value;
+            return op.i32((r << 16) | (g << 8) | b);
+        }
+        if (input.opcode !== InputOpcode.CAST_COLOR) throw new UnsupportedError('color');
+        return [storeArg(0, this.value(input.inputs.target)), op.call(this.generator.js('toColor'))];
+    }
+
+    /**
+     * Compile an input that can be anything.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves f64
+     */
+    value (input) {
+        const {inputs} = input;
+        switch (input.opcode) {
+        case InputOpcode.NOP:
+            return EMPTY;
+        case InputOpcode.CONSTANT:
+            if (typeof inputs.value === 'number') return op.f64(inputs.value);
+            if (typeof inputs.value === 'boolean') return op.f64bits(inputs.value ? 1 : 0, L.TAG_BOOLEAN);
+            return op.f64bits(this.generator.store.constant(`${inputs.value}`), L.TAG_STRING);
+        case InputOpcode.PROCEDURE_ARGUMENT:
+            return op.get(this.firstArgument + inputs.index);
+        case InputOpcode.VAR_GET:
+            return this.readVariable(inputs.variable);
+        case InputOpcode.LIST_GET:
+            return this.listGet(input);
+        case InputOpcode.PROCEDURE_CALL:
+            return this.call(input, true);
+        case InputOpcode.COMPATIBILITY_LAYER:
+        case InputOpcode.ADDON_CALL: {
+            this.before.push(...this.site(input, true, false));
+            const result = this.savedTemporary(F64);
+            this.before.push(this.atom([op.i32(0), op.f64load(L.RESULT), op.set(result)]));
+            return op.get(result);
+        }
+        }
+        if (blocks.inputs[input.opcode] && this.kind(input) !== 'n' && this.kind(input) !== 'b') {
+            return this.jsInput(input);
+        }
+        switch (this.kind(input)) {
+        case 'n': return this.number(input);
+        case 'b': return boxBoolean(this.boolean(input));
+        case 's': return boxString(this.string(input));
+        }
+        throw new UnsupportedError(`input ${input.opcode}`);
+    }
+
+    /**
+     * Prepare arguments of a function from blocks.js
+     * @param {any} node
+     * @param {import('./blocks').BlockDefinition} definition
+     * @returns {any} code that leaves all of them
+     */
+    jsArguments (node, definition) {
+        const args = definition.args || [];
+        const dynamic = args.filter(([, type]) => 'nsbvc'.includes(type));
+        const codes = this.operands(dynamic.map(([name, type]) => [node.inputs[name], type]));
+        const result = [op.get(0)];
+        // Values are written to memory at the end, because the code of other inputs might use the same memory.
+        const stores = [];
+        for (const [name, type] of args) {
+            const input = node.inputs[name];
+            if (type === 'k') {
+                result.push(this.constantHandle(`${input}`));
+            } else if (type === 'id') {
+                result.push(this.constantHandle(input.id));
+            } else if (type === 'o') {
+                if (input.opcode !== InputOpcode.CONSTANT) throw new UnsupportedError('dynamic target');
+                this.generator.sites.push({kind: 'target', name: `${input.inputs.value}`});
+                result.push(op.i32(this.generator.sites.length - 1));
+            } else {
+                const code = codes[dynamic.findIndex(i => i[0] === name)];
+                if (type === 'v') {
+                    const local = this.temporary(F64);
+                    result.push([code, op.set(local)]);
+                    stores.push(storeArg(stores.length, op.get(local)));
+                } else {
+                    result.push(code);
+                }
+            }
+        }
+        return [result, stores];
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves f64 for numbers and values, i32 for booleans
+     */
+    jsInput (input) {
+        const definition = blocks.inputs[input.opcode];
+        const args = this.jsArguments(input, definition);
+        const before = this.prepareForDefinition(definition);
+        const func = this.generator.jsBlock('input', input.opcode, definition);
+        const isInMemory = definition.result !== 'n' && definition.result !== 'b';
+        return [args, before, op.call(func), isInMemory ? [op.i32(0), op.f64load(L.RESULT)] : []];
+    }
+
+    /** @param {import('./blocks').BlockDefinition} definition */
+    prepareForDefinition (definition) {
+        if (definition.touches === 'read') return this.prepareFor(READ_ALL);
+        if (definition.touches === 'write') return this.prepareFor(WRITE_ALL);
+        return [];
+    }
+
+    // --- Lists ---
+
+    /** @param {any} variable */
+    list (variable) {
+        const {base, offset} = this.generator.addressOf(variable);
+        return {base, offset, pointer: [base, op.i32(offset), op.i32add]};
+    }
+
+    /**
+     * @param {any} list from list()
+     * @param {any} index code that leaves f64
+     * @param {number} extra 1 if the index can be right after the last item
+     * @returns {any} code that leaves i32 starting at 0, -1 if there is no such item
+     */
+    listIndex (list, index, extra) {
+        return [list.pointer, index, op.i32(extra), op.call(this.generator.use('listIndex'))];
+    }
+
+    /** @param {IntermediateInput} index */
+    hasNumericIndex (index) {
+        return index.isAlwaysType(InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN);
+    }
+
+    /**
+     * @param {IntermediateInput} index For which hasNumericIndex is true
+     * @returns {any} code that leaves i32 starting at 0. Might not exist.
+     */
+    zeroBasedIndex (index) {
+        if (index.opcode === InputOpcode.CONSTANT) {
+            const value = Math.trunc(+index.inputs.value) || 0;
+            return op.i32(value >= 1 && value < 2 ** 31 ? value - 1 : -1);
+        }
+        const number = index.opcode === InputOpcode.CAST_NUMBER_INDEX ? index.inputs.target : index;
+        // NaN becomes 0
+        const code = this.kind(number) === 'n' ? this.number(number) : this.number(number.toType(InputType.NUMBER));
+        return [code, op.i32truncu, op.i32(1), op.i32sub];
+    }
+
+    /** @param {IntermediateInput} input */
+    listGet (input) {
+        const {inputs} = input;
+        const list = this.list(inputs.list);
+        const at = this.temporary(I32);
+        const access = [
+            op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
+            op.if(F64, [
+                list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
+                op.f64load()
+            ], [
+                list.pointer, op.get(at), op.call(this.generator.use('listGetSlow'))
+            ])
+        ];
+        if (inputs.index.isConstant('last')) {
+            return [
+                list.pointer, op.call(this.generator.use('listLength')), op.i32(1), op.i32sub, op.set(at),
+                access
+            ];
+        }
+        if (this.hasNumericIndex(inputs.index)) {
+            return [this.zeroBasedIndex(inputs.index), op.set(at), access];
+        }
+        const index = this.value(inputs.index);
+        const local = this.temporary(F64);
+        return [
+            index, op.tee(local), op.get(local), op.f64eq,
+            op.if(I32,
+                [op.get(local), op.i32truncu, op.i32(1), op.i32sub],
+                this.listIndex(list, op.get(local), 0)
+            ),
+            op.set(at),
+            access
+        ];
+    }
+
+    // --- Things that can pause ---
+
+    /**
+     * Compile a call of a custom block.
+     * @param {any} node
+     * @param {boolean} isInput
+     * @returns {any} code that leaves f64 if isInput, otherwise nothing.
+     */
+    call (node, isInput) {
+        const {inputs} = node;
+        const procedure = this.generator.procedures[inputs.variant];
+        const all = this.operands(inputs.arguments.map(i => [i, 'v']));
+        if (procedure.stack === null) {
+            // Still need to run the arguments
+            return [all.map(i => [i, op.drop]), isInput ? EMPTY : []];
+        }
+
+        const info = this.analysis.procedure(inputs.variant);
+        const count = procedure.arguments.length;
+        /** @type {any[]} */
+        let args = all.slice(0, count);
+        while (args.length < count) args.push(EMPTY);
+        for (const extra of all.slice(count)) args.push([extra, op.drop]);
+
+        const pausesFirst = (
+            !this.script.isWarp && inputs.code === this.script.procedureCode
+        ) || (isInput && this.isInHat);
+        if (pausesFirst) {
+            // Arguments have to be evaluated before the pause.
+            args = args.map((code, i) => {
+                if (i >= count) {
+                    this.before.push(this.atom(code));
+                    return [];
+                }
+                const local = this.savedTemporary(F64);
+                this.before.push(this.atom([code, op.set(local)]));
+                return op.get(local);
+            });
+            this.before.push(this.yieldAtom());
+        }
+
+        const prepare = this.prepareFor(info);
+        const func = /** @type {Func} */ (info.func);
+        if (!info.exits) {
+            return [op.get(0), args, prepare, op.call(func), isInput ? [] : op.drop];
+        }
+
+        this.before.push(this.pausable(
+            [op.get(0), op.i32(0), args, prepare, op.call(func)],
+            [op.get(0), op.i32(1), procedure.arguments.map(() => op.f64(0)), op.call(func)]
+        ));
+        if (!isInput) return [];
+        const result = this.savedTemporary(F64);
+        this.before.push(this.atom([op.i32(0), op.f64load(L.RESULT), op.set(result)]));
+        return op.get(result);
+    }
+
+    /**
+     * A block that is run by JavaScript and might pause.
+     * @param {any} node
+     * @param {boolean} hasResult
+     * @param {boolean} useFlags See generateCompatibilityLayerCall in jsgen
+     * @returns {Atom[]}
+     */
+    site (node, hasResult, useFlags) {
+        const {generator} = this;
+        const {inputs, opcode} = node;
+        /** @type {any} */
+        const site = {
+            kind: 'compat',
+            opcode: inputs.opcode,
+            id: inputs.id,
+            fields: inputs.fields || {},
+            isWarp: this.script.isWarp,
+            stuckAddress: this.stuckCounter(),
+            hasResult,
+            useFlags
+        };
+        let args = inputs.inputs;
+        if (opcode === StackOpcode.ADDON_CALL) {
+            site.kind = 'addon';
+            site.opcode = inputs.code;
+            site.id = inputs.blockId;
+            args = inputs.arguments;
+        } else if (opcode === StackOpcode.EVENT_BROADCAST_AND_WAIT) {
+            site.kind = 'broadcastAndWait';
+            args = {BROADCAST_OPTION: inputs.broadcast};
+        }
+        site.names = Object.keys(args);
+        if (site.names.length > L.MAX_ARGS) throw new UnsupportedError('too many inputs');
+        const index = generator.sites.length;
+        generator.sites.push(site);
+
+        const [atoms, codes] = this.collect(() => this.operands(site.names.map(i => [args[i], 'v'])));
+        const locals = codes.map(() => this.temporary(F64));
+        const start = [
+            codes.map((code, i) => [code, op.set(locals[i])]),
+            locals.map((local, i) => storeArg(i, op.get(local))),
+            this.prepareFor(WRITE_ALL),
+            op.get(0), op.i32(index), op.call(generator.js('startSite'))
+        ];
+        atoms.push(this.pausable(
+            start,
+            op.call(generator.js('resumeSite')),
+            useFlags ? [
+                op.get(this.status), op.i32(STATUS_RESUMED_FROM_PROMISE), op.i32eq,
+                op.brIf(this.loops[this.loops.length - 1])
+            ] : []
+        ));
+        return atoms;
+    }
+
+    /**
+     * @returns {number} Address of this script's counter for checking whether it is stuck.
+     */
+    stuckCounter () {
+        if (this.stuckAddress === 0) {
+            this.stuckAddress = this.generator.store.alloc(8);
+            this.generator.store.I32[this.stuckAddress >>> 2] = 0;
+        }
+        return this.stuckAddress;
+    }
+
+    // --- Stacked blocks ---
+
+    /**
+     * @param {any} stack IntermediateStack
+     * @param {boolean} [isLast] true if the end of this stack is the end of an iteration of a loop
+     * @returns {Atom[]}
+     */
+    stack (stack, isLast = false) {
+        const atoms = [];
+        const {blocks: list} = stack;
+        for (let i = 0; i < list.length && !this.state.unreachable; i++) {
+            // Temporary variables can be used again by the next block
+            const {temporaries, savedTemporaries} = this;
+            this.temporaries = [];
+            this.savedTemporaries = [];
+            const [before, code] = this.collect(() => this.stacked(list[i], isLast && i === list.length - 1));
+            atoms.push(...before);
+            if (code.length) atoms.push(this.atom(code));
+            for (const [type, index] of this.temporaries) this.freeTemporaries[type].push(index);
+            for (const [type, index] of this.savedTemporaries) this.freeSaved[type].push(index);
+            this.temporaries = temporaries;
+            this.savedTemporaries = savedTemporaries;
+        }
+        return atoms;
+    }
+
+    /**
+     * @param {any} block IntermediateStackBlock
+     * @param {boolean} isLast
+     * @returns {any[]} code
+     */
+    stacked (block, isLast) {
+        const {generator} = this;
+        const {inputs} = block;
+        switch (block.opcode) {
+        case StackOpcode.NOP:
+            return [];
+
+        case StackOpcode.CONTROL_IF_ELSE: {
+            const condition = this.boolean(inputs.condition);
+            this.before.push(this.ifAtom(
+                condition,
+                () => this.stack(inputs.whenTrue, isLast),
+                () => this.stack(inputs.whenFalse, isLast)
+            ));
+            return [];
+        }
+        case StackOpcode.CONTROL_REPEAT:
+        case StackOpcode.CONTROL_WHILE:
+        case StackOpcode.CONTROL_FOR:
+            this.loop(block);
+            return [];
+
+        case StackOpcode.CONTROL_STOP_SCRIPT:
+            return this.return(null);
+        case StackOpcode.PROCEDURE_RETURN:
+            return this.return(this.value(inputs.value));
+        case StackOpcode.CONTROL_STOP_ALL: {
+            const code = [this.flush(), op.call(generator.js('stopAll')), this.retire()];
+            this.state.unreachable = true;
+            return code;
+        }
+        case StackOpcode.CONTROL_CLONE_DELETE:
+            return [
+                this.flush(),
+                op.get(0), op.call(generator.js('deleteClone')),
+                op.if(VOID, this.retire())
+            ];
+
+        case StackOpcode.CONTROL_WAIT: {
+            const seconds = this.number(inputs.seconds);
+            const duration = this.savedTemporary(F64);
+            this.before.push(this.atom([
+                op.f64(0), seconds, op.f64(1000), op.f64mul, op.f64max, op.set(duration),
+                op.call(generator.js('startWait'))
+            ]));
+            if (!this.script.isWarp) this.before.push(this.yieldAtom());
+            this.waitLoop(() => [op.get(duration), op.call(generator.js('waiting'))]);
+            return [];
+        }
+        case StackOpcode.CONTROL_WAIT_UNTIL:
+            this.waitLoop(() => [this.boolean(inputs.condition), op.i32eqz]);
+            return [];
+
+        case StackOpcode.VAR_SET: {
+            const value = this.value(inputs.value);
+            const code = this.writeVariable(inputs.variable, value);
+            if (inputs.variable.isCloud) {
+                return [
+                    code, this.flush(), storeArg(0, op.get(this.slot(inputs.variable).local)),
+                    this.constantHandle(inputs.variable.name), op.call(generator.js('updateCloud'))
+                ];
+            }
+            return code;
+        }
+
+        case StackOpcode.LIST_ADD: {
+            const item = this.value(inputs.item);
+            return [this.list(inputs.list).pointer, item, op.call(generator.use('listPush'))];
+        }
+        case StackOpcode.LIST_DELETE_ALL:
+            return [this.list(inputs.list).pointer, op.call(generator.use('listClear'))];
+        case StackOpcode.LIST_DELETE: {
+            const list = this.list(inputs.list);
+            if (inputs.index.isConstant('last')) {
+                const length = this.temporary(I32);
+                return [
+                    list.pointer, op.call(generator.use('listLength')), op.tee(length),
+                    op.if(VOID, [
+                        list.base, op.get(length), op.i32(1), op.i32sub, op.i32store(list.offset + L.LIST_LENGTH)
+                    ])
+                ];
+            }
+            const index = this.value(inputs.index);
+            const local = this.temporary(F64);
+            const code = [
+                list.pointer, this.listIndex(list, op.get(local), 0), op.call(generator.use('listDelete'))
+            ];
+            if (this.hasNumericIndex(inputs.index) || inputs.index.opcode === InputOpcode.CONSTANT) {
+                return [index, op.set(local), code];
+            }
+            return [
+                index, op.tee(local), op.get(local), op.f64ne,
+                op.if(I32, [storeArg(0, op.get(local)), op.call(generator.js('isAll'))], op.i32(0)),
+                op.if(VOID, [list.pointer, op.call(generator.use('listClear'))], code)
+            ];
+        }
+        case StackOpcode.LIST_INSERT: {
+            const list = this.list(inputs.list);
+            const [index, item] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+            const indexLocal = this.temporary(F64);
+            const itemLocal = this.temporary(F64);
+            return [
+                index, op.set(indexLocal), item, op.set(itemLocal),
+                list.pointer, this.listIndex(list, op.get(indexLocal), 1), op.get(itemLocal),
+                op.call(generator.use('listInsert'))
+            ];
+        }
+        case StackOpcode.LIST_REPLACE: {
+            const list = this.list(inputs.list);
+            const at = this.temporary(I32);
+            const item = this.temporary(F64);
+            const access = [
+                op.get(at), list.base, op.i32load(list.offset + L.LIST_LENGTH), op.i32ltu,
+                op.if(VOID, [
+                    list.base, op.i32load(list.offset + L.LIST_DATA), op.get(at), op.i32(3), op.i32shl, op.i32add,
+                    op.get(item), op.f64store()
+                ], [
+                    list.pointer, op.get(at), op.get(item), op.call(generator.use('listSetSlow'))
+                ])
+            ];
+            if (this.hasNumericIndex(inputs.index) && !this.analysis.canExit(inputs.item)) {
+                const index = this.zeroBasedIndex(inputs.index);
+                return [index, op.set(at), this.value(inputs.item), op.set(item), access];
+            }
+            const [index, value] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+            const local = this.temporary(F64);
+            return [
+                index, op.set(local), value, op.set(item),
+                op.get(local), op.get(local), op.f64eq,
+                op.if(I32,
+                    [op.get(local), op.i32truncu, op.i32(1), op.i32sub],
+                    this.listIndex(list, op.get(local), 0)
+                ),
+                op.set(at), access
+            ];
+        }
+
+        case StackOpcode.PROCEDURE_CALL:
+            return this.call(block, false);
+
+        case StackOpcode.COMPATIBILITY_LAYER:
+            if (inputs.blockType === BlockType.CONDITIONAL || inputs.blockType === BlockType.LOOP) {
+                throw new UnsupportedError(`block type ${inputs.blockType}`);
+            }
+            this.before.push(...this.site(block, false, isLast));
+            return [];
+        case StackOpcode.ADDON_CALL:
+        case StackOpcode.EVENT_BROADCAST_AND_WAIT:
+            this.before.push(...this.site(block, false, false));
+            return [];
+
+        case StackOpcode.HAT_EDGE:
+        case StackOpcode.HAT_PREDICATE: {
+            this.isInHat = true;
+            let condition = this.boolean(inputs.condition);
+            this.isInHat = false;
+            if (block.opcode === StackOpcode.HAT_EDGE) {
+                condition = [
+                    op.get(0), this.constantHandle(inputs.id), condition, op.call(generator.js('edge'))
+                ];
+            }
+            this.before.push(this.atom([condition, op.i32eqz, op.if(VOID, [
+                this.storeVariables(this.state.dirty), this.retire()
+            ])]));
+            this.before.push(this.yieldAtom());
+            return [];
+        }
+
+        case StackOpcode.MOTION_X_SET:
+        case StackOpcode.MOTION_Y_SET:
+        case StackOpcode.MOTION_XY_SET: {
+            this.usedModulo = false;
+            const code = this.jsStacked(block);
+            if (!this.usedModulo) return code;
+            return [code, op.get(0), op.call(generator.js('resetInterpolation'))];
+        }
+        }
+
+        if (blocks.stacked[block.opcode]) return this.jsStacked(block);
+        throw new UnsupportedError(`block ${block.opcode}`);
+    }
+
+    /** @param {any} block */
+    jsStacked (block) {
+        const definition = blocks.stacked[block.opcode];
+        if (definition.notStage && this.generator.target.isStage) return [];
+        const args = this.jsArguments(block, definition);
+        const before = this.prepareForDefinition(definition);
+        return [args, before, op.call(this.generator.jsBlock('stacked', block.opcode, definition))];
+    }
+
+    /** Code to end the whole thread. */
+    retire () {
+        return [op.i32(STATUS_RETIRED), op.return];
+    }
+
+    /**
+     * Compile the end of this script.
+     * @param {any} value code that leaves f64, or null
+     */
+    return (value) {
+        const code = [];
+        if (this.script.isProcedure) {
+            // Runs before writing variables back, as it could write some of them.
+            const local = this.temporary(F64);
+            code.push(value || EMPTY, op.set(local), this.flush());
+            if (this.exits) code.push(op.i32(0), op.get(local), op.f64store(L.RESULT), op.i32(0));
+            else code.push(op.get(local));
+        } else {
+            if (value) code.push(value, op.drop);
+            code.push(this.flush());
+            if (this.exits) code.push(op.i32(0));
+        }
+        code.push(op.return);
+        this.state.unreachable = true;
+        return code;
+    }
+
+    // --- Loops ---
+
+    /**
+     * Prepare variables for a loop. Those that it uses are loaded before it starts if possible.
+     * @param {any[]} nodes Everything that runs in the loop
+     * @returns {any} code to run before the loop
+     */
+    enterLoop (nodes) {
+        const {state} = this;
+        const next = new VariableState();
+        const uses = new Map();
+        const sets = new Set();
+        const others = new Set();
+        let canKeep = this.script.isWarp;
+        for (const node of nodes) {
+            const direct = this.analysis.effectsOf(node);
+            const calls = this.analysis.callEffectsOf(node);
+            for (const [key, variable] of direct.uses) uses.set(key, variable);
+            for (const key of direct.sets) sets.add(key);
+            for (const key of calls.writes) others.add(key);
+            if (calls.writesAll || calls.pauses) canKeep = false;
+        }
+        if (canKeep) {
+            for (const key of state.valid) if (!others.has(key)) next.valid.add(key);
+            for (const key of uses.keys()) if (!others.has(key)) next.valid.add(key);
+            for (const key of state.dirty) if (next.valid.has(key)) next.dirty.add(key);
+            for (const key of sets) if (next.valid.has(key)) next.dirty.add(key);
+        }
+        const store = [];
+        for (const key of state.dirty) if (!next.dirty.has(key)) store.push(key);
+        const load = [];
+        for (const key of next.valid) {
+            if (!state.valid.has(key)) {
+                this.slot(uses.get(key));
+                load.push(key);
+            }
+        }
+        this.state = next;
+        return [this.storeVariables(store), this.loadVariables(load)];
+    }
+
+    /**
+     * Code at the end of an iteration, where the script might pause.
+     * @param {number} place
+     * @param {VariableState} header
+     * @param {boolean} canBeStuck
+     */
+    pauseLoop (place, header, canBeStuck) {
+        const {generator} = this;
+        const pause = [
+            this.storeVariables(header.dirty),
+            op.i32(STATUS_PAUSED), op.set(this.status),
+            op.i32(place), op.set(this.place),
+            op.br(this.exitLabel)
+        ];
+        if (!this.script.isWarp) return pause;
+        if (canBeStuck) {
+            const counter = this.stuckCounter();
+            const count = this.temporary(I32);
+            return [
+                op.i32(0), op.i32(0), op.i32load(counter), op.i32(1), op.i32add, op.tee(count), op.i32store(counter),
+                op.get(count), op.i32(STUCK_BUDGET), op.i32eq,
+                op.if(VOID, [
+                    op.i32(0), op.i32(0), op.i32store(counter),
+                    op.call(generator.js('checkStuck')),
+                    op.if(VOID, pause)
+                ])
+            ];
+        }
+        if (this.budget === -1) this.budget = this.func.local(I32);
+        return [
+            op.get(this.budget), op.i32(1), op.i32sub, op.tee(this.budget), op.i32eqz,
+            op.if(VOID, [
+                op.i32(LOOP_BUDGET), op.set(this.budget),
+                op.call(generator.js('check')),
+                op.if(VOID, pause)
+            ])
+        ];
+    }
+
+    /** @param {any} block */
+    loop (block) {
+        const {inputs} = block;
+        const canBeStuck = this.script.warpTimer || !!inputs.warpTimer;
+        const nodes = [block];
+
+        /** @type {any} Code at the end of an iteration */
+        let step = [];
+        /** @type {(() => any)|null} Makes code that leaves i32 */
+        let condition = null;
+        /** @type {(() => any)|null} Makes code for the start of an iteration */
+        let start = null;
+
+        switch (block.opcode) {
+        case StackOpcode.CONTROL_REPEAT: {
+            const {times} = inputs;
+            // The number of times is only evaluated once, before the loop
+            nodes[0] = inputs.do;
+            if (times.opcode === InputOpcode.CONSTANT && Math.abs(+times.inputs.value) < 2 ** 30) {
+                const counter = this.savedTemporary(I32);
+                this.before.push(this.atom([op.i32(Math.round(+times.inputs.value)), op.set(counter)]));
+                condition = () => [op.get(counter), op.i32(0), op.i32gts];
+                step = [op.get(counter), op.i32(1), op.i32sub, op.set(counter)];
+            } else {
+                const code = this.number(times);
+                const counter = this.savedTemporary(F64);
+                const isWhole = times.isAlwaysType(InputType.NUMBER_INT | InputType.NUMBER_INF);
+                this.before.push(this.atom([
+                    code, isWhole ? [] : op.call(this.generator.use('round')), op.set(counter)
+                ]));
+                condition = () => [op.get(counter), op.f64(0), op.f64gt];
+                step = [op.get(counter), op.f64(1), op.f64sub, op.set(counter)];
+            }
+            break;
+        }
+        case StackOpcode.CONTROL_FOR: {
+            const counter = this.savedTemporary(F64);
+            this.before.push(this.atom([op.f64(0), op.set(counter)]));
+            condition = () => {
+                const count = this.number(inputs.count);
+                return [op.get(counter), count, op.f64lt];
+            };
+            start = () => [
+                op.get(counter), op.f64(1), op.f64add, op.set(counter),
+                this.writeVariable(inputs.variable, op.get(counter))
+            ];
+            break;
+        }
+        case StackOpcode.CONTROL_WHILE:
+            if (inputs.condition.opcode !== InputOpcode.CONSTANT || !Cast.toBoolean(inputs.condition.inputs.value)) {
+                condition = () => this.boolean(inputs.condition);
+            }
+            break;
+        }
+
+        const prepare = this.enterLoop(nodes);
+        this.before.push(this.atom(prepare));
+        const header = this.state.clone();
+
+        const label = new Label();
+        const end = new Label();
+        const next = new Label();
+
+        /** @type {Atom[]} */
+        const atoms = [];
+        let exitState = null;
+        if (condition) {
+            const [conditionAtoms, code] = this.collect(condition);
+            atoms.push(...conditionAtoms, this.atom([code, op.i32eqz, op.brIf(end)]));
+            exitState = this.state.clone();
+        }
+        if (start) atoms.push(this.atom(start()));
+
+        this.loops.push(next);
+        atoms.push(...this.stack(inputs.do, true));
+        this.loops.pop();
+
+        const firstPlace = atoms.find(i => i.first !== -1);
+        const place = ++this.places;
+        if (!this.state.unreachable) {
+            // Everything that isn't expected to only be in a local variable when the loop starts again
+            const extra = [];
+            for (const key of this.state.dirty) if (!header.dirty.has(key)) extra.push(key);
+            atoms.push(this.atom([
+                this.storeVariables(extra), step, this.pauseLoop(place, header, canBeStuck), op.br(label)
+            ]));
+        }
+
+        const resume = this.loadVariables(header.valid);
+        this.before.push({
+            first: firstPlace ? firstPlace.first : place,
+            last: place,
+            code: [
+                firstPlace ? [] : [op.get(this.place), op.if(VOID, [op.i32(0), op.set(this.place), resume])],
+                op.block(end, VOID,
+                    op.loop(label, VOID,
+                        // Blocks that just resumed from a promise go to the end of this without pausing again
+                        op.block(next, VOID,
+                            firstPlace ? this.assemble(atoms, place, resume) : this.assemble(atoms),
+                            op.unreachable
+                        ),
+                        step,
+                        op.br(label)
+                    )
+                )
+            ]
+        });
+        if (exitState) {
+            this.state = exitState;
+        } else {
+            this.state = new VariableState();
+            this.state.unreachable = true;
+        }
+    }
+
+    /**
+     * A loop that does nothing but wait.
+     * @param {() => any} makeCondition Makes code that leaves 1 to keep waiting
+     */
+    waitLoop (makeCondition) {
+        // Something else has to run to make the condition false, so there is no point in keeping variables.
+        this.before.push(this.atom(this.prepareFor(WRITE_ALL)));
+        const header = this.state.clone();
+        const label = new Label();
+        const end = new Label();
+        const [atoms, code] = this.collect(makeCondition);
+        atoms.push(this.atom([code, op.i32eqz, op.brIf(end)]));
+        const exitState = this.state.clone();
+        const flush = this.flush();
+        const firstPlace = atoms.find(i => i.first !== -1);
+        const place = ++this.places;
+        atoms.push(this.atom([flush, this.pauseLoop(place, header, true), op.br(label)]));
+        this.before.push({
+            first: firstPlace ? firstPlace.first : place,
+            last: place,
+            code: [
+                firstPlace ? [] : [op.i32(0), op.set(this.place)],
+                op.block(end, VOID,
+                    op.loop(label, VOID, firstPlace ? this.assemble(atoms, place) : this.assemble(atoms))
+                )
+            ]
+        });
+        this.state = exitState;
+    }
+
+    // --- Putting it together ---
+
+    generate () {
+        const atoms = this.stack(this.script.stack || {blocks: []});
+        if (!this.state.unreachable) atoms.push(this.atom(this.return(null)));
+        const body = this.assemble(atoms);
+
+        if (!this.exits) {
+            this.func.code = [body, op.unreachable];
+            return;
+        }
+
+        const saved = [
+            ...this.script.arguments.map((_, i) => [F64, this.firstArgument + i]),
+            ...this.saved
+        ];
+        const size = (saved.length + 1) * 8;
+        const pointer = this.func.local(I32);
+        const load = saved.map(([type, local], i) => [
+            op.get(pointer), type === F64 ? op.f64load((i + 1) * 8) : op.i32load((i + 1) * 8), op.set(local)
+        ]);
+        const save = saved.map(([type, local], i) => [
+            op.get(pointer), op.get(local), type === F64 ? op.f64store((i + 1) * 8) : op.i32store((i + 1) * 8)
+        ]);
+        this.func.code = [
+            this.budget === -1 ? [] : [op.i32(LOOP_BUDGET), op.set(this.budget)],
+            op.get(1),
+            op.if(VOID, [
+                op.i32(0), op.i32(0), op.i32load(L.SP), op.i32(size), op.i32sub, op.tee(pointer), op.i32store(L.SP),
+                op.get(pointer), op.i32load(), op.set(this.place),
+                load
+            ]),
+            op.block(this.exitLabel, VOID, body, op.unreachable),
+            op.get(this.status), op.i32(STATUS_RETIRED), op.i32eq,
+            op.if(VOID, this.retire()),
+            // Pause
+            op.i32(0), op.i32load(L.SP), op.tee(pointer), op.i32(size), op.i32add,
+            op.i32(0), op.i32load(L.SP_LIMIT), op.i32gtu,
+            op.if(VOID, [op.i32(size), op.call(this.generator.js('growFrames')), op.set(pointer)]),
+            save,
+            op.get(pointer), op.get(this.place), op.i32store(),
+            op.i32(0), op.get(pointer), op.i32(size), op.i32add, op.i32store(L.SP),
+            op.i32(STATUS_PAUSED)
+        ];
+    }
+}
+
+module.exports = {
+    WasmGenerator,
+    UnsupportedError,
+    STATUS_PAUSED,
+    STATUS_RETIRED,
+    STATUS_RESUMED_FROM_PROMISE
+};

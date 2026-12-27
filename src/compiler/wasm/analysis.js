@@ -1,0 +1,261 @@
+// @ts-check
+
+const {StackOpcode, InputOpcode} = require('../enums');
+const {IntermediateInput, IntermediateStack, IntermediateStackBlock} = require('../intermediate');
+const blocks = require('./blocks');
+
+/**
+ * @fileoverview Find out what scripts do to variables and whether they can stop early.
+ */
+
+const variableKey = variable => `${variable.scope}:${variable.id}`;
+
+/**
+ * What some code does, not including the custom blocks that it calls.
+ */
+class Effects {
+    constructor () {
+        /**
+         * Variables that are used directly
+         * @type {Map<string, any>}
+         */
+        this.uses = new Map();
+        /** @type {Set<string>} Variables that are set directly */
+        this.sets = new Set();
+        /** @type {Set<string>} Custom blocks that are called */
+        this.calls = new Set();
+        /** Might read any variable */
+        this.readsAll = false;
+        /** Might write any variable */
+        this.writesAll = false;
+        /** Always pauses, or probably does */
+        this.pauses = false;
+        /** Can stop early for a reason other than calling something that does */
+        this.exits = false;
+        /** Has a loop that should not go on forever */
+        this.loops = false;
+    }
+
+    /** @param {Effects} other */
+    add (other) {
+        for (const [key, variable] of other.uses) this.uses.set(key, variable);
+        for (const key of other.sets) this.sets.add(key);
+        for (const variant of other.calls) this.calls.add(variant);
+        this.readsAll = this.readsAll || other.readsAll;
+        this.writesAll = this.writesAll || other.writesAll;
+        this.pauses = this.pauses || other.pauses;
+        this.exits = this.exits || other.exits;
+        this.loops = this.loops || other.loops;
+    }
+}
+
+/**
+ * What a script does, including the custom blocks that it calls.
+ * @typedef ScriptInfo
+ * @property {Set<string>} calls
+ * @property {boolean} exits
+ * @property {boolean} pauses
+ * @property {Set<string>} reads
+ * @property {Set<string>} writes
+ * @property {boolean} readsAll
+ * @property {boolean} writesAll
+ * @property {import('./encoder').Func|null} func
+ */
+
+class Analysis {
+    /**
+     * @param {any[]} scripts IntermediateScripts
+     * @param {Record<string, any>} procedures IntermediateScripts by variant
+     */
+    constructor (scripts, procedures) {
+        this.procedures = procedures;
+        /** @type {Map<any, Effects>} */
+        this.effects = new Map();
+        /** @type {Map<any, ScriptInfo>} */
+        this.scripts = new Map();
+        this.analyzeScripts([...scripts, ...Object.values(procedures)]);
+    }
+
+    /**
+     * @param {string} variant
+     * @returns {ScriptInfo}
+     */
+    procedure (variant) {
+        return /** @type {ScriptInfo} */ (this.scripts.get(this.procedures[variant]));
+    }
+
+    /**
+     * @param {any} node IntermediateStack, IntermediateStackBlock, or IntermediateInput
+     * @returns {Effects}
+     */
+    effectsOf (node) {
+        const cached = this.effects.get(node);
+        if (cached) return cached;
+        const result = new Effects();
+        this.effects.set(node, result);
+
+        if (node instanceof IntermediateStack) {
+            for (const block of node.blocks) result.add(this.effectsOf(block));
+            return result;
+        }
+
+        const visit = value => {
+            if (
+                value instanceof IntermediateInput ||
+                value instanceof IntermediateStack ||
+                value instanceof IntermediateStackBlock
+            ) {
+                result.add(this.effectsOf(value));
+            }
+        };
+        const {inputs, opcode} = node;
+        for (const key in inputs) visit(inputs[key]);
+        // These are nested one level deeper
+        for (const key of ['arguments', 'inputs', 'substacks']) {
+            if (inputs[key] && typeof inputs[key] === 'object') {
+                for (const name in inputs[key]) visit(inputs[key][name]);
+            }
+        }
+
+        const isStacked = node instanceof IntermediateStackBlock;
+        switch (opcode) {
+        case InputOpcode.VAR_GET:
+            result.uses.set(variableKey(inputs.variable), inputs.variable);
+            break;
+        case StackOpcode.VAR_SET:
+            result.uses.set(variableKey(inputs.variable), inputs.variable);
+            result.sets.add(variableKey(inputs.variable));
+            if (inputs.variable.isCloud) result.readsAll = true;
+            break;
+        case StackOpcode.CONTROL_FOR:
+            result.uses.set(variableKey(inputs.variable), inputs.variable);
+            result.sets.add(variableKey(inputs.variable));
+            result.loops = true;
+            break;
+        case StackOpcode.CONTROL_REPEAT:
+        case StackOpcode.CONTROL_WHILE:
+            result.loops = true;
+            break;
+        case StackOpcode.PROCEDURE_CALL:
+            // InputOpcode.PROCEDURE_CALL is the same
+            if (this.procedures[inputs.variant].stack !== null) result.calls.add(inputs.variant);
+            if (node.yields) result.pauses = true;
+            break;
+        case InputOpcode.ADDON_CALL:
+        case InputOpcode.COMPATIBILITY_LAYER:
+        case StackOpcode.CONTROL_CLONE_DELETE:
+        case StackOpcode.CONTROL_STOP_ALL:
+            result.exits = true;
+            result.readsAll = true;
+            result.writesAll = true;
+            break;
+        case StackOpcode.EVENT_BROADCAST_AND_WAIT:
+            result.pauses = true;
+            result.readsAll = true;
+            result.writesAll = true;
+            break;
+        case StackOpcode.CONTROL_WAIT:
+        case StackOpcode.CONTROL_WAIT_UNTIL:
+        case StackOpcode.HAT_EDGE:
+        case StackOpcode.HAT_PREDICATE:
+            result.pauses = true;
+            break;
+        }
+
+        const definition = isStacked ? blocks.stacked[opcode] : blocks.inputs[opcode];
+        if (definition && definition.touches) {
+            result.readsAll = true;
+            if (definition.touches === 'write') result.writesAll = true;
+        }
+        return result;
+    }
+
+    /** @param {any[]} scripts */
+    analyzeScripts (scripts) {
+        for (const script of scripts) {
+            const effects = script.stack ? this.effectsOf(script.stack) : new Effects();
+            // Loops that are not in warp always pause.
+            const pauses = effects.pauses || (effects.loops && !script.isWarp);
+            this.scripts.set(script, {
+                calls: effects.calls,
+                exits: effects.exits || effects.loops || pauses,
+                pauses,
+                reads: new Set(effects.uses.keys()),
+                writes: new Set(effects.sets),
+                readsAll: effects.readsAll,
+                writesAll: effects.writesAll,
+                func: null
+            });
+        }
+
+        let changed = true;
+        const merge = (into, from) => {
+            for (const i of from) {
+                if (!into.has(i)) {
+                    into.add(i);
+                    changed = true;
+                }
+            }
+        };
+        while (changed) {
+            changed = false;
+            for (const info of this.scripts.values()) {
+                for (const variant of info.calls) {
+                    const other = this.procedure(variant);
+                    for (const flag of ['exits', 'pauses', 'readsAll', 'writesAll']) {
+                        if (other[flag] && !info[flag]) {
+                            info[flag] = true;
+                            changed = true;
+                        }
+                    }
+                    merge(info.reads, other.reads);
+                    merge(info.writes, other.writes);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param {any} node
+     * @returns {boolean} true if running this can stop the function early
+     */
+    canExit (node) {
+        const effects = this.effectsOf(node);
+        if (effects.exits || effects.pauses || effects.loops) return true;
+        for (const variant of effects.calls) {
+            if (this.procedure(variant).exits) return true;
+        }
+        return false;
+    }
+
+    /**
+     * What some code does through the custom blocks that it calls.
+     * @param {any} node
+     */
+    callEffectsOf (node) {
+        const effects = this.effectsOf(node);
+        const result = {
+            /** @type {Set<string>} */
+            reads: new Set(),
+            /** @type {Set<string>} */
+            writes: new Set(),
+            readsAll: effects.readsAll,
+            writesAll: effects.writesAll,
+            pauses: effects.pauses
+        };
+        for (const variant of effects.calls) {
+            const info = this.procedure(variant);
+            for (const key of info.reads) result.reads.add(key);
+            for (const key of info.writes) result.writes.add(key);
+            result.readsAll = result.readsAll || info.readsAll;
+            result.writesAll = result.writesAll || info.writesAll;
+            result.pauses = result.pauses || info.pauses;
+        }
+        return result;
+    }
+}
+
+module.exports = {
+    Analysis,
+    variableKey
+};

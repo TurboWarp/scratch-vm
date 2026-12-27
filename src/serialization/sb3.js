@@ -503,7 +503,7 @@ const serializeVariables = function (variables) {
             continue;
         }
         if (v.type === Variable.LIST_TYPE) {
-            obj.lists[varId] = [v.name, v.value];
+            obj.lists[varId] = [v.name, typeof v.peek === 'function' ? v.peek() : v.value];
             continue;
         }
 

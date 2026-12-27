@@ -435,7 +435,7 @@ class Target extends EventEmitter {
                 originalVariable.isCloud
             );
             if (newVariable.type === Variable.LIST_TYPE) {
-                newVariable.value = originalVariable.value.slice(0);
+                newVariable.value = originalVariable.peek().slice(0);
             } else {
                 newVariable.value = originalVariable.value;
             }

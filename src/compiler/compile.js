@@ -3,6 +3,8 @@
 const {IRGenerator} = require('./irgen');
 const {IROptimizer} = require('./iroptimizer');
 const JSGenerator = require('./jsgen');
+const oldCompilerCompatibility = require('./old-compiler-compatibility');
+const wasm = require('./wasm');
 const log = require('../util/log');
 
 /**
@@ -50,12 +52,31 @@ class CompiledScript {
 
 /**
  * @param {import("../engine/thread")} thread
+ * @returns {boolean} false if something needs scripts to be JavaScript
+ */
+const canUseWasm = thread => !(
+    // Scripts started by clicking on them can report values
+    thread.stackClick ||
+    // Extensions that generate JavaScript
+    oldCompilerCompatibility.enabled ||
+    // The profiler
+    thread.target.runtime.sampler.enableCommands
+);
+
+/**
+ * @param {import("../engine/thread")} thread
  * @returns {CompiledScript|null} null if error.
  */
 const compile = thread => {
     try {
         const ir = new IRGenerator(thread).generate();
         new IROptimizer(ir).optimize();
+
+        const {compilerOptions} = thread.target.runtime;
+        if (compilerOptions.wasm && wasm.isSupported() && canUseWasm(thread)) {
+            const script = wasm.compileToWasm(thread, ir);
+            if (script) return script;
+        }
 
         const {compiledProcedures} = thread.blockContainer._cache;
         /** @param {import("./intermediate").IntermediateScript} script */
