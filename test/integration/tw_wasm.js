@@ -96,6 +96,32 @@ test('an extension block with a promise at the end of a branch at the end of a l
     assert.deepStrictEqual(states[states.length - 2].targets[0]['list log'], [1, 2, 3]);
 });
 
+same('calculating with positions that are NaN', [{variables: {far: 'Infinity', a: '', b: '', c: ''}}, {
+    scripts: [[
+        flag(),
+        block('motion_movesteps', {STEPS: variable('far')}),
+        block('motion_movesteps', {STEPS: block('operator_subtract', {NUM1: 0, NUM2: variable('far')})}),
+        // 0 / 0 is impossible here, but dividing can still result in NaN, which is 0 as a number.
+        setVariable('a', block('operator_add', {
+            NUM1: block('operator_divide', {
+                NUM1: block('operator_subtract', {NUM1: 100, NUM2: 90}), NUM2: block('motion_yposition')
+            }),
+            NUM2: 1
+        })),
+        setVariable('b', block('operator_add', {NUM1: block('motion_yposition'), NUM2: 1})),
+        setVariable('c', block('operator_add', {
+            NUM1: block('operator_divide', {
+                NUM1: block('operator_subtract', {NUM1: 100, NUM2: 90}), NUM2: variable('b')
+            }),
+            NUM2: 1
+        })),
+        block('motion_setx', {X: variable('a')})
+    ]]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable a'], 1);
+    assert.strictEqual(state.targets[0]['variable c'], 1);
+});
+
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
 
 same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {

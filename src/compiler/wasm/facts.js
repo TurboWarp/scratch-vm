@@ -137,6 +137,15 @@ const multiplyWhole = (a, b, ignoresZeroSign) => {
  */
 
 /**
+ * Types from the IR leave out that positions are NaN after moving by Infinity, and so does everything that is calculated
+ * from them. The JavaScript version relies on these types too, so isAlways() in wasmgen.js still uses them first. But
+ * conversions that the IR asks for must stay, so facts always include it.
+ * @param {number} type
+ * @returns {number}
+ */
+const withNaN = type => ((type & InputType.NUMBER) === 0 ? type : type | InputType.NUMBER_NAN);
+
+/**
  * @param {any} input IntermediateInput without custom blocks in it
  * @param {Environment} environment
  * @returns {Fact}
@@ -162,7 +171,12 @@ const calculateFact = (input, environment) => {
     /** @param {number} other */
     const refine = other => {
         const both = type & other;
-        return typeFact(both === 0 ? type : both);
+        return typeFact((both === 0 ? type : both) | (other & InputType.NUMBER_NAN));
+    };
+    /** @param {Fact[]} operands */
+    const calculated = (...operands) => {
+        const canBeNaN = operands.some(i => (i.type & InputType.NUMBER_NAN) !== 0);
+        return typeFact(canBeNaN ? withNaN(type) : type);
     };
 
     switch (opcode) {
@@ -176,19 +190,14 @@ const calculateFact = (input, environment) => {
 
     case InputOpcode.VAR_GET: {
         const fact = environment.variables.get(variableKey(inputs.variable));
-        if (!fact) return typeFact(type);
+        if (!fact) return typeFact(withNaN(type));
         return isWhole(fact) ? fact : refine(fact.type);
     }
     case InputOpcode.PROCEDURE_ARGUMENT: {
         const fact = environment.arguments[inputs.index];
-        if (!fact) return typeFact(type);
+        if (!fact) return typeFact(withNaN(type));
         return isWhole(fact) ? fact : refine(fact.type);
     }
-
-    case InputOpcode.MOTION_X_GET:
-    case InputOpcode.MOTION_Y_GET:
-        // Positions are NaN after moving by Infinity, even though their type says otherwise.
-        return typeFact(type | InputType.NUMBER_NAN);
 
     case InputOpcode.CAST_NUMBER:
     case InputOpcode.CAST_NUMBER_OR_NAN:
@@ -213,7 +222,9 @@ const calculateFact = (input, environment) => {
             if (opcode === InputOpcode.OP_MULTIPLY) result = multiplyWhole(left, right, !!environment.ignoresZeroSign);
             if (result && isWhole(result)) return result;
         }
-        return refine(calculateType(opcode, type, {left, right}));
+        return refine(
+            calculateType(opcode, type, {left, right}) | ((left.type | right.type) & InputType.NUMBER_NAN)
+        );
     }
 
     case InputOpcode.OP_MOD: {
@@ -221,13 +232,14 @@ const calculateFact = (input, environment) => {
         const right = factOf(inputs.right, environment);
         // The result for negative numbers could be -0.
         if (left.low >= 0 && right.low > 0) return wholeFact(0, Math.min(left.high, right.high - 1));
-        return typeFact(type);
+        return calculated(left, right);
     }
 
     case InputOpcode.OP_ABS: {
-        const {low, high} = factOf(inputs.value, environment);
-        if (low === low) return wholeFact(low > 0 ? low : 0, Math.max(Math.abs(low), Math.abs(high)));
-        return typeFact(type);
+        const fact = factOf(inputs.value, environment);
+        const {low, high} = fact;
+        if (isWhole(fact)) return wholeFact(low > 0 ? low : 0, Math.max(Math.abs(low), Math.abs(high)));
+        return calculated(fact);
     }
     case InputOpcode.OP_FLOOR:
     case InputOpcode.OP_CEILING:
@@ -244,7 +256,7 @@ const calculateFact = (input, environment) => {
                 return wholeFact(Math.min(0, left.low), Math.max(0, left.high));
             }
         }
-        return typeFact(type);
+        return calculated(fact);
     }
 
     case InputOpcode.LIST_LENGTH:
@@ -254,7 +266,7 @@ const calculateFact = (input, environment) => {
     case InputOpcode.OP_LENGTH:
         return wholeFact(0, 2 ** 30);
     }
-    return typeFact(type);
+    return typeFact(withNaN(type));
 };
 
 module.exports = {
