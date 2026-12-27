@@ -122,6 +122,34 @@ same('calculating with positions that are NaN', [{variables: {far: 'Infinity', a
     assert.strictEqual(state.targets[0]['variable c'], 1);
 });
 
+same('booleans in variables as numbers', [{
+    variables: {a: 0, b: 0, x: 1, i: 0}, lists: {list: ['p', 'q', 'r'], log: []}
+}, {
+    scripts: [define('add %s %s', ['p', 'q'], [
+        addToList('log', block('data_itemoflist', {
+            INDEX: block('operator_add', {NUM1: argument('p'), NUM2: 2})
+        }, {LIST: 'list'})),
+        addToList('log', block('operator_add', {NUM1: argument('p'), NUM2: argument('q')}))
+    ]), define('work', [], [
+        call('add %s %s', block('operator_gt', {OPERAND1: variable('x'), OPERAND2: 0}), variable('x')),
+        block('control_repeat', {TIMES: 2, SUBSTACK: [
+            changeVariable('i', 1),
+            setVariable('a', block('operator_gt', {OPERAND1: variable('i'), OPERAND2: 0})),
+            addToList('log', block('data_itemoflist', {
+                INDEX: block('operator_add', {NUM1: variable('a'), NUM2: 1})
+            }, {LIST: 'list'})),
+            addToList('log', block('data_itemoflist', {INDEX: variable('a')}, {LIST: 'list'})),
+            setVariable('b', block('operator_multiply', {
+                NUM1: block('operator_subtract', {NUM1: variable('x'), NUM2: variable('a')}), NUM2: 5
+            })),
+            addToList('log', variable('b')),
+            changeVariable('x', variable('a'))
+        ]})
+    ]), [flag(), call('work')]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list log'], ['r', 2, 'q', 'p', 0, 'q', 'p', 5]);
+});
+
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
 
 same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {

@@ -64,7 +64,7 @@ const ARITHMETIC = new Set([
     InputOpcode.OP_SIN, InputOpcode.OP_COS
 ]);
 
-/** Some of these that take longer */
+/** Blocks in ARITHMETIC that take longer */
 const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]);
 
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
@@ -1132,6 +1132,15 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32, or null if this isn't always a boolean
+     */
+    booleanAsInteger (input) {
+        if (this.kind(input) === 'b') return this.boolean(input);
+        return this.isAlways(input, InputType.BOOLEAN) ? lowWord(this.value(input)) : null;
+    }
+
+    /**
      * @param {IntermediateInput} input Whole number that fits. -0 becomes 0.
      * @returns {any} code that leaves i32
      */
@@ -1161,8 +1170,7 @@ class FunctionGenerator {
         case InputOpcode.CAST_NUMBER:
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
-            if (this.kind(inputs.target) === 'b') return this.boolean(inputs.target);
-            return this.integerCode(inputs.target);
+            return this.booleanAsInteger(inputs.target) || this.integerCode(inputs.target);
         case InputOpcode.OP_ADD:
             if (canUse(inputs.left, inputs.right)) return binary(op.i32add);
             break;
@@ -1518,14 +1526,14 @@ class FunctionGenerator {
                 const {target} = node.inputs;
                 if (this.constantOf(target)) return this.number(node);
                 if (ARITHMETIC.has(target.opcode)) return quick(target);
-                if (!this.isAlways(target, InputType.NUMBER)) {
-                    const known = this.knownNumber(target);
+                if (!this.isAlways(target, InputType.BOOLEAN)) {
+                    const known = this.isAlways(target, InputType.NUMBER) ? null : this.knownNumber(target);
                     if (known) return known;
+                    if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+                        return this.value(target);
+                    }
+                    return once(target, this.value(target));
                 }
-                if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
-                    return this.value(target);
-                }
-                if (this.kind(target) !== 'b') return once(target, this.value(target));
             }
             if (node.opcode === InputOpcode.CONSTANT) return this.number(node);
             return once(node, this.number(node));
@@ -1697,7 +1705,8 @@ class FunctionGenerator {
             const {target} = inputs;
             const constant = this.constantOf(target);
             if (constant) return op.f64(Cast.toNumber(constant.inputs.value));
-            if (this.kind(target) === 'b') return [this.boolean(target), op.f64convertu];
+            const boolean = this.booleanAsInteger(target);
+            if (boolean) return [boolean, op.f64convertu];
             if (this.isAlways(target, InputType.NUMBER)) return this.number(target);
             const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
             const known = isNumberOrNaN ? null : this.knownNumber(target);
