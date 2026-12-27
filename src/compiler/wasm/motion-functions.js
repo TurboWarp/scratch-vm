@@ -200,7 +200,11 @@ const functions = {
                 self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
                 op.if(VOID, [op.i32(0), op.return]),
 
+                // Many projects set the size to Infinity while an empty costume is on, to go anywhere. Those are never
+                // fenced either.
                 op.i32(0), op.i32load(L.FENCING), op.i32eqz,
+                self, op.f64load(L.TARGET_SIZE), op.f32demote, op.f64promote, op.f64abs, op.f64(Infinity), op.f64eq,
+                op.i32or,
                 op.if(VOID, [
                     self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
                     self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
@@ -862,8 +866,11 @@ const functions = {
                 op.get(0), op.f64load(8), op.f64(0), op.f64le, op.if(VOID, factors(v, v, v)),
 
                 op.get(0), op.f64load(0), op.f64(360), op.f64mul, op.f64(100), op.f64div, op.tee(h),
-                op.f64(0), op.f64lt, op.get(h), op.f64(360), op.f64ge, op.i32or,
-                op.if(VOID, [
+                // The pen's color goes up to 101. For less than 720, this is the same as the remainder.
+                op.f64(360), op.f64ge, op.get(h), op.f64(720), op.f64lt, op.i32and,
+                op.if(VOID, [op.get(h), op.f64(360), op.f64sub, op.set(h)]),
+                op.get(h), op.f64(0), op.f64lt, op.get(h), op.f64(360), op.f64ge, op.i32or,
+                op.ifUnlikely(VOID, [
                     op.get(h), op.f64(360), op.call(m.js('fmod')), op.tee(h), op.f64(0), op.f64lt,
                     op.if(VOID, [op.get(h), op.f64(360), op.f64add, op.set(h)])
                 ]),
