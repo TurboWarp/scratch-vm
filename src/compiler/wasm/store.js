@@ -601,8 +601,15 @@ class Store {
         const taken = new Set(names);
         for (let i = 0; i < L.SMALL_INTEGERS; i++) {
             const at = flags + ((i < 10 ? i + 48 : i + L.HANDLE_INTEGERS) * step);
-            if (taken.delete(String(i))) this.U32[at] &= ~L.STRING_IS_NUMBER;
-            else this.U32[at] |= L.STRING_IS_NUMBER;
+            if (taken.delete(String(i))) {
+                this.U32[at] &= ~L.STRING_IS_NUMBER;
+            } else {
+                // Nothing looks at STRING_PARSED if it is a number.
+                const entry = (at << 2) - L.STRING_FLAGS;
+                this.F64[(entry + L.STRING_NUMBER) >>> 3] = i;
+                this.F64[(entry + L.STRING_COMPARE) >>> 3] = i;
+                this.U32[at] |= L.STRING_IS_NUMBER | L.STRING_PARSED;
+            }
         }
         this.I32[L.HAS_NUMERIC_NAMES >>> 2] = taken.size === 0 ? 0 : 1;
     }

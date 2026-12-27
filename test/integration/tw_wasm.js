@@ -171,6 +171,17 @@ same('letters as numbers', [{
     assert.strictEqual(state.targets[0]['variable sum'], 16);
 });
 
+test('text of small numbers becomes a number when it is stored', async () => {
+    const {states} = await run(project([{variables: {b: '', text: 'x7y'}, lists: {list: []}}, {
+        scripts: [define('copy', [], [
+            addToList('list', block('operator_letter_of', {LETTER: 2, STRING: variable('text')})),
+            setVariable('b', block('data_itemoflist', {INDEX: 1}, {LIST: 'list'}))
+        ]), [flag(), call('copy')]]
+    }]), true);
+    const {targets} = states[states.length - 2];
+    assert.equal(targets[0]['variable b'], '7');
+});
+
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
 
 same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {
