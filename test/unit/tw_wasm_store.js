@@ -120,6 +120,159 @@ test('allocator', () => {
     assert.strictEqual(store.U8.buffer, store.memory.buffer);
 });
 
+/** Checks that every part of the memory belongs to exactly one thing. */
+const checkAllocator = (store, blocks) => {
+    const {allocator} = store;
+    const ranges = [];
+    for (const address of blocks) ranges.push([address - 8, address + store.sizeOf(address), 'block']);
+    for (let i = 0; i < allocator.regions.length; i += 2) {
+        ranges.push([allocator.regions[i], allocator.regions[i + 1], 'free region']);
+    }
+    for (const list of allocator.freeBlocks) {
+        for (const address of list) ranges.push([address - 8, address + store.sizeOf(address), 'free block']);
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    ranges.push([allocator.top, allocator.top, 'free region']);
+    for (let i = 1; i < ranges.length; i++) {
+        assert.ok(ranges[i - 1][0] < ranges[i - 1][1]);
+        assert.ok(ranges[i - 1][1] <= ranges[i][0], `${ranges[i - 1]} overlaps ${ranges[i]}`);
+        if (ranges[i - 1][2] === 'free region' && ranges[i][2] === 'free region') {
+            assert.ok(ranges[i - 1][1] < ranges[i][0], 'free regions next to each other');
+        }
+    }
+    assert.ok(allocator.top <= store.memory.buffer.byteLength);
+};
+
+test('allocator with random sizes', () => {
+    const store = makeStore();
+    let seed = 1;
+    const random = max => {
+        seed = Math.imul(seed, 1103515245) + 12345;
+        return (seed >>> 8) % max;
+    };
+    // The blocks that the store itself uses
+    const own = [store.stringTable];
+    const blocks = [];
+    const fill = block => store.U8.fill(block.fill, block.address, block.address + block.size);
+    const check = ({address, size, fill: expected}) => {
+        for (let i = address; i < address + size; i += i < address + size - 5000 ? 997 : 1) {
+            assert.strictEqual(store.U8[i], expected);
+        }
+    };
+    for (let i = 0; i < 20000; i++) {
+        const action = random(10);
+        if (action < 5 || blocks.length === 0) {
+            const size = random(10) === 0 ? random(300000) : random(random(5) === 0 ? 20000 : 300);
+            const address = store.alloc(size);
+            assert.strictEqual(address % 8, 0);
+            assert.ok(store.sizeOf(address) >= size);
+            const block = {address, size: store.sizeOf(address), fill: i % 251};
+            fill(block);
+            blocks.push(block);
+        } else {
+            const index = random(blocks.length);
+            const block = blocks[index];
+            check(block);
+            if (action < 8) {
+                store.free(block.address);
+                blocks.splice(index, 1);
+            } else if (action === 8) {
+                const wanted = block.size + random(50000);
+                if (store.allocator.extend(block.address, wanted)) {
+                    assert.ok(store.sizeOf(block.address) >= wanted);
+                    block.size = store.sizeOf(block.address);
+                    fill(block);
+                } else {
+                    assert.strictEqual(store.sizeOf(block.address), block.size);
+                }
+            } else if (block.size > 5000) {
+                const wanted = random(block.size);
+                store.allocator.shrink(block.address, wanted);
+                block.size = store.sizeOf(block.address);
+                assert.ok(block.size >= wanted);
+            }
+        }
+        if (i % 1000 === 0) checkAllocator(store, own.concat(blocks.map(block => block.address)));
+    }
+    blocks.forEach(check);
+    for (const {address} of blocks) store.free(address);
+    checkAllocator(store, own);
+    const size = store.memory.buffer.byteLength;
+    store.free(store.alloc(size - store.allocator.top - 8));
+    assert.strictEqual(store.memory.buffer.byteLength, size);
+});
+
+test('allocator uses memory of freed blocks again', () => {
+    const store = makeStore();
+    const sizes = [];
+    for (let i = 0; i < 100; i++) {
+        const blocks = [];
+        // Sizes that are different every time
+        for (let j = 0; j < 20; j++) blocks.push(store.alloc((100000 * (j + 1)) + (i * 5000)));
+        sizes.push(store.memory.buffer.byteLength);
+        blocks.forEach(address => store.free(address));
+    }
+    // 31 MB are used at the end
+    assert.ok(sizes[99] < 40000000, `${sizes[99]}`);
+});
+
+test('large lists', () => {
+    const store = makeStore();
+    const address = store.alloc(L.LIST_SIZE * 3);
+    const lists = [0, 1, 2].map(i => {
+        const variable = new Variable(`id${i}`, `list ${i}`, Variable.LIST_TYPE, false);
+        store.attachVariable(variable, address + (i * L.LIST_SIZE));
+        return variable;
+    });
+    const push = (list, value) => {
+        const header = list._address >>> 2;
+        const length = store.I32[header + (L.LIST_LENGTH >>> 2)];
+        if (length === store.I32[header + (L.LIST_CAPACITY >>> 2)]) store.growList(list._address);
+        store.F64[(store.U32[header + (L.LIST_DATA >>> 2)] >>> 3) + length] = value;
+        store.I32[header + (L.LIST_LENGTH >>> 2)]++;
+    };
+
+    // Two lists that grow at the same time are in each other's way.
+    const LENGTH = 1500000;
+    for (let i = 0; i < LENGTH; i++) {
+        push(lists[0], i);
+        push(lists[1], -i);
+    }
+    let size = store.memory.buffer.byteLength;
+    assert.ok(size < LENGTH * 8 * 2 * 1.8, `${size}`);
+
+    // "delete all" keeps the space until something else needs it.
+    store.I32[(lists[1]._address + L.LIST_LENGTH) >>> 2] = 0;
+    for (let i = 0; i < LENGTH; i++) push(lists[2], i / 2);
+    assert.ok(store.memory.buffer.byteLength <= size * 1.25, `${store.memory.buffer.byteLength}`);
+    push(lists[1], 5);
+
+    assert.ok(lists[0].peek().every((value, i) => value === i));
+    assert.ok(lists[2].peek().every((value, i) => value === i / 2));
+    assert.deepStrictEqual(lists[1].peek(), [5]);
+    assert.strictEqual(lists[0].value.length, LENGTH);
+
+    // Moving it back needs no additional memory.
+    size = store.memory.buffer.byteLength;
+    store.moveListToWasm(lists[0]._address);
+    assert.strictEqual(store.memory.buffer.byteLength, size);
+    assert.strictEqual(lists[0].peek()[LENGTH - 1], LENGTH - 1);
+});
+
+test('the same strings in a list share their memory', () => {
+    const store = makeStore();
+    const variable = new Variable('id', 'list', Variable.LIST_TYPE, false);
+    const address = store.alloc(L.LIST_SIZE);
+    store.attachVariable(variable, address);
+    const items = [];
+    for (let i = 0; i < 100000; i++) items.push(`text ${i % 10}`, i, i % 2 === 0, '', void 0);
+    variable.value = items;
+    const strings = store.strings.length;
+    store.moveListToWasm(address);
+    assert.strictEqual(store.strings.length, strings + 10);
+    assert.deepStrictEqual(variable.peek(), items.map(i => i ?? ''));
+});
+
 test('memory is made smaller if the browser does not allow the maximum', t => {
     const real = WebAssembly.Memory;
     t.after(() => {

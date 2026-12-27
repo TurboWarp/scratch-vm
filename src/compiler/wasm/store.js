@@ -5,14 +5,28 @@ const Trig = require('../../util/tw-trig');
 const Cast = require('../../util/cast');
 const log = require('../../util/log');
 const L = require('./layout');
+const Allocator = require('./allocator');
 const {globalState} = require('../jsexecute');
 
 /**
  * @fileoverview Owner of the memory that generated WebAssembly works on: strings, variables, and lists.
  */
 
-const PAGE = 65536;
 const PINNED_NUMBERS = 1024;
+/** Lists with less space than this always keep it. */
+const MIN_TRIMMED_CAPACITY = 8192;
+/** How many strings moveListToWasm() remembers */
+const MAX_KNOWN_STRINGS = 50000;
+
+/**
+ * @param {number} length
+ * @returns {number} How much space to make for something of this length that will probably grow. Unused space hurts
+ * more when there is a lot of it, and Allocator.extend() usually means that nothing has to be copied.
+ */
+const grow = length => {
+    if (length < 2 ** 16) return Math.max(7, (length * 2) - 1);
+    return Math.ceil(length * (length < 2 ** 20 ? 1.5 : 1.25));
+};
 
 /**
  * See isNotActuallyZero in jsexecute.
@@ -168,9 +182,9 @@ class Store {
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
-        this.top = L.HEAP;
-        /** @type {number[][]} Free blocks by the logarithm of their size */
-        this.freeBlocks = Array.from({length: 33}, () => []);
+        this.allocator = new Allocator(this);
+        /** @type {any[]} Every list that is attached, by the number in LIST_OWNER */
+        this.lists = [];
 
         /** @type {any[]} */
         this.strings = [];
@@ -193,8 +207,6 @@ class Store {
         this.targets = [];
         /** @type {number[]} */
         this.freeTargets = [];
-        /** @type {any[]} */
-        this.lists = [];
         /** @type {number[]} */
         this.freeLists = [];
         /** @type {TargetMemory[]} Freed when no script is running */
@@ -272,41 +284,19 @@ class Store {
         this.I32[L.MOUSE_DOWN >>> 2] = mouse.getIsDown() ? 1 : 0;
     }
 
-    // --- Allocator. Blocks have sizes that are powers of 2, and start with their size class. ---
+    // --- Memory. See Allocator. Tests replace these three to find mistakes. ---
 
     /**
      * @param {number} bytes
      * @returns {number} Address, divisible by 8. The memory is not cleared.
      */
     alloc (bytes) {
-        let size = 32 - Math.clz32(bytes + 7);
-        if (size < 5) size = 5;
-        const free = this.freeBlocks[size];
-        if (free.length > 0) {
-            return /** @type {number} */ (free.pop());
-        }
-        const total = 2 ** size;
-        const block = this.top;
-        const end = block + total;
-        if (end > this.F64.byteLength) {
-            const missing = Math.ceil((end - this.F64.byteLength) / PAGE);
-            // Growing is slow, so grow by at least a quarter if possible.
-            const extra = Math.floor(this.F64.byteLength / PAGE / 4);
-            try {
-                this.memory.grow(Math.max(missing, extra));
-            } catch (e) {
-                this.memory.grow(missing);
-            }
-            this.refreshViews();
-        }
-        this.top = end;
-        this.U32[block >>> 2] = size;
-        return block + 8;
+        return this.allocator.alloc(bytes);
     }
 
     /** @param {number} address */
     free (address) {
-        this.freeBlocks[this.U32[(address - 8) >>> 2]].push(address);
+        this.allocator.free(address);
     }
 
     /**
@@ -314,7 +304,25 @@ class Store {
      * @returns {number} Bytes that fit there
      */
     sizeOf (address) {
-        return (2 ** this.U32[(address - 8) >>> 2]) - 8;
+        return this.allocator.sizeOf(address);
+    }
+
+    /**
+     * Free the unused ends of large lists. This never moves items, so it is possible at any time.
+     */
+    trimLists () {
+        const {I32, U32} = this;
+        for (const list of this.lists) {
+            if (!list || list._array !== null) continue;
+            const header = list._address >>> 2;
+            const base = U32[header + (L.LIST_BASE >>> 2)];
+            const capacity = I32[header + (L.LIST_CAPACITY >>> 2)];
+            const length = I32[header + (L.LIST_LENGTH >>> 2)];
+            if (base === 0 || capacity < MIN_TRIMMED_CAPACITY || length > capacity / 2) continue;
+            const before = U32[header + (L.LIST_DATA >>> 2)] - base;
+            this.allocator.shrink(base, before + (grow(length) * 8));
+            I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor((this.sizeOf(base) - before) / 8);
+        }
     }
 
     // --- Values ---
@@ -362,11 +370,15 @@ class Store {
 
     /** @param {number} capacity */
     growStrings (capacity) {
-        const address = this.alloc(capacity << L.STRING_SHIFT);
-        if (this.stringTable !== 0) {
-            const bytes = this.stringCapacity << L.STRING_SHIFT;
-            this.U8.copyWithin(address, this.stringTable, this.stringTable + bytes);
-            this.free(this.stringTable);
+        const bytes = capacity * (1 << L.STRING_SHIFT);
+        let address = this.stringTable;
+        if (address === 0 || !this.allocator.extend(address, bytes)) {
+            address = this.alloc(bytes);
+            if (this.stringTable !== 0) {
+                const used = this.stringTable + (this.stringCapacity * (1 << L.STRING_SHIFT));
+                this.U8.copyWithin(address, this.stringTable, used);
+                this.free(this.stringTable);
+            }
         }
         this.stringTable = address;
         this.stringCapacity = Math.floor(this.sizeOf(address) / (1 << L.STRING_SHIFT));
@@ -409,7 +421,7 @@ class Store {
             this.strings[handle] = value;
         } else {
             handle = this.strings.length;
-            if (handle === this.stringCapacity) this.growStrings(this.stringCapacity * 2);
+            if (handle === this.stringCapacity) this.growStrings(grow(handle));
             this.strings.push(value);
         }
         // Very long strings count more because they use more memory
@@ -541,11 +553,27 @@ class Store {
         const array = Array.isArray(variable._array) ? variable._array : [];
         const length = array.length;
         const base = this.alloc(Math.max(length, 3) * 8);
+        // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
+        /** @type {Map<string, number>} */
+        const known = new Map();
         for (let i = 0; i < length; i++) {
             const value = array[i];
-            if (typeof value === 'number' && value === value) this.F64[(base >>> 3) + i] = value;
-            // Extensions can make lists with holes. Reading those items returns an empty string.
-            else this.write(base + (i * 8), value ?? '');
+            const address = base + (i * 8);
+            if (typeof value === 'number' && value === value) {
+                this.F64[address >>> 3] = value;
+            } else if (typeof value === 'string') {
+                let handle = known.get(value);
+                if (typeof handle === 'undefined') {
+                    handle = this.string(value);
+                    if (known.size === MAX_KNOWN_STRINGS) known.clear();
+                    known.set(value, handle);
+                }
+                this.U32[address >>> 2] = handle;
+                this.U32[(address + 4) >>> 2] = L.TAG_STRING;
+            } else {
+                // Extensions can make lists with holes. Reading those items returns an empty string.
+                this.write(address, value ?? '');
+            }
         }
         const header = list >>> 2;
         this.U32[header + (L.LIST_DATA >>> 2)] = base;
@@ -575,7 +603,25 @@ class Store {
             this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
             return;
         }
-        const newBase = this.alloc(Math.max(7, (length * 2) - 1) * 8);
+        /**
+         * @param {number} capacity
+         * @returns {boolean}
+         */
+        const extend = capacity => {
+            if (base === 0 || !this.allocator.extend(base, (data - base) + (capacity * 8))) return false;
+            this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor((this.sizeOf(base) - (data - base)) / 8);
+            return true;
+        };
+        if (extend(grow(length))) return;
+        let newBase;
+        try {
+            newBase = this.alloc(grow(length) * 8);
+        } catch (e) {
+            // There is nearly no memory left. Try again with much less.
+            const minimum = length + (length >>> 6) + 1;
+            if (extend(minimum)) return;
+            newBase = this.alloc(minimum * 8);
+        }
         this.U8.copyWithin(newBase, data, data + (length * 8));
         if (base !== 0) this.free(base);
         this.U32[header + (L.LIST_DATA >>> 2)] = newBase;
@@ -592,7 +638,7 @@ class Store {
         const length = this.I32[header + (L.LIST_LENGTH >>> 2)];
         const data = this.U32[header + (L.LIST_DATA >>> 2)];
         const base = this.U32[header + (L.LIST_BASE >>> 2)];
-        const before = (length >>> 1) + 8;
+        const before = ((grow(length) - length) >>> 1) + 8;
         const newBase = this.alloc((before + length + 8) * 8);
         const newData = newBase + (before * 8);
         this.U8.copyWithin(newData, data, data + (length * 8));
