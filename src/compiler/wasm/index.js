@@ -293,6 +293,26 @@ class RunningScript {
         return address + used;
     }
 
+    /**
+     * Addons that pause projects change when "wait" started, like they do with Timer.
+     * @returns {{startTime: number}|null} null if the script isn't waiting
+     */
+    getTimer () {
+        const {store, address} = this;
+        if (address === 0) return null;
+        const wakeAt = (address + L.SCRIPT_WAKE_AT) >>> 3;
+        if (store.F64[wakeAt] === 0) return null;
+        // Only the end of the wait matters.
+        return {
+            get startTime () {
+                return store.F64[wakeAt];
+            },
+            set startTime (time) {
+                store.F64[wakeAt] = time;
+            }
+        };
+    }
+
     release () {
         this.finished = true;
         this.isPausedInWasm = false;
@@ -681,20 +701,21 @@ const createImports = (store, generator) => {
  * @param {Store} store
  * @param {any} sprite
  * @param {{entry: any, procedures: Record<string, any>}} scripts
- * @param {Map<string, string>} frameLayouts See WasmGenerator
+ * @param {WasmGenerator} mainGenerator The one that made the version with guesses
  * @param {Record<string, any>} mainImports Imports of the module that needs them. They are added to this.
  */
-const addFallbacks = (store, sprite, scripts, frameLayouts, mainImports) => {
+const addFallbacks = (store, sprite, scripts, mainGenerator, mainImports) => {
     const compile = name => {
         const generator = new WasmGenerator(store, sprite.clones[0], [scripts.entry], scripts.procedures);
-        generator.frameLayouts = frameLayouts;
+        generator.frameLayouts = mainGenerator.frameLayouts;
+        generator.addresses = mainGenerator.addresses;
         const bytes = generator.generate(name);
         const imports = createImports(store, generator);
         imports.functions = mainImports.functions;
         const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
         return /** @type {any} */ (instance.exports[name]);
     };
-    for (const name of frameLayouts.keys()) {
+    for (const name of mainGenerator.frameLayouts.keys()) {
         /** @type {Function|null} */
         let fallback = null;
         mainImports.fallback[name] = (...args) => {
@@ -736,7 +757,7 @@ const compileToWasm = (thread, ir) => {
 
     const imports = createImports(store, generator);
     if (generator.frameLayouts.size !== 0) {
-        addFallbacks(store, target.sprite, {entry: ir.entry, procedures: ir.procedures}, generator.frameLayouts, imports);
+        addFallbacks(store, target.sprite, {entry: ir.entry, procedures: ir.procedures}, generator, imports);
     }
     store.updateInput();
     let instance;

@@ -2568,6 +2568,8 @@ class Runtime extends EventEmitter {
         this.threads = this.threads.filter(thread => !thread.isKilled);
         this.updateThreadMap();
 
+        if (this.wasmStore) this.wasmStore.updateInput();
+
         // Find all edge-activated hats, and add them to threads to be evaluated.
         for (const hatType in this._hats) {
             if (!Object.prototype.hasOwnProperty.call(this._hats, hatType)) continue;
@@ -2580,7 +2582,6 @@ class Runtime extends EventEmitter {
         if (this.wasmStore) {
             this.wasmStore.setRedrawRequested(false);
             this.wasmStore.cleanUp();
-            this.wasmStore.updateInput();
         }
         this._pushMonitors();
         if (this.profiler !== null) {

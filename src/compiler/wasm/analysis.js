@@ -234,6 +234,9 @@ class Analysis {
         switch (opcode) {
         case InputOpcode.LIST_GET:
         case InputOpcode.LIST_LENGTH:
+        case InputOpcode.LIST_INDEX_OF:
+        case InputOpcode.LIST_CONTAINS:
+        case InputOpcode.LIST_CONTENTS:
         case StackOpcode.LIST_REPLACE:
             result.use(listKey(inputs.list), {...inputs.list, isList: true});
             break;

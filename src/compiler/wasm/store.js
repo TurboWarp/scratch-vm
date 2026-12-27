@@ -985,18 +985,23 @@ class Store {
         if (this.targetsToFree.length > 0) {
             for (const memory of this.targetsToFree) {
                 if (memory.target._wasmMemory !== memory) continue;
-                // Running scripts of other sprites could still read the variables of a sprite that was deleted.
-                if (memory.target.isOriginal) continue;
+                if (memory.keep) {
+                    // Scripts of other sprites can still read everything except for lists.
+                    for (const [id, variable] of memory.variables) {
+                        if (variable.type !== Variable.LIST_TYPE) continue;
+                        this.detachVariable(variable);
+                        memory.variables.delete(id);
+                    }
+                    continue;
+                }
                 const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
                 // @ts-ignore
                 this.targets[index] = null;
                 this.freeTargets.push(index);
                 memory.target.detach();
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
-                if (!memory.keep) {
-                    for (const chunk of memory.chunks) this.free(chunk);
-                    this.free(memory.address);
-                }
+                for (const chunk of memory.chunks) this.free(chunk);
+                this.free(memory.address);
                 memory.target._wasmMemory = null;
             }
             this.targetsToFree = [];
@@ -1130,6 +1135,21 @@ class Store {
     }
 
     /**
+     * Same as the function from mark.js, but doesn't need space in the memory.
+     * @param {number} start
+     * @param {number} end
+     * @param {Uint8Array} marks
+     */
+    markSlowly (start, end, marks) {
+        const {U32} = this;
+        const count = this.strings.length;
+        for (let i = start >>> 2; i < end >>> 2; i += 2) {
+            const tag = U32[i + 1];
+            if ((tag === L.TAG_STRING || tag === L.TAG_OBJECT) && U32[i] < count) marks[U32[i]] = 1;
+        }
+    }
+
+    /**
      * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
      * characters move.
      */
@@ -1140,11 +1160,18 @@ class Store {
         const {marks, mark} = this;
         // Second half: marks that will be added to stableMarks
         const half = (count + 7) & ~7;
-        const marksInMemory = this.alloc(half * 2);
+        let marksInMemory = 0;
+        try {
+            marksInMemory = this.alloc(half * 2);
+        } catch (e) {
+            // The memory is full. This is when garbage collection is needed the most, so do it slowly.
+            log.warn('wasm: no space for finding garbage', e);
+        }
         let hasNewStable = false;
         // Not earlier, because the memory could have grown.
         const {U8, U32} = this;
-        U8.fill(0, marksInMemory, marksInMemory + count);
+        if (marksInMemory === 0) marks.fill(0);
+        else U8.fill(0, marksInMemory, marksInMemory + count);
         /** How many values were looked at */
         let scanned = 0;
         /**
@@ -1154,6 +1181,10 @@ class Store {
          */
         const markRange = (start, end, isStable = false) => {
             scanned += (end - start) >>> 3;
+            if (marksInMemory === 0) {
+                this.markSlowly(start, end, isStable ? this.stableMarks : marks);
+                return;
+            }
             if (isStable && !hasNewStable) {
                 hasNewStable = true;
                 U8.fill(0, marksInMemory + half, marksInMemory + (half * 2));
@@ -1173,13 +1204,13 @@ class Store {
         }
         markRange(L.RESULT, L.RESULT + 8);
         // What follows can make the memory grow.
-        marks.set(U8.subarray(marksInMemory, marksInMemory + count));
+        if (marksInMemory !== 0) marks.set(U8.subarray(marksInMemory, marksInMemory + count));
         if (hasNewStable) {
             const {stableMarks} = this;
             const from = marksInMemory + half;
             for (let i = 0; i < count; i++) stableMarks[i] |= U8[from + i];
         }
-        this.free(marksInMemory);
+        if (marksInMemory !== 0) this.free(marksInMemory);
         if (hasStableLists) {
             // Four at once
             const from = new Uint32Array(this.stableMarks.buffer, 0, marks.length >>> 2);

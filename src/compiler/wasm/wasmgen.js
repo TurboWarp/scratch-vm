@@ -157,6 +157,11 @@ class WasmGenerator {
          * @type {Map<string, string>}
          */
         this.frameLayouts = new Map();
+        /**
+         * Where variables are. All versions of a function use the same places, even if a variable was deleted since then.
+         * @type {Map<string, {base: any, offset: number}>}
+         */
+        this.addresses = new Map();
     }
 
     // Used by functions.js
@@ -221,6 +226,20 @@ class WasmGenerator {
      * @returns {{base: any, offset: number}} Where a variable or a list header is
      */
     addressOf (variable) {
+        const key = variableKey(variable);
+        let address = this.addresses.get(key);
+        if (!address) {
+            address = this.findAddress(variable);
+            this.addresses.set(key, address);
+        }
+        return address;
+    }
+
+    /**
+     * @param {any} variable
+     * @returns {{base: any, offset: number}}
+     */
+    findAddress (variable) {
         if (variable.scope === 'other') {
             const other = this.store.getTarget(variable.target);
             // The address is part of the code now
@@ -2249,7 +2268,8 @@ class FunctionGenerator {
      * if this can't be used.
      */
     quickIndex (index) {
-        if (this.hasEffects(index)) return null;
+        // If this isn't the index of an item, it is calculated again.
+        if (this.hasEffects(index) || this.analysis.effectsOf(index).changes) return null;
         let parts = 0;
         /** Parts that can be NO_INDEX */
         let uncertain = 0;

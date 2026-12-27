@@ -383,3 +383,88 @@ for (const passes of [1, 2, 3, 5]) {
         assert.strictEqual(state.targets[0]['variable i'], 111);
     }, {frames: 12, passes});
 }
+
+const listBlock = (opcode, inputs) => block(opcode, inputs, {LIST: 'list'});
+const findInList = value => listBlock('data_itemnumoflist', {ITEM: value});
+
+for (const [name, index, expected] of [
+    ['item #', findInList('a'), ['b', 'c']],
+    ['contains', block('operator_add', {NUM1: listBlock('data_listcontainsitem', {ITEM: 'a'}), NUM2: 0}), ['a', 'c']]
+]) {
+    same(`deleting items again and again with an index that depends on the list: ${name}`, [{
+        lists: {list: ['a', 'b', 'a', 'c']}
+    }, {
+        scripts: [
+            define('delete', [], [
+                block('control_repeat', {TIMES: 2, SUBSTACK: [listBlock('data_deleteoflist', {INDEX: index})]})
+            ], {warp: true}),
+            [flag(), call('delete')]
+        ]
+    }], state => {
+        assert.deepStrictEqual(state.targets[0]['list list'], expected);
+    });
+}
+
+same('deleting an item after inserting one, with an index that depends on the list', [{
+    lists: {list: ['a', 'b', 'a', 'c']}
+}, {
+    scripts: [[
+        flag(),
+        listBlock('data_insertatlist', {INDEX: 1, ITEM: 'z'}),
+        listBlock('data_deleteoflist', {INDEX: findInList('a')})
+    ]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list list'], ['z', 'b', 'a', 'c']);
+});
+
+same('random numbers in an index that does not exist are only calculated once', [{
+    variables: {x: 0, y: 0},
+    lists: {list: ['a']}
+}, {
+    scripts: [
+        define('count', [], [block('control_repeat', {TIMES: 2000, SUBSTACK: [
+            block('control_if', {
+                CONDITION: block('operator_equals', {
+                    OPERAND1: listBlock('data_itemoflist', {INDEX: block('operator_add', {
+                        NUM1: variable('y'),
+                        NUM2: block('operator_equals', {
+                            OPERAND1: block('operator_random', {FROM: 1, TO: 2}),
+                            OPERAND2: 1
+                        })
+                    })}),
+                    OPERAND2: 'a'
+                }),
+                SUBSTACK: [changeVariable('x', 1)]
+            })
+        ]})], {warp: true}),
+        [flag(), call('count')]
+    ]
+}], state => {
+    const x = state.targets[0]['variable x'];
+    assert.ok(x > 800 && x < 1200, `${x}`);
+});
+
+test('addons can move the start of "wait"', async () => {
+    const results = [];
+    const targets = [{variables: {done: 0}}, {
+        scripts: [[flag(), block('control_wait', {DURATION: 1}), setVariable('done', 1)]]
+    }];
+    for (const useWasm of [false, true]) {
+        const done = [];
+        // Done by the test's clock
+        await run(project(targets), useWasm, {
+            frames: 80,
+            beforeFrame: (vm, i) => {
+                const [thread] = vm.runtime.threads;
+                if (i === 10) {
+                    assert.strictEqual(typeof thread.timer.startTime, 'number');
+                    thread.timer.startTime += 500;
+                }
+                done.push(vm.runtime.getTargetForStage().variables.done.value);
+            }
+        });
+        results.push(done.indexOf(1));
+    }
+    assert.ok(results[0] > 10);
+    assert.strictEqual(results[1], results[0]);
+});

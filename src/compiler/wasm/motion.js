@@ -443,7 +443,9 @@ class Motion {
         const costume = target.sprite.costumes[target.currentCostume];
         const skin = costume && this.renderer._allSkins[costume.skinId];
         if (this.canFence && skin && drawable._skin === skin && !this.hasUnusualSkins(target.sprite)) {
-            I32[(address + L.TARGET_COSTUMES) >>> 2] = this.getCostumes(target.sprite);
+            // The memory can grow, so don't use I32 for this.
+            const costumes = this.getCostumes(target.sprite);
+            this.store.I32[(address + L.TARGET_COSTUMES) >>> 2] = costumes;
         }
         return true;
     }
@@ -474,10 +476,15 @@ class Motion {
             const site = sites[index];
             if (site.hasRun) {
                 // Blocks that Scratch comes with don't change settings.
-                if (!site.isCore) this.checkSettings();
+                if (!site.isCore) {
+                    this.checkSettings();
+                    // The position of the mouse can depend on something that extensions change.
+                    this.store.updateInput();
+                }
             } else {
                 site.hasRun = true;
                 this.checkFunctions();
+                this.store.updateInput();
             }
             return status;
         };
@@ -485,6 +492,7 @@ class Motion {
             this.flush();
             const status = resumeSite();
             this.checkSettings();
+            this.store.updateInput();
             return status;
         };
     }

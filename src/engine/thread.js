@@ -203,7 +203,7 @@ class Thread {
 
         // compiler data
         // these values only make sense if isCompiled == true
-        this.timer = null;
+        this._timer = null;
         /**
          * The thread's generator.
          * @type {?Generator}
@@ -216,6 +216,18 @@ class Thread {
         this.compiledFunction = null;
         this.executableHat = false;
         this.compatibilityStackFrame = null;
+    }
+
+    /**
+     * When a compiled "wait" block started, or null. Addons change timer.startTime.
+     */
+    get timer () {
+        if (this._timer === null && this.generator && this.generator.getTimer) return this.generator.getTimer();
+        return this._timer;
+    }
+
+    set timer (timer) {
+        this._timer = timer;
     }
 
     /**

@@ -13,8 +13,14 @@ const L = require('./layout');
  * starts, a script waits for something in JavaScript, a script needs more space to be saved, ...
  */
 
-/** How many passes there can be before the sequencer looks at the time */
+/** Go back to JavaScript after so many milliseconds. The sequencer decides whether the frame should go on. */
+const MAX_TIME = 2;
+/** For clocks that stand still, like in tests */
 const MAX_PASSES = 1 << 16;
+/** Look at the time at least once in this many passes. A power of 2 */
+const MAX_UNCHECKED = 8;
+/** If a pass takes more milliseconds than this, look at the time after each one, as some can take much longer. */
+const SLOW_PASS = 0.05;
 
 const RESULT_LIMIT = 0;
 const RESULT_EVENT = 1;
@@ -23,19 +29,23 @@ const RESULT_REDRAW = 3;
 
 /**
  * Makes the module with the function runPasses. Its arguments are the address of a list with addresses of scripts, the
- * length of that list, how many passes there can be, and whether to stop when a redraw was requested. It returns one of
- * RESULT_*.
+ * length of that list, how many passes there can be, whether to stop when a redraw was requested, and when to stop. It
+ * returns one of RESULT_*.
  * @returns {Uint8Array}
  */
 const makeModule = () => {
     const module = new Module();
     const script = new Signature([I32, I32], [I32]);
     module.signatures.push(script);
-    const func = new Func('runPasses', [I32, I32, I32, I32], [I32]);
+    const now = module.import('env', 'now', [], [F64]);
+    const func = new Func('runPasses', [I32, I32, I32, I32, F64, F64], [I32]);
     func.exported = true;
     module.add(func);
 
-    const [list, count, limit, checkRedraw] = [0, 1, 2, 3];
+    const [list, count, limit, checkRedraw, time, endTime] = [0, 1, 2, 3, 4, 5];
+    const interval = func.local(I32);
+    const unchecked = func.local(I32);
+    const newTime = func.local(F64);
     const passes = func.local(I32);
     const end = func.local(I32);
     const next = func.local(I32);
@@ -48,6 +58,7 @@ const makeModule = () => {
     const skip = new Label();
     func.code = [
         op.get(list), op.get(count), op.i32(2), op.i32shl, op.i32add, op.set(end),
+        op.i32(1), op.tee(interval), op.set(unchecked),
         op.loop(pass, VOID,
             op.get(list), op.set(next),
             op.i32(1), op.set(isIdle),
@@ -92,9 +103,21 @@ const makeModule = () => {
             op.get(isIdle), op.if(VOID, [op.i32(RESULT_IDLE), op.return]),
             op.get(checkRedraw), op.i32(0), op.i32load(L.REDRAW), op.i32and,
             op.if(VOID, [op.i32(RESULT_REDRAW), op.return]),
-            op.get(passes), op.get(limit), op.i32ltu, op.brIf(pass)
+            op.get(passes), op.get(limit), op.i32geu, op.if(VOID, [op.i32(RESULT_LIMIT), op.return]),
+            op.get(unchecked), op.i32(1), op.i32sub, op.tee(unchecked), op.brIf(pass),
+
+            op.call(now), op.tee(newTime), op.get(endTime), op.f64ge,
+            op.if(VOID, [op.i32(RESULT_LIMIT), op.return]),
+            // interval = time per pass > SLOW_PASS ? 1 : min(interval * 2, MAX_UNCHECKED)
+            op.i32(1),
+            op.get(interval), op.get(interval), op.i32(MAX_UNCHECKED), op.i32ltu, op.i32shl,
+            op.get(newTime), op.get(time), op.f64sub,
+            op.get(interval), op.f64converts, op.f64(SLOW_PASS), op.f64mul, op.f64gt,
+            op.select, op.tee(interval), op.set(unchecked),
+            op.get(newTime), op.set(time),
+            op.br(pass)
         ),
-        op.i32(RESULT_LIMIT)
+        op.unreachable
     ];
     return module.encode(true);
 };
@@ -104,7 +127,12 @@ class Scheduler {
     constructor (store) {
         this.store = store;
         const module = new WebAssembly.Module(makeModule());
-        const {exports} = new WebAssembly.Instance(module, {env: {memory: store.memory, table: store.table}});
+        const {exports} = new WebAssembly.Instance(module, {env: {
+            memory: store.memory,
+            table: store.table,
+            // Could be replaced later
+            now: () => performance.now()
+        }});
         /** @type {Function} */
         this.runPasses = /** @type {any} */ (exports.runPasses);
         /** Address and size of the list for runPasses */
@@ -116,8 +144,6 @@ class Scheduler {
         /** How many threads wait for others. They are not in the list. */
         this.waiting = 0;
 
-        /** How many passes to do before looking at the time again */
-        this.limit = 16;
         /** Don't try in so many of the next passes */
         this.pause = 0;
 
@@ -201,9 +227,11 @@ class Scheduler {
         store.I32[L.PASSES >>> 2] = 0;
         store.depth = 1;
         store.motion.checkSettings();
-        const limit = Math.min(this.limit, maximum);
+        const time = performance.now();
         try {
-            const result = this.runPasses(this.list, this.indexes.length, limit, checkRedraw ? 1 : 0);
+            const result = this.runPasses(
+                this.list, this.indexes.length, Math.min(maximum, MAX_PASSES), checkRedraw ? 1 : 0, time, time + MAX_TIME
+            );
             this.passes = store.I32[L.PASSES >>> 2];
             if (result === RESULT_IDLE) {
                 this.isIdle = true;
@@ -228,17 +256,6 @@ class Scheduler {
             store.motion.flush();
         }
         return true;
-    }
-
-    /**
-     * @param {number} time How long run() took in milliseconds
-     */
-    adjust (time) {
-        if (time < 1) {
-            this.limit = Math.min(MAX_PASSES, this.limit * 2);
-        } else if (time > 2) {
-            this.limit = Math.max(1, this.limit >>> 1);
-        }
     }
 }
 
