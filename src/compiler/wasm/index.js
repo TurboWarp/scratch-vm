@@ -163,6 +163,7 @@ class RunningScript {
             throw e;
         } finally {
             store.depth = 0;
+            store.motion.flush();
         }
     }
 
@@ -189,6 +190,7 @@ class RunningScript {
             store.I32[L.CURRENT >>> 2] = oldAddress;
             store.I32[L.SP >>> 2] = oldPointer;
             store.I32[L.SP_LIMIT >>> 2] = oldLimit;
+            store.motion.flush();
         }
     }
 
@@ -198,6 +200,7 @@ class RunningScript {
      */
     enter () {
         const {store, address} = this;
+        store.motion.checkSettings();
         if (address === 0) {
             store.I32[L.SP >>> 2] = 0;
             store.I32[L.SP_LIMIT >>> 2] = 0;
@@ -479,6 +482,7 @@ const createEnvironment = (store, sites) => {
 
         resumeSite: step
     };
+    store.motion.watchSites(control, sites);
 
     return {
         store,
@@ -508,8 +512,12 @@ const createEnvironment = (store, sites) => {
  * @returns {Function}
  */
 const createBlockFunction = (env, definition) => {
-    const func = definition.make(env);
     const {store} = env;
+    const run = definition.make(env);
+    const func = definition.ignoresMotion ? run : (T, a, b) => {
+        store.motion.flush();
+        return run(T, a, b);
+    };
     if (definition.result === 's') {
         return (T, a, b) => {
             const string = func(T, a, b);
@@ -564,9 +572,11 @@ class WasmScript {
             const oldAddress = store.I32[L.CURRENT >>> 2];
             store.I32[L.CURRENT >>> 2] = 0;
             store.depth++;
+            store.motion.checkSettings();
             try {
                 func(address);
             } finally {
+                store.motion.flush();
                 store.depth--;
                 store.I32[L.CURRENT >>> 2] = oldAddress;
             }

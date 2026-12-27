@@ -7,6 +7,7 @@ const {I32, F64, VOID, Label, Func, Module, op} = require('./encoder');
 const {functions, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const blocks = require('./blocks');
+const motion = require('./motion-functions');
 const L = require('./layout');
 
 /** @typedef {import('../intermediate').IntermediateInput} IntermediateInput */
@@ -98,13 +99,13 @@ class WasmGenerator {
     // Used by functions.js
 
     /**
-     * @param {string} name Name of something in functions.js
+     * @param {string} name Name of something in functions.js or motion-functions.js
      * @returns {Func}
      */
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
-        const definition = functions[name];
+        const definition = functions[name] || motion.functions[name];
         const func = new Func(name, definition.params, definition.results);
         this.used.set(name, func);
         this.module.add(func);
@@ -155,6 +156,8 @@ class WasmGenerator {
     addressOf (variable) {
         if (variable.scope === 'other') {
             const other = this.store.getTarget(variable.target);
+            // The address is part of the code now
+            other.keep = true;
             return {base: op.i32(0), offset: this.store.addressOf(other, this.store.addVariable(other, variable.id))};
         }
         const isStage = variable.scope === 'stage' || this.target === this.stage;
@@ -196,6 +199,19 @@ class WasmGenerator {
         }
         this.ofVariables.set(input, result);
         return result;
+    }
+
+    /**
+     * @param {string} name Name of a sprite or _stage_
+     * @returns {number} Address of the original target, 0 if it doesn't exist (yet).
+     */
+    addressOfTarget (name) {
+        const target = name === '_stage_' ? this.stage : this.store.runtime.getSpriteTargetByName(name);
+        if (!target) return 0;
+        const memory = this.store.getTarget(target);
+        // The address is part of the code now
+        memory.keep = true;
+        return memory.address;
     }
 
     /**
@@ -1266,6 +1282,8 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64 for numbers and values, i32 for booleans
      */
     jsInput (input) {
+        const quick = motion.compileInput(this, input);
+        if (quick) return quick;
         const definition = blocks.inputs[input.opcode];
         const args = this.jsArguments(input, definition);
         const before = this.prepareForDefinition(definition);
@@ -1818,7 +1836,11 @@ class FunctionGenerator {
             this.usedModulo = false;
             const code = this.jsStacked(block);
             if (!this.usedModulo) return code;
-            return [code, op.get(0), op.call(generator.js('resetInterpolation'))];
+            return [
+                code,
+                op.i32(0), op.i32load(L.INTERPOLATION),
+                op.if(VOID, [op.get(0), op.call(generator.js('resetInterpolation'))])
+            ];
         }
         }
 
@@ -1828,6 +1850,8 @@ class FunctionGenerator {
 
     /** @param {any} block */
     jsStacked (block) {
+        const quick = motion.compileStacked(this, block);
+        if (quick) return quick;
         const definition = blocks.stacked[block.opcode];
         if (definition.notStage && this.generator.target.isStage) return [];
         const args = this.jsArguments(block, definition);

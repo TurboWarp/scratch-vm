@@ -4,6 +4,8 @@ const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
 const Cast = require('../../util/cast');
 const log = require('../../util/log');
+const {Motion} = require('./motion');
+const {WasmRenderedTarget} = require('./target');
 const L = require('./layout');
 const {globalState} = require('../jsexecute');
 
@@ -120,6 +122,8 @@ class TargetMemory {
         this.chunks = [];
         /** @type {Map<string, any>} Attached variables by ID */
         this.variables = new Map();
+        /** Never free the address, because it is in the code of other targets' scripts. */
+        this.keep = false;
     }
 }
 
@@ -181,11 +185,14 @@ class Store {
         this.setTime(runtime.currentMSecs);
         /** How many scripts are currently on the stack */
         this.depth = 0;
+
+        this.motion = new Motion(this);
     }
 
     refreshViews () {
         const buffer = this.memory.buffer;
         this.F64 = new Float64Array(buffer);
+        this.F32 = new Float32Array(buffer);
         this.I32 = new Int32Array(buffer);
         this.U32 = new Uint32Array(buffer);
         this.U16 = new Uint16Array(buffer);
@@ -629,6 +636,9 @@ class Store {
         const index = this.freeTargets.length > 0 ? /** @type {number} */ (this.freeTargets.pop()) : this.targets.length;
         this.targets[index] = memory;
         this.I32[(address + L.TARGET_INDEX) >>> 2] = index;
+        // The option could have been switched on after this target was made.
+        if (!(target instanceof WasmRenderedTarget)) WasmRenderedTarget.convert(target);
+        target.moveProperties(this, address);
         Object.defineProperty(target, '_wasmMemory', {value: memory, writable: true, configurable: true});
 
         for (const id of Object.keys(target.variables)) {
@@ -709,17 +719,21 @@ class Store {
      * Call this when no scripts are running.
      */
     cleanUp () {
+        this.motion.checkFunctions();
         if (this.depth !== 0) return;
         if (this.targetsToFree.length > 0) {
             for (const memory of this.targetsToFree) {
                 if (memory.target._wasmMemory !== memory) continue;
+                memory.target.detach();
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
-                for (const chunk of memory.chunks) this.free(chunk);
+                if (!memory.keep) {
+                    for (const chunk of memory.chunks) this.free(chunk);
+                    this.free(memory.address);
+                }
                 const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
                 // @ts-ignore
                 this.targets[index] = null;
                 this.freeTargets.push(index);
-                this.free(memory.address);
                 memory.target._wasmMemory = null;
             }
             this.targetsToFree = [];

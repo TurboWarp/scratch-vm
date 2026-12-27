@@ -196,6 +196,7 @@ class Scheduler {
         store.I32[L.EVENT >>> 2] = 0;
         store.I32[L.PASSES >>> 2] = 0;
         store.depth = 1;
+        store.motion.checkSettings();
         const limit = Math.min(this.limit, maximum);
         try {
             const result = this.runPasses(this.list, this.indexes.length, limit, checkRedraw ? 1 : 0);
@@ -220,6 +221,7 @@ class Scheduler {
         } finally {
             store.depth = 0;
             store.I32[L.CURRENT >>> 2] = 0;
+            store.motion.flush();
         }
         return true;
     }

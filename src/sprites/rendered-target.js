@@ -16,6 +16,7 @@ class RenderedTarget extends Target {
      */
     constructor (sprite, runtime) {
         super(runtime, sprite.blocks);
+        this.initProperties();
 
         /**
          * Reference to the sprite that this is a render of.
@@ -174,6 +175,12 @@ class RenderedTarget extends Target {
         this.onTargetVisualChange = null;
 
         this.interpolationData = null;
+    }
+
+    /**
+     * Runs in the constructor before any property is set. For subclasses that store some of them elsewhere.
+     */
+    initProperties () {
     }
 
     /**
