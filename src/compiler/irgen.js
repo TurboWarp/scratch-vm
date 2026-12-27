@@ -58,8 +58,39 @@ const parseProcedureCode = variant => variant.substring(1);
  */
 const parseIsWarp = variant => variant.charAt(0) === 'W';
 
+/**
+ * Things about the whole project that only some blocks need. They stay the same while a script and its custom blocks are
+ * compiled, so all of their ScriptTreeGenerators share one of these.
+ */
+class ProjectInfo {
+    constructor (runtime) {
+        /** @private */
+        this.runtime = runtime;
+        /** @type {Set<string>|null} */
+        this._specialNames = null;
+        /** @type {import('./wasm/text-uses').TextUses|null} */
+        this._textUses = null;
+    }
+
+    /** Names of costumes and sounds that numbers have to be compared with, see getSpecialNames() */
+    get specialNames () {
+        if (this._specialNames === null) this._specialNames = getSpecialNames(this.runtime);
+        return this._specialNames;
+    }
+
+    /** See ScriptTreeGenerator.needsText() */
+    get textUses () {
+        if (this._textUses === null) this._textUses = getTextUses(this.runtime);
+        return this._textUses;
+    }
+}
+
 class ScriptTreeGenerator {
-    constructor (thread) {
+    /**
+     * @param {import("../engine/thread")} thread
+     * @param {ProjectInfo} [projectInfo]
+     */
+    constructor (thread, projectInfo = new ProjectInfo(thread.target.runtime)) {
         /** @private */
         this.thread = thread;
         /** @private */
@@ -86,20 +117,8 @@ class ScriptTreeGenerator {
 
         this.usesTimer = false;
 
-        /**
-         * Names of costumes and sounds that numbers have to be compared with, see getSpecialNames(). null until it's
-         * necessary.
-         * @type {Set.<string>|null}
-         * @private
-         */
-        this.specialNames = null;
-
-        /**
-         * See needsText()
-         * @type {import('./wasm/text-uses').TextUses|null}
-         * @private
-         */
-        this.textUses = null;
+        /** @private */
+        this.projectInfo = projectInfo;
 
         this.oldCompilerStub = (
             oldCompilerCompatiblity.enabled ?
@@ -156,8 +175,7 @@ class ScriptTreeGenerator {
         const numConstant = +constant;
         const mustPreserve = () => {
             if (!preserveStrings) return false;
-            if (this.specialNames === null) this.specialNames = getSpecialNames(this.runtime);
-            return this.specialNames.has(constant);
+            return this.projectInfo.specialNames.has(constant);
         };
 
         if (!Number.isNaN(numConstant) && (constant.trim() !== '' || constant.includes('\t'))) {
@@ -207,8 +225,7 @@ class ScriptTreeGenerator {
      */
     needsText (use) {
         if (!this.runtime.compilerOptions.wasm) return true;
-        if (this.textUses === null) this.textUses = getTextUses(this.runtime);
-        return this.textUses.text.has(use);
+        return this.projectInfo.textUses.text.has(use);
     }
 
     /**
@@ -1497,6 +1514,8 @@ class IRGenerator {
         this.procedures = {};
 
         this.analyzedProcedures = new Set();
+
+        this.projectInfo = new ProjectInfo(thread.target.runtime);
     }
 
     addProcedureDependencies (dependencies) {
@@ -1557,7 +1576,10 @@ class IRGenerator {
      * @returns {IntermediateRepresentation} Intermediate representation.
      */
     generate () {
-        const entry = this.generateScriptTree(new ScriptTreeGenerator(this.thread), this.thread.topBlock);
+        const entry = this.generateScriptTree(
+            new ScriptTreeGenerator(this.thread, this.projectInfo),
+            this.thread.topBlock
+        );
 
         // Compile any required procedures.
         // As procedures can depend on other procedures, this process may take several iterations.
@@ -1573,7 +1595,7 @@ class IRGenerator {
                     this.addProcedureDependencies(result.dependedProcedures);
                 } else {
                     const isWarp = parseIsWarp(procedureVariant);
-                    const generator = new ScriptTreeGenerator(this.thread);
+                    const generator = new ScriptTreeGenerator(this.thread, this.projectInfo);
                     generator.setProcedureVariant(procedureVariant);
                     if (isWarp) generator.enableWarp();
                     const compiledProcedure = this.generateScriptTree(generator, definitionId);
