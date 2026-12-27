@@ -240,7 +240,7 @@ const functions = {
         }
     },
 
-    // (address of color, saturation, and brightness from 0 to 100) -> 0xRRGGBB. The color has to be finite.
+    // (address of color, saturation, and brightness from 0 to 100) -> 0xRRGGBB. All have to be finite.
     // Color.hsvToRgb
     hsvToColor: {
         params: [I32], results: [I32],
@@ -397,7 +397,9 @@ const functions = {
 
                 op.get(3), op.i32(PEN_PARAMS.indexOf('transparency')), op.i32eq,
                 op.if(VOID, [self, op.call(m.use('penUpdateAlpha')), op.return]),
-                self, op.f64load(L.PEN_COLOR), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz,
+                // The other ones can be NaN too, for example after changing the shade by 0 / 0
+                self, op.f64load(L.PEN_COLOR), self, op.f64load(L.PEN_SATURATION), op.f64add,
+                self, op.f64load(L.PEN_BRIGHTNESS), op.f64add, op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz,
                 op.ifUnlikely(VOID, [self, op.get(1), op.i32(0), op.get(3), op.call(m.js('penSetParamSlow')), op.return]),
                 self, self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('hsvToColor')),
                 op.call(m.use('penSetDrawnColor')),
