@@ -453,7 +453,7 @@ const helpers = {
         }
     },
     // For values that are not strings or finite numbers
-    otherToString: {params: '', result: 'i', make: ({store, arg}) => () => store.string(`${arg(0)}`)},
+    otherToString: {params: '', result: 'i', make: ({store, arg}) => () => store.string('' + arg(0))},
     otherToNumber: {params: '', result: 'f', make: ({arg}) => () => +arg(0)},
     otherToBoolean: {params: '', result: 'i', make: ({arg}) => () => Cast.toBoolean(arg(0))},
     toColor: {

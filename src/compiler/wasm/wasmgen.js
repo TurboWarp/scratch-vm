@@ -75,7 +75,8 @@ class WasmGenerator {
         this.target = target;
         this.stage = store.runtime.getTargetForStage();
         this.memory = store.getTarget(target);
-        this.stageMemory = store.getTarget(this.stage);
+        // Tests don't always have a stage
+        this.stageMemory = this.stage ? store.getTarget(this.stage) : this.memory;
         this.scripts = scripts;
         this.procedures = procedures;
         /** @type {Map<IntermediateInput, any>} */
@@ -664,6 +665,15 @@ class FunctionGenerator {
     // --- Inputs ---
 
     /**
+     * @param {IntermediateInput} input
+     * @returns {boolean} true if evaluating this input can stop the function early
+     */
+    canExit (input) {
+        // Hats pause before each custom block
+        return this.analysis.canExit(input) || (this.isInHat && this.analysis.effectsOf(input).calls.size > 0);
+    }
+
+    /**
      * Compile several inputs. If a later one can pause, the values of earlier ones are saved.
      * @param {Array<[IntermediateInput, string]>} inputs Inputs with types, see input()
      * @returns {any[]} code for each of them
@@ -671,7 +681,7 @@ class FunctionGenerator {
     operands (inputs) {
         let lastExit = -1;
         inputs.forEach(([input], i) => {
-            if (this.analysis.canExit(input)) lastExit = i;
+            if (this.canExit(input)) lastExit = i;
         });
         return inputs.map(([input, type], i) => {
             const code = this.input(input, type);
@@ -1010,7 +1020,7 @@ class FunctionGenerator {
         case InputOpcode.OP_OR: {
             const isAnd = input.opcode === InputOpcode.OP_AND;
             const left = this.boolean(inputs.left);
-            if (this.analysis.canExit(inputs.right)) {
+            if (this.canExit(inputs.right)) {
                 const result = this.savedTemporary(I32);
                 this.before.push(this.atom([left, op.set(result)]));
                 this.before.push(this.ifAtom([op.get(result), isAnd ? [] : op.i32eqz], () => {

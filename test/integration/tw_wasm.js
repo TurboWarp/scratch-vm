@@ -169,3 +169,39 @@ test('endless recursion', async () => {
         assert.strictEqual(states[3].threads.length, 1);
     }
 });
+
+same('values that Scratch does not know', [{variables: {}, lists: {l: []}}, {
+    scripts: [[
+        flag(),
+        ...['undefined', 'null', 'object', 'array', 'empty', 'nan', 'zero', 'true'].flatMap(kind => {
+            const value = () => block('test_reportRaw', {KIND: kind});
+            // Searching for arrays doesn't find equal arrays in JavaScript.
+            const find = kind === 'array' ? 1 : value();
+            return [
+                addToList('l', value()),
+                addToList('l', block('operator_join', {STRING1: value(), STRING2: '!'})),
+                addToList('l', block('operator_add', {NUM1: value(), NUM2: 0.5})),
+                addToList('l', block('operator_equals', {OPERAND1: value(), OPERAND2: value()})),
+                addToList('l', block('operator_lt', {OPERAND1: value(), OPERAND2: 'n'})),
+                addToList('l', block('operator_gt', {OPERAND1: value(), OPERAND2: 0})),
+                addToList('l', block('operator_not', {OPERAND: value()})),
+                addToList('l', block('data_itemoflist', {INDEX: value()}, {LIST: 'l'})),
+                addToList('l', block('data_itemnumoflist', {ITEM: find}, {LIST: 'l'}))
+            ];
+        })
+    ]]
+}], state => assert.strictEqual(state.targets[0]['list l'].length, 72), {frames: 5});
+
+same('order of inputs in hats that use custom blocks', [{variables: {calls: 0, a: 1}}, {
+    scripts: [count, [
+        block('test_whenEdge', {A: block('operator_equals', {
+            OPERAND1: block('operator_join', {STRING1: variable('a'), STRING2: call('count')}),
+            OPERAND2: '15'
+        })}),
+        block('test_command', {A: 'started'})
+    ], [
+        flag(), block('control_repeat', {TIMES: 9, SUBSTACK: [
+            setVariable('a', 2), block('control_wait', {DURATION: 0}), setVariable('a', 1)
+        ]})
+    ]]
+}], () => {});

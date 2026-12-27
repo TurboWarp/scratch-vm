@@ -654,6 +654,8 @@ class Store {
      * @returns {{id: string, type: string, chunk: number, offset: number}} slot
      */
     addVariable (memory, id) {
+        // The compiler also uses null, which means the variable with the ID "null".
+        id = String(id);
         const variable = memory.target.variables[id];
         if (!variable) throw new Error(`wasm: variable ${id} does not exist`);
         const existing = memory.layout.slots.get(id);

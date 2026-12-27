@@ -79,7 +79,7 @@ const moveItems = (f, to, from, count) => {
 
 /**
  * @param {any} m
- * @param {Func} f
+ * @param {import('./encoder').Func} f
  * @param {boolean} isCos
  */
 const makeTrig = (m, f, isCos) => {
@@ -119,7 +119,7 @@ const makeTrig = (m, f, isCos) => {
     ];
 };
 
-/** @type {Record<string, {params: number[], results: number[], make: (m: any, f: Func) => any}>} */
+/** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
 const functions = {
     // Scratch's conversion to number. Never returns NaN.
     toNumber: {
