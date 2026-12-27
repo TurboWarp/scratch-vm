@@ -61,13 +61,12 @@ const isSupported = () => {
 };
 
 /**
- * Same as waitThreads() in jsexecute
  * @param {any} runtime
- * @param {any[]} threads What the script waits for
- * @param {any} thread The script's thread
- * @returns {boolean}
+ * @param {any[]} threads
+ * @returns {'done'|'running'|'waiting'} What a script that waits for these threads has to know. waiting means that all of
+ * them are waiting for something themselves.
  */
-const isStillWaiting = (runtime, threads, thread) => {
+const getStateOfThreads = (runtime, threads) => {
     const allThreads = runtime.threads;
     let anyRunning = false;
     for (let i = 0; i < threads.length; i++) {
@@ -76,13 +75,25 @@ const isStillWaiting = (runtime, threads, thread) => {
             break;
         }
     }
-    if (!anyRunning) return false;
+    if (!anyRunning) return 'done';
 
     for (let i = 0; i < threads.length; i++) {
-        if (!runtime.isWaitingThread(threads[i])) return true;
+        if (!runtime.isWaitingThread(threads[i])) return 'running';
     }
-    thread.status = 3; // STATUS_YIELD_TICK
-    return true;
+    return 'waiting';
+};
+
+/**
+ * Same as waitThreads() in jsexecute
+ * @param {any} runtime
+ * @param {any[]} threads What the script waits for
+ * @param {any} thread The script's thread
+ * @returns {boolean}
+ */
+const isStillWaiting = (runtime, threads, thread) => {
+    const state = getStateOfThreads(runtime, threads);
+    if (state === 'waiting') thread.status = 3; // STATUS_YIELD_TICK
+    return state !== 'done';
 };
 
 /**
@@ -141,6 +152,14 @@ class RunningScript {
         return false;
     }
 
+    /**
+     * @returns {boolean} Whether next() would only find out again that other scripts are still running
+     */
+    isWaitingForRunning () {
+        return this.waitingFor !== null &&
+            getStateOfThreads(this.store.runtime, this.waitingFor) === 'running';
+    }
+
     next () {
         if (this.finished) return DONE;
         const {store} = this;
@@ -150,7 +169,11 @@ class RunningScript {
         ) {
             return NOT_DONE;
         }
-        if (this.isWaiting()) return NOT_DONE;
+        if (this.isWaiting()) {
+            // The status could have just changed. That can matter to scripts that wait for this one.
+            this.isIdle = this.thread.status === 0; // STATUS_RUNNING
+            return NOT_DONE;
+        }
         if (store.depth !== 0) return this.nextNested();
 
         store.currentScript = this;
@@ -480,8 +503,8 @@ const createEnvironment = (store, sites) => {
                 if (!isStillWaiting(runtime, threads, globalState.thread)) return 0;
                 script.waitingFor = threads;
                 store.noteEvent();
-                // If the other scripts don't do anything there is no reason to check again.
-                return STATUS_IDLE;
+                // If the other scripts don't do anything there is no reason to check again. See next()
+                return globalState.thread.status === 0 /* STATUS_RUNNING */ ? STATUS_IDLE : STATUS_PAUSED;
             }
 
             Object.assign(inputs, site.fields);

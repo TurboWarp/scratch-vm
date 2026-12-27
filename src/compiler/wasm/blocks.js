@@ -4,7 +4,6 @@ const {StackOpcode, InputOpcode} = require('../enums');
 const L = require('./layout');
 const Cast = require('../../util/cast');
 const Trig = require('../../util/tw-trig');
-const L = require('./layout');
 
 /**
  * @fileoverview Blocks that generated WebAssembly runs by calling JavaScript.

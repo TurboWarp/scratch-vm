@@ -280,8 +280,9 @@ test('garbage collection', () => {
     // Paused scripts
     const buffer = store.alloc(64);
     store.U8.fill(0, buffer, buffer + 64);
-    store.write(buffer + 16, 'paused');
-    store.threads.add({buffer, used: 24});
+    store.write(buffer + L.SCRIPT_HEADER + 16, 'paused');
+    store.I32[(buffer + L.SCRIPT_USED) >>> 2] = L.SCRIPT_HEADER + 24;
+    store.addScript({address: buffer});
     store.write(L.RESULT, 'returned');
     // Variables that were added later
     target.variables.later = Variable.create('later', 'later', '', false);
@@ -318,7 +319,7 @@ test('garbage collection', () => {
         assert.deepStrictEqual(js.value, ['in an array']);
         assert.strictEqual(store.strings[constant], 'a constant');
         assert.strictEqual(store.constant('a constant'), constant);
-        assert.strictEqual(store.read(buffer + 16), 'paused');
+        assert.strictEqual(store.read(buffer + L.SCRIPT_HEADER + 16), 'paused');
         assert.strictEqual(store.read(L.RESULT), 'returned');
         for (let i = 0; i < 100; i++) assert.strictEqual(target.variables[`later${i}`].value, `late text ${i}`);
         for (let i = 0; i < 1000; i++) assert.strictEqual(store.strings[store.integers[i]], String(i));

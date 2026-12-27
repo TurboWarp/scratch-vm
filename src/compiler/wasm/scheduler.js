@@ -157,8 +157,10 @@ class Scheduler {
             ) {
                 return false;
             }
-            if (script.isWaiting()) {
-                if (thread.status === 0 /* STATUS_RUNNING */) this.waiting++;
+            if (script.waitingFor !== null) {
+                // If something about it is going to change, then other scripts could have to know that.
+                if (!script.isWaitingForRunning()) return false;
+                this.waiting++;
                 continue;
             }
             I32[(this.list >>> 2) + indexes.length] = script.address;

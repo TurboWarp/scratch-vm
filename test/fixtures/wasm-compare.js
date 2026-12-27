@@ -407,26 +407,12 @@ const run = async (json, useWasm, options = {}) => {
         return seed / 2147483647;
     };
     // Every frame runs all threads the same number of times. If scripts ask, a lot of time has passed.
-    let passesLeft = 0;
-    let isInScript = false;
-    const {sequencer} = runtime;
-    sequencer.timer = {
-        start () {
-            passesLeft = passes;
-        },
-        timeElapsed () {
-            return !isInScript && passesLeft-- > 0 ? 0 : 1000;
-        }
+    runtime.sequencer.passLimit = passes;
+    runtime.sequencer.timer = {
+        start () {},
+        timeElapsed: () => 1000
     };
-    const {stepThread} = sequencer;
-    sequencer.stepThread = function (thread) {
-        isInScript = true;
-        try {
-            stepThread.call(this, thread);
-        } finally {
-            isInScript = false;
-        }
-    };
+    runtime.currentStepTime = Infinity;
     let compileErrors = 0;
     vm.on('COMPILE_ERROR', (target, error) => {
         compileErrors++;
@@ -465,7 +451,8 @@ const run = async (json, useWasm, options = {}) => {
         states.push({
             targets: runtime.targets.map(readTarget),
             threads: runtime.threads.map(i => ({
-                top: i.topBlock,
+                // Some IDs are random
+                top: Object.keys(i.target.blocks._blocks).indexOf(i.topBlock),
                 target: runtime.targets.indexOf(i.target),
                 status: i.status
             })),

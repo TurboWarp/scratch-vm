@@ -338,3 +338,22 @@ same('custom blocks that set variables on the right side of "and" and "or"', [{v
 }], state => {
     assert.deepStrictEqual(state.log.map(i => i.slice(1)), [[true, 1], [false, 1], [true, 1], [false, 2]]);
 }, {frames: 3});
+
+const whenReceived = name => block('event_whenbroadcastreceived', {}, {BROADCAST_OPTION: name});
+
+for (const passes of [1, 2, 3, 5]) {
+    same(`scripts that wait for waiting scripts, ${passes} times per frame`, [{variables: {i: 0}, broadcasts: ['one', 'two']}, {
+        scripts: [
+            [flag(), block('event_broadcastandwait', {BROADCAST_INPUT: 'one'}), changeVariable('i', 100)],
+            [whenReceived('one'), block('event_broadcastandwait', {BROADCAST_INPUT: 'two'}), changeVariable('i', 10)],
+            [whenReceived('two'), block('test_yields', {N: 3}), block('test_promiseCommand', {FRAMES: 2}),
+                changeVariable('i', 1)],
+            [flag(), block('control_wait_until', {
+                CONDITION: block('operator_gt', {OPERAND1: variable('i'), OPERAND2: 10})
+            }), block('test_command', {A: variable('i')})]
+        ]
+    }], state => {
+        assert.strictEqual(state.log.length, 1);
+        assert.strictEqual(state.targets[0]['variable i'], 111);
+    }, {frames: 12, passes});
+}
