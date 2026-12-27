@@ -142,7 +142,12 @@ class WasmGenerator {
         this.procedures = procedures;
         /** @type {Map<IntermediateInput, any>} */
         this.ofVariables = new Map();
-        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input));
+        /**
+         * Extensions listen for moving sprites or replaced a function for that. Then all blocks that move something are
+         * done by JavaScript in the same way as in jsgen.js, and can read and write any variable.
+         */
+        this.hasForeignCode = !!store.runtime.wasmHasForeignCode;
+        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input), this.hasForeignCode);
         this.loopAnalysis = new LoopAnalysis(procedures);
         this.module = new Module();
         /** @type {Map<string, Func>} */
@@ -2233,7 +2238,9 @@ class FunctionGenerator {
     /** @param {import('./blocks').BlockDefinition} definition */
     prepareForDefinition (definition) {
         if (definition.touches === 'read') return this.prepareFor(READ_ALL);
-        if (definition.touches === 'write') return this.prepareFor(WRITE_ALL);
+        if (definition.touches === 'write' || (definition.moves && this.generator.hasForeignCode)) {
+            return this.prepareFor(WRITE_ALL);
+        }
         return [];
     }
 
@@ -3175,7 +3182,7 @@ class FunctionGenerator {
 
     /** @param {any} block */
     jsStacked (block) {
-        const quick = motion.compileStacked(this, block);
+        const quick = this.generator.hasForeignCode ? null : motion.compileStacked(this, block);
         if (quick) return quick;
         const definition = blocks.stacked[block.opcode];
         if (definition.notStage && this.generator.target.isStage) return [];
@@ -3206,9 +3213,11 @@ class FunctionGenerator {
             this.before.push(this.atom([op.get(0), op.call(generator.js(name)), op.set(saved)]));
             return op.get(saved);
         };
-        const set = (newOpcode, ...values) => [
-            op.get(0), values, op.call(generator.jsBlock('stacked', newOpcode, blocks.stacked[newOpcode]))
-        ];
+        const set = (newOpcode, ...values) => {
+            const definition = blocks.stacked[newOpcode];
+            const before = this.prepareForDefinition(definition);
+            return [op.get(0), values, before, op.call(generator.jsBlock('stacked', newOpcode, definition))];
+        };
         if (opcode === StackOpcode.LOOKS_SIZE_CHANGE) {
             const size = read('sizeOf');
             return set(StackOpcode.LOOKS_SIZE_SET, [size, this.number(input), op.f64add]);

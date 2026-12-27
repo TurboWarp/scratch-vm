@@ -980,7 +980,7 @@ class Store {
      * Call this when no scripts are running.
      */
     cleanUp () {
-        this.motion.checkFunctions();
+        this.motion.beforeFrame();
         if (this.depth !== 0) return;
         if (this.targetsToFree.length > 0) {
             for (const memory of this.targetsToFree) {

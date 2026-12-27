@@ -480,6 +480,8 @@ class Runtime extends EventEmitter {
          * @type {import('../compiler/wasm/store').Store|null}
          */
         this.wasmStore = null;
+        /** An extension listens for moving sprites or replaced a function for that. See hasForeignCode in wasmgen.js */
+        this.wasmHasForeignCode = false;
 
         this.debug = false;
 
@@ -2313,6 +2315,7 @@ class Runtime extends EventEmitter {
         // The next project gets new memory
         if (this.wasmStore) this.wasmStore.touching.disconnect();
         this.wasmStore = null;
+        this.wasmHasForeignCode = false;
         this.extensionStorage = {};
         // tw: explicitly emit a MONITORS_UPDATE instead of relying on implicit behavior of _step()
         if (!this._monitorState.empty()) {
@@ -2479,6 +2482,7 @@ class Runtime extends EventEmitter {
     greenFlag () {
         this.stopAll();
         this.emit(Runtime.PROJECT_START);
+        if (this.wasmStore) this.wasmStore.motion.beforeFrame();
         this.updateCurrentMSecs();
         this.ioDevices.clock.resetProjectTimer();
         this.targets.forEach(target => target.clearEdgeActivatedValues());
@@ -2591,6 +2595,7 @@ class Runtime extends EventEmitter {
             this.profiler.start(stepThreadsProfilerId);
         }
         this.emit(Runtime.BEFORE_EXECUTE);
+        if (this.wasmStore) this.wasmStore.updateInput();
         const doneThreads = this.sequencer.stepThreads();
         if (this.profiler !== null) {
             this.profiler.stop();

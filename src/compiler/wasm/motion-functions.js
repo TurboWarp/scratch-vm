@@ -336,6 +336,18 @@ const functions = {
         }
     },
 
+    // (target, number starting from 1): Scratch3LooksBlocks._setCostume
+    setCostumeNumber: {
+        params: [I32, F64], results: [],
+        make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz, self, op.i32load(L.TARGET_COSTUMES), op.i32eqz, op.i32or,
+            op.ifUnlikely(VOID, [
+                self, op.get(1), op.call(m.js('setCostumeNumberSlow')), op.i32eqz, op.if(VOID, op.return)
+            ]),
+            self, op.get(1), op.f64(1), op.f64sub, op.call(m.use('setCostume'))
+        ]
+    },
+
     // (target, something that is not a number): Scratch3LooksBlocks._setCostume
     setCostumeByName: {
         params: [I32, F64], results: [],
@@ -446,7 +458,7 @@ const functions = {
         ]
     },
 
-    // (target, index in EFFECTS, value that is already clamped): RenderedTarget.setEffect
+    // (target, index in EFFECTS, value): clampEffect in the looks blocks and RenderedTarget.setEffect
     setEffect: {
         params: [I32, I32, F64], results: [],
         make: m => [
@@ -454,6 +466,10 @@ const functions = {
             op.ifUnlikely(VOID, [
                 self, op.get(1), op.get(2), op.call(m.js('setEffectSlow')), op.i32eqz, op.if(VOID, op.return)
             ]),
+            op.get(1), op.i32(EFFECTS.indexOf('ghost')), op.i32eq,
+            op.if(VOID, [op.get(2), op.f64(0), op.f64max, op.f64(100), op.f64min, op.set(2)]),
+            op.get(1), op.i32(EFFECTS.indexOf('brightness')), op.i32eq,
+            op.if(VOID, [op.get(2), op.f64(-100), op.f64max, op.f64(100), op.f64min, op.set(2)]),
             self, op.get(1), op.i32(3), op.i32shl, op.i32add, op.get(2), op.f64store(L.TARGET_EFFECTS),
             self, op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.call(m.use('markDirty'))
         ]
@@ -475,6 +491,10 @@ const functions = {
     moveSteps: {
         params: [I32, F64], results: [],
         make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
+            op.ifUnlikely(VOID, [
+                self, op.get(1), op.call(m.js('moveStepsSlow')), op.i32eqz, op.if(VOID, op.return)
+            ]),
             self, op.f64load(L.TARGET_TURNED), self, op.f64load(L.TARGET_DIRECTION), op.f64ne,
             op.if(VOID, [self, op.call(m.js('turned'))]),
             self,
@@ -693,13 +713,28 @@ const functions = {
         ])
     },
 
-    // WasmPenState._calculate
+    // calculatePenColor in target.js
     penCalculate: {
         params: [I32], results: [],
         make: m => [
             self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
             self, op.i32load(L.PEN_SOURCE), self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('colorToHsv')),
             self, self, op.f64load(L.PEN_BRIGHTNESS), op.f64(2), op.f64div, op.f64store(L.PEN_SHADE)
+        ]
+    },
+
+    // (target, value): Scratch3PenBlocks._setPenColorToColor
+    penSetColorValue: {
+        params: [I32, F64], results: [],
+        make: m => [
+            self, op.i32load(L.PEN_READY), op.i32eqz,
+            op.ifUnlikely(VOID, [
+                storeArg(0, op.get(1)), self, op.call(m.js('penSetColorValueSlow')), op.return
+            ]),
+            self,
+            op.get(1), op.get(1), op.f64eq,
+            op.if(F64, op.get(1), [op.get(1), op.call(m.use('colorToNumber'))]),
+            op.call(m.use('penSetColor'))
         ]
     },
 
@@ -958,16 +993,6 @@ const setLegacy = (name, bits) => (func, {inputs}) => [
 ];
 
 /**
- * Same as clampEffect in the looks blocks.
- * @param {string} effect
- * @param {any} value code
- */
-const clampEffect = (effect, value) => {
-    if (effect !== 'ghost' && effect !== 'brightness') return value;
-    return [value, op.f64(effect === 'ghost' ? 0 : -100), op.f64max, op.f64(100), op.f64min];
-};
-
-/**
  * Commands.
  * @type {Record<string, (func: any, block: any) => any>} Makes code. null if JavaScript has to do it.
  */
@@ -1015,7 +1040,7 @@ const stacked = {
     ],
     [StackOpcode.LOOKS_COSTUME_SET]: (func, {inputs: {costume}}) => {
         const {generator} = func;
-        const set = [op.f64(1), op.f64sub, op.call(generator.use('setCostume'))];
+        const set = op.call(generator.use('setCostumeNumber'));
         if (func.kind(costume) === 'n') return [self, func.number(costume), set];
         const value = func.temporary(F64);
         return [
@@ -1033,7 +1058,7 @@ const stacked = {
         const index = EFFECTS.indexOf(effect);
         if (index === -1) return null;
         return [
-            self, op.i32(index), clampEffect(effect, func.number(value)), op.call(func.generator.use('setEffect'))
+            self, op.i32(index), func.number(value), op.call(func.generator.use('setEffect'))
         ];
     },
     [StackOpcode.LOOKS_EFFECT_CHANGE]: (func, {inputs: {effect, value}}) => {
@@ -1041,27 +1066,18 @@ const stacked = {
         if (index === -1) return null;
         const old = [self, op.i32(index), op.call(func.generator.use('getEffect'))];
         return [
-            self, op.i32(index), clampEffect(effect, [func.number(value), old, op.f64add]),
+            self, op.i32(index), func.number(value), old, op.f64add,
             op.call(func.generator.use('setEffect'))
         ];
     },
 
     [StackOpcode.PEN_DOWN]: ({generator}) => [self, op.call(generator.use('penDown'))],
     [StackOpcode.PEN_UP]: ({generator}) => [self, op.call(generator.use('penUp'))],
-    [StackOpcode.PEN_COLOR_SET]: (func, {inputs: {color}}) => {
-        const {generator} = func;
-        const set = op.call(generator.use('penSetColor'));
-        const kind = func.kind(color);
-        if (kind === 'n') return [self, func.number(color), set];
-        const value = func.temporary(F64);
-        return [
-            func.value(color), op.set(value),
-            self,
-            op.get(value), op.get(value), op.f64eq,
-            op.if(F64, op.get(value), [op.get(value), op.call(generator.use('colorToNumber'))]),
-            set
-        ];
-    },
+    [StackOpcode.PEN_COLOR_SET]: (func, {inputs: {color}}) => (
+        func.kind(color) === 'n' ?
+            [self, func.number(color), op.call(func.generator.use('penSetColor'))] :
+            [self, func.value(color), op.call(func.generator.use('penSetColorValue'))]
+    ),
     [StackOpcode.PEN_SIZE_SET]: (func, {inputs: {size}}) => [
         self, func.number(size), op.i32(0), op.call(func.generator.use('penSetSize'))
     ],

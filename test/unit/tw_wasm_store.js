@@ -685,10 +685,9 @@ test('memory of deleted sprites is used again', async () => {
     store.collect();
     assert.strictEqual(store.lists.filter(i => i).length, lists - 1);
     assert.strictEqual(listVariable._address, 0);
-    // The other script can still use it, like in JavaScript.
-    result.value = '';
+    // The next time the script starts, the sprite doesn't exist.
     run();
-    assert.strictEqual(result.value, 'text');
+    assert.strictEqual(result.value, 0);
 
     // Nobody needs this one
     const count = store.targets.filter(i => i).length;
