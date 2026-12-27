@@ -5,6 +5,7 @@ const Trig = require('../../util/tw-trig');
 const Cast = require('../../util/cast');
 const log = require('../../util/log');
 const L = require('./layout');
+const {globalState} = require('../jsexecute');
 
 /**
  * @fileoverview Owner of the memory that generated WebAssembly works on: strings, variables, and lists.
@@ -163,8 +164,16 @@ class Store {
         this.freeLists = [];
         /** @type {TargetMemory[]} Freed when no script is running */
         this.targetsToFree = [];
-        /** @type {Set<any>} Threads that saved something to memory */
-        this.threads = new Set();
+        /** @type {any[]} Scripts that saved something to memory. Can contain null. */
+        this.scripts = [];
+        /** @type {number[]} */
+        this.freeScripts = [];
+        /** @type {any} The script that is running unless the scheduler runs it. Use getCurrentScript(). */
+        this.currentScript = null;
+        /** Functions of scripts that can pause */
+        this.table = new WebAssembly.Table({initial: 0, element: 'anyfunc'});
+        /** @type {any} */
+        this.scheduler = null;
         /** Whether any script reads the mouse from memory */
         this.usesMouse = false;
         /** @type {Map<any, number>} */
@@ -715,10 +724,66 @@ class Store {
             }
             this.targetsToFree = [];
         }
-        for (const thread of this.threads) {
-            if (thread.isFinished()) thread.release();
+        for (const script of this.scripts) {
+            if (script !== null && script.isFinished()) script.release();
         }
         if (this.shouldCollect()) this.collect();
+    }
+
+    // --- Scripts ---
+
+    /**
+     * @param {any} script
+     * @returns {number} Index in this.scripts
+     */
+    addScript (script) {
+        const index = this.freeScripts.length > 0 ? /** @type {number} */ (this.freeScripts.pop()) : this.scripts.length;
+        this.scripts[index] = script;
+        return index;
+    }
+
+    /** @param {number} index */
+    removeScript (index) {
+        this.scripts[index] = null;
+        this.freeScripts.push(index);
+    }
+
+    /**
+     * @param {Function} func
+     * @returns {number} Index in this.table
+     */
+    addToTable (func) {
+        const index = this.table.grow(1);
+        this.table.set(index, func);
+        return index;
+    }
+
+    /** @returns {any} The innermost script that is running. */
+    getCurrentScript () {
+        const address = this.I32[L.CURRENT >>> 2];
+        return address === 0 ? this.currentScript : this.scripts[this.I32[(address + L.SCRIPT_ID) >>> 2]];
+    }
+
+    /**
+     * Has to be called before anything that needs to know what the current thread is.
+     */
+    syncThread () {
+        if (this.I32[L.CURRENT >>> 2] === 0) return;
+        const {thread} = this.getCurrentScript();
+        globalState.thread = thread;
+        this.runtime.sequencer.activeThread = thread;
+    }
+
+    /**
+     * Has to be called when threads start, stop, or change their status.
+     */
+    noteEvent () {
+        this.I32[L.EVENT >>> 2] = 1;
+    }
+
+    /** @param {boolean} value */
+    setRedrawRequested (value) {
+        this.I32[L.REDRAW >>> 2] = value ? 1 : 0;
     }
 
     // --- Garbage collection of strings ---
@@ -753,7 +818,11 @@ class Store {
             const data = U32[(list._address + L.LIST_DATA) >>> 2];
             markRange(data, data + (U32[(list._address + L.LIST_LENGTH) >>> 2] * 8));
         }
-        for (const thread of this.threads) markRange(thread.buffer, thread.buffer + thread.used);
+        for (const script of this.scripts) {
+            if (script === null) continue;
+            const {address} = script;
+            markRange(address + L.SCRIPT_HEADER, address + U32[(address + L.SCRIPT_USED) >>> 2]);
+        }
         markRange(L.RESULT, L.RESULT + 8);
 
         // Numbers of strings that are gone would never be found again

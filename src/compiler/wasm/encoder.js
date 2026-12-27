@@ -70,6 +70,20 @@ const f64Words = new Uint32Array(f64Scratch.buffer);
 /** Something that can be branched to. */
 class Label {}
 
+/** Type of functions that are called with their index in a table. */
+class Signature {
+    /**
+     * @param {number[]} params
+     * @param {number[]} results
+     */
+    constructor (params, results) {
+        this.params = params;
+        this.results = results;
+        /** Set when the module is encoded. */
+        this.index = -1;
+    }
+}
+
 /**
  * Something that can be called.
  */
@@ -171,6 +185,8 @@ const op = {
     brIfUnlikely: label => ({t: 2, op: 0x0d, label, hint: 0}),
     /** @param {Callable} callable */
     call: callable => ({t: 3, callable}),
+    /** @param {Signature} signature Has to be in Module.signatures. The index comes after the arguments. */
+    callIndirect: signature => ({t: 4, signature}),
     return: [0x0f],
     unreachable: [0x00],
     drop: [0x1a],
@@ -337,6 +353,10 @@ const encodeCode = (code, out, labels, hints) => {
             if (item.callable.index === -1) throw new Error(`wasm: ${item.callable.name} is not in this module`);
             out.byte(0x10);
             out.uleb(item.callable.index);
+        } else if (item.t === 4) {
+            out.byte(0x11);
+            out.uleb(item.signature.index);
+            out.byte(0);
         } else {
             throw new Error('wasm: unknown code');
         }
@@ -349,6 +369,8 @@ class Module {
         this.imports = [];
         /** @type {Func[]} */
         this.funcs = [];
+        /** @type {Signature[]} If there are any, the module imports a table. */
+        this.signatures = [];
     }
 
     /**
@@ -400,12 +422,18 @@ class Module {
         const codeSection = new Output();
 
         let index = 0;
-        importSection.uleb(this.imports.length + 1);
+        importSection.uleb(this.imports.length + (this.signatures.length ? 2 : 1));
         importSection.name('env');
         importSection.name('memory');
         importSection.byte(2);
         importSection.byte(0);
         importSection.uleb(1);
+        if (this.signatures.length) {
+            importSection.name('env');
+            importSection.name('table');
+            importSection.all([1, 0x70, 0, 0]);
+            for (const signature of this.signatures) signature.index = typeOf(signature);
+        }
         for (const {module, callable} of this.imports) {
             importSection.name(module);
             importSection.name(callable.name);
@@ -503,7 +531,7 @@ module.exports = {
     I64,
     F64,
     VOID,
-    Label,
+    Label, Signature,
     Callable,
     Func,
     Module,

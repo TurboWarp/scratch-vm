@@ -55,6 +55,16 @@ class Sequencer {
         this.runtime = runtime;
 
         this.activeThread = null;
+
+        /**
+         * How many times stepThreads runs all threads at most. For running recordings the same way each time.
+         */
+        this.passLimit = Infinity;
+
+        /**
+         * How many times the last stepThreads ran all threads.
+         */
+        this.passes = 0;
     }
 
     /**
@@ -83,14 +93,47 @@ class Sequencer {
         // Whether `stepThreads` has run through a full single tick.
         let ranFirstTick = false;
         const doneThreads = [];
+        let passes = 0;
         // Conditions for continuing to stepping threads:
         // 1. We must have threads in the list, and some must be active.
         // 2. Time elapsed must be less than WORK_TIME.
         // 3. Either turbo mode, or no redraw has been requested by a primitive.
         while (this.runtime.threads.length > 0 &&
                numActiveThreads > 0 &&
+               passes < this.passLimit &&
                this.timer.timeElapsed() < WORK_TIME &&
                (this.runtime.turboMode || !this.runtime.redrawRequested)) {
+            const threads = this.runtime.threads;
+            numActiveThreads = 0;
+            // Whether running all threads again would do anything
+            let isIdle = true;
+            // Index of the first thread to run
+            let firstIndex = 0;
+            // This one already ran in this pass
+            let resumedThread = null;
+
+            // Usually something requested a redraw already. If not, a lot of passes can follow.
+            if (ranFirstTick && this._canUseScheduler()) {
+                const {scheduler} = this.runtime.wasmStore;
+                const time = this.timer.timeElapsed();
+                if (scheduler.run(threads, this.passLimit - passes, !this.runtime.turboMode)) {
+                    passes += scheduler.passes;
+                    if (scheduler.isIdle) break;
+                    if (scheduler.index === -1) {
+                        this.activeThread = null;
+                        scheduler.adjust(this.timer.timeElapsed() - time);
+                        numActiveThreads = Infinity;
+                        continue;
+                    }
+                    // Do the rest of this pass here.
+                    resumedThread = this.activeThread;
+                    firstIndex = scheduler.index;
+                    numActiveThreads = scheduler.active;
+                    isIdle = false;
+                }
+            }
+            passes++;
+
             if (this.runtime.profiler !== null) {
                 if (stepThreadsInnerProfilerId === -1) {
                     stepThreadsInnerProfilerId = this.runtime.profiler.idByName(stepThreadsInnerProfilerFrame);
@@ -98,17 +141,16 @@ class Sequencer {
                 this.runtime.profiler.start(stepThreadsInnerProfilerId);
             }
 
-            numActiveThreads = 0;
             let stoppedThread = false;
-            // Whether running all threads again would do anything
-            let isIdle = true;
             // Attempt to run each thread one time.
-            const threads = this.runtime.threads;
-            for (let i = 0; i < threads.length; i++) {
-                const activeThread = this.activeThread = threads[i];
+            for (let i = firstIndex; i < threads.length; i++) {
+                const isResumed = resumedThread !== null && i === firstIndex;
+                const activeThread = this.activeThread = isResumed ? resumedThread : threads[i];
                 // Check if the thread is done so it is not executed.
-                if (activeThread.stack.length === 0 ||
-                    activeThread.status === Thread.STATUS_DONE) {
+                if (!isResumed && (
+                    activeThread.stack.length === 0 ||
+                    activeThread.status === Thread.STATUS_DONE
+                )) {
                     // Finished with this thread.
                     stoppedThread = true;
                     continue;
@@ -118,8 +160,10 @@ class Sequencer {
                     // Clear single-tick yield from the last call of `stepThreads`.
                     activeThread.status = Thread.STATUS_RUNNING;
                 }
-                if (activeThread.status === Thread.STATUS_RUNNING ||
-                    activeThread.status === Thread.STATUS_YIELD) {
+                if (!isResumed && (
+                    activeThread.status === Thread.STATUS_RUNNING ||
+                    activeThread.status === Thread.STATUS_YIELD
+                )) {
                     // Normal-mode thread: step.
                     if (this.runtime.profiler !== null) {
                         if (stepThreadProfilerId === -1) {
@@ -144,6 +188,7 @@ class Sequencer {
                     stoppedThread = true;
                 }
             }
+            this.activeThread = null;
             // We successfully ticked once. Prevents running STATUS_YIELD_TICK
             // threads on the next tick.
             ranFirstTick = true;
@@ -175,8 +220,20 @@ class Sequencer {
         }
 
         this.activeThread = null;
+        this.passes = passes;
 
         return doneThreads;
+    }
+
+    /**
+     * @returns {boolean} Whether threads can run in WebAssembly several times
+     */
+    _canUseScheduler () {
+        return Boolean(this.runtime.wasmStore) &&
+            this.runtime.profiler === null &&
+            !this.runtime.sampler.enableBasic &&
+            // Some addons replace this
+            this.stepThread === Sequencer.prototype.stepThread;
     }
 
     /**

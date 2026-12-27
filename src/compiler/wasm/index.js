@@ -3,6 +3,7 @@
 const log = require('../../util/log');
 const jsexecute = require('../jsexecute');
 const {Store} = require('./store');
+const {Scheduler} = require('./scheduler');
 const {
     WasmGenerator,
     UnsupportedError,
@@ -19,6 +20,9 @@ const L = require('./layout');
 
 const {globalState} = jsexecute;
 
+/** Blocks that only change threads in ways that the runtime notices */
+const CORE_BLOCKS = /^(control|data|event|looks|motion|operator|sensing|sound|pen|music|procedures)_/;
+
 /** See Sequencer.WARP_TIME */
 const WARP_TIME = 500;
 
@@ -32,6 +36,7 @@ const NOT_DONE = Object.freeze({done: false, value: undefined});
 const getStore = runtime => {
     if (!runtime.wasmStore) {
         runtime.wasmStore = new Store(runtime);
+        runtime.wasmStore.scheduler = new Scheduler(runtime.wasmStore);
     }
     return runtime.wasmStore;
 };
@@ -54,181 +59,6 @@ const isSupported = () => {
     }
     return supported;
 };
-
-/**
- * A script that can pause. Has the same interface as a generator.
- */
-class RunningScript {
-    /**
-     * @param {Store} store
-     * @param {Function} func
-     * @param {number} target Address
-     * @param {any} thread
-     */
-    constructor (store, func, target, thread) {
-        this.store = store;
-        this.func = func;
-        this.target = target;
-        this.thread = thread;
-        this.finished = false;
-
-        // Local variables of paused functions are stored here
-        this.buffer = 0;
-        this.capacity = 0;
-        this.used = 0;
-
-        /** Resuming the script does nothing until something else changes. */
-        this.isIdle = false;
-        /** The script has nothing to do before runtime.currentMSecs is this. */
-        this.wakeAt = 0;
-
-        /** The current pause is not a pause of the thread. It should go on immediately. */
-        this.isInternalPause = false;
-        this.checks = 0;
-        this.nextRestart = 2;
-
-        /**
-         * JavaScript that the innermost function is waiting for.
-         * @type {Generator|null}
-         */
-        this.pending = null;
-        /** @type {any} */
-        this.pendingSite = null;
-        this.resumedFromPromise = false;
-
-        /**
-         * Threads that have to stop before the script can go on.
-         * @type {any[]|null}
-         */
-        this.waitingFor = null;
-    }
-
-    next () {
-        if (this.finished) return DONE;
-        const {store} = this;
-        if (this.wakeAt !== 0) {
-            if (store.runtime.currentMSecs < this.wakeAt) return NOT_DONE;
-            this.wakeAt = 0;
-        }
-        if (this.waitingFor !== null) {
-            if (isStillWaiting(store.runtime, this.waitingFor, this.thread)) return NOT_DONE;
-            this.waitingFor = null;
-        }
-        if (store.depth !== 0) return this.nextNested();
-
-        store.currentScript = this;
-        store.depth = 1;
-        try {
-            return this.run();
-        } catch (e) {
-            // Generators can't be resumed after an error either.
-            this.release();
-            throw e;
-        } finally {
-            store.depth = 0;
-        }
-    }
-
-    /**
-     * Same as next() while another script is on the stack, for example because it started a hat block.
-     */
-    nextNested () {
-        const {store} = this;
-        const oldPointer = store.I32[L.SP >>> 2];
-        const oldLimit = store.I32[L.SP_LIMIT >>> 2];
-        const oldScript = store.currentScript;
-        store.currentScript = this;
-        store.depth++;
-        try {
-            return this.run();
-        } catch (e) {
-            this.release();
-            throw e;
-        } finally {
-            store.depth--;
-            store.currentScript = oldScript;
-            store.I32[L.SP >>> 2] = oldPointer;
-            store.I32[L.SP_LIMIT >>> 2] = oldLimit;
-        }
-    }
-
-    run () {
-        const {store} = this;
-        for (;;) {
-            store.I32[L.SP >>> 2] = this.buffer + this.used;
-            store.I32[L.SP_LIMIT >>> 2] = this.buffer + this.capacity;
-            const status = this.func(this.target, this.used === 0 ? 0 : 1);
-            if (status !== STATUS_PAUSED && status !== STATUS_IDLE) {
-                this.used = 0;
-                this.release();
-                store.runtime.sequencer.retireThread(this.thread);
-                return DONE;
-            }
-            // Views could have changed because the memory was grown
-            this.used = store.I32[L.SP >>> 2] - this.buffer;
-            if (!this.isInternalPause) {
-                this.isIdle = status === STATUS_IDLE;
-                this.wakeAt = store.F64[L.WAKE_AT >>> 3];
-                if (this.wakeAt !== 0) store.F64[L.WAKE_AT >>> 3] = 0;
-                return NOT_DONE;
-            }
-            this.isInternalPause = false;
-            if (store.depth === 1 && store.shouldCollect()) store.collect();
-        }
-    }
-
-    /**
-     * Get space for saving a function's local variables.
-     * @param {number} size
-     * @returns {number} New end of the used part
-     */
-    growFrames (size) {
-        const {store} = this;
-        const used = store.I32[L.SP >>> 2] - this.buffer;
-        const buffer = store.alloc(Math.max(248, (used + size) * 2));
-        if (this.buffer !== 0) {
-            store.U8.copyWithin(buffer, this.buffer, this.buffer + used);
-            store.free(this.buffer);
-        } else {
-            store.threads.add(this);
-        }
-        this.buffer = buffer;
-        this.capacity = store.sizeOf(buffer);
-        store.I32[L.SP_LIMIT >>> 2] = buffer + this.capacity;
-        return buffer + used;
-    }
-
-    isFinished () {
-        return this.finished || this.thread.status === 4 /* STATUS_DONE */;
-    }
-
-    release () {
-        this.finished = true;
-        if (this.buffer !== 0) {
-            this.store.free(this.buffer);
-            this.buffer = 0;
-            this.capacity = 0;
-            this.used = 0;
-        }
-        this.store.threads.delete(this);
-    }
-
-    // Part of the interface of generators
-
-    return () {
-        this.release();
-        return DONE;
-    }
-
-    throw (error) {
-        this.release();
-        throw error;
-    }
-
-    [Symbol.iterator] () {
-        return this;
-    }
-}
 
 /**
  * Same as waitThreads() in jsexecute
@@ -255,6 +85,221 @@ const isStillWaiting = (runtime, threads, thread) => {
     return true;
 };
 
+/**
+ * A script that can pause. Has the same interface as a generator.
+ */
+class RunningScript {
+    /**
+     * @param {Store} store
+     * @param {WasmScript} script
+     * @param {number} target Address
+     * @param {any} thread
+     */
+    constructor (store, script, target, thread) {
+        this.store = store;
+        this.script = script;
+        this.target = target;
+        this.thread = thread;
+        this.finished = false;
+
+        /** Where the script is saved when it is paused, see SCRIPT_* in layout.js. 0 if it never was. */
+        this.address = 0;
+        this.capacity = 0;
+        this.isPausedInWasm = false;
+
+        /** Resuming the script does nothing until something else changes. */
+        this.isIdle = false;
+
+        /** The current pause is not a pause of the thread. It should go on immediately. */
+        this.isInternalPause = false;
+        this.checks = 0;
+        this.nextRestart = 2;
+
+        /**
+         * JavaScript that the innermost function is waiting for.
+         * @type {Generator|null}
+         */
+        this.pending = null;
+        /** @type {any} */
+        this.pendingSite = null;
+        this.resumedFromPromise = false;
+
+        /**
+         * Threads that have to stop before the script can go on.
+         * @type {any[]|null}
+         */
+        this.waitingFor = null;
+    }
+
+    /**
+     * @returns {boolean} Whether the script is waiting for other scripts
+     */
+    isWaiting () {
+        if (this.waitingFor === null) return false;
+        if (isStillWaiting(this.store.runtime, this.waitingFor, this.thread)) return true;
+        this.waitingFor = null;
+        return false;
+    }
+
+    next () {
+        if (this.finished) return DONE;
+        const {store} = this;
+        if (
+            this.address !== 0 &&
+            store.F64[(this.address + L.SCRIPT_WAKE_AT) >>> 3] > store.runtime.currentMSecs
+        ) {
+            return NOT_DONE;
+        }
+        if (this.isWaiting()) return NOT_DONE;
+        if (store.depth !== 0) return this.nextNested();
+
+        store.currentScript = this;
+        store.depth = 1;
+        try {
+            return this.settle(this.enter());
+        } catch (e) {
+            // Generators can't be resumed after an error either.
+            this.release();
+            throw e;
+        } finally {
+            store.depth = 0;
+        }
+    }
+
+    /**
+     * Same as next() while another script is on the stack, for example because it started a hat block.
+     */
+    nextNested () {
+        const {store} = this;
+        const oldPointer = store.I32[L.SP >>> 2];
+        const oldLimit = store.I32[L.SP_LIMIT >>> 2];
+        const oldAddress = store.I32[L.CURRENT >>> 2];
+        const oldScript = store.currentScript;
+        store.I32[L.CURRENT >>> 2] = 0;
+        store.currentScript = this;
+        store.depth++;
+        try {
+            return this.settle(this.enter());
+        } catch (e) {
+            this.release();
+            throw e;
+        } finally {
+            store.depth--;
+            store.currentScript = oldScript;
+            store.I32[L.CURRENT >>> 2] = oldAddress;
+            store.I32[L.SP >>> 2] = oldPointer;
+            store.I32[L.SP_LIMIT >>> 2] = oldLimit;
+        }
+    }
+
+    /**
+     * Start or resume the script.
+     * @returns {number} Status, see wasmgen.js
+     */
+    enter () {
+        const {store, address} = this;
+        if (address === 0) {
+            store.I32[L.SP >>> 2] = 0;
+            store.I32[L.SP_LIMIT >>> 2] = 0;
+            return this.script.func(this.target, 0);
+        }
+        store.I32[L.SP >>> 2] = address + store.I32[(address + L.SCRIPT_USED) >>> 2];
+        store.I32[L.SP_LIMIT >>> 2] = address + this.capacity;
+        return this.script.func(this.target, 1);
+    }
+
+    /**
+     * Do what is necessary after the script was running.
+     * @param {number} status What the script returned
+     * @returns {any}
+     */
+    settle (status) {
+        const {store} = this;
+        for (;;) {
+            if (status !== STATUS_PAUSED && status !== STATUS_IDLE) {
+                this.release();
+                store.runtime.sequencer.retireThread(this.thread);
+                return DONE;
+            }
+            // The first pause made space for saving the script, so there is an address.
+            const {address} = this;
+            store.I32[(address + L.SCRIPT_USED) >>> 2] = store.I32[L.SP >>> 2] - address;
+            store.F64[(address + L.SCRIPT_WAKE_AT) >>> 3] = store.F64[L.WAKE_AT >>> 3];
+            store.F64[L.WAKE_AT >>> 3] = 0;
+            this.isPausedInWasm = true;
+            if (!this.isInternalPause) {
+                this.isIdle = status === STATUS_IDLE;
+                return NOT_DONE;
+            }
+            this.isInternalPause = false;
+            if (store.depth === 1 && store.shouldCollect()) store.collect();
+            status = this.enter();
+        }
+    }
+
+    /**
+     * Get space for saving a function's local variables.
+     * @param {number} size
+     * @returns {number} New end of the used part
+     */
+    growFrames (size) {
+        const {store} = this;
+        const isFirst = this.address === 0;
+        const used = isFirst ? L.SCRIPT_HEADER : store.I32[L.SP >>> 2] - this.address;
+        const address = store.alloc(Math.max(248, (used + size) * 2));
+        this.capacity = store.sizeOf(address);
+        if (isFirst) {
+            store.U8.fill(0, address, address + L.SCRIPT_HEADER);
+            store.I32[(address + L.SCRIPT_FUNC) >>> 2] = this.script.getTableIndex();
+            store.I32[(address + L.SCRIPT_TARGET) >>> 2] = this.target;
+            store.I32[(address + L.SCRIPT_ID) >>> 2] = store.addScript(this);
+        } else {
+            store.U8.copyWithin(address, this.address, this.address + used);
+            store.free(this.address);
+        }
+        this.address = address;
+        store.I32[(address + L.SCRIPT_LIMIT) >>> 2] = address + this.capacity;
+        store.I32[L.SP_LIMIT >>> 2] = address + this.capacity;
+        if (store.I32[L.CURRENT >>> 2] !== 0) {
+            // The scheduler has the old address.
+            store.I32[L.CURRENT >>> 2] = address;
+            store.noteEvent();
+        }
+        return address + used;
+    }
+
+    isFinished () {
+        return this.finished || this.thread.status === 4 /* STATUS_DONE */;
+    }
+
+    release () {
+        this.finished = true;
+        this.isPausedInWasm = false;
+        if (this.address !== 0) {
+            this.store.removeScript(this.store.I32[(this.address + L.SCRIPT_ID) >>> 2]);
+            this.store.free(this.address);
+            this.address = 0;
+            this.capacity = 0;
+        }
+    }
+
+    // Part of the interface of generators
+
+    return () {
+        this.release();
+        return DONE;
+    }
+
+    throw (error) {
+        this.release();
+        throw error;
+    }
+
+    [Symbol.iterator] () {
+        return this;
+    }
+}
+
 const isPromise = value => (
     // see engine/execute.js
     value !== null &&
@@ -271,7 +316,7 @@ const createEnvironment = (store, sites) => {
     const {runtime} = store;
 
     /** @returns {RunningScript} */
-    const current = () => /** @type {RunningScript} */ (store.currentScript);
+    const current = () => /** @type {RunningScript} */ (store.getCurrentScript());
 
     const arg = index => {
         const value = store.F64[(L.ARGS >>> 3) + index];
@@ -354,6 +399,7 @@ const createEnvironment = (store, sites) => {
         const script = current();
         // Threads that the script waited for are done
         if (script.pending === null) return 0;
+        store.syncThread();
         const {done, value} = script.pending.next();
         if (!done) return STATUS_PAUSED;
         const site = script.pendingSite;
@@ -376,16 +422,19 @@ const createEnvironment = (store, sites) => {
                 // again does that.
                 script.nextRestart *= 2;
                 script.isInternalPause = true;
+                store.noteEvent();
                 return 1;
             }
             if (store.depth === 1 && store.shouldCollect()) {
                 script.isInternalPause = true;
+                store.noteEvent();
                 return 1;
             }
             return 0;
         },
 
         checkStuck () {
+            store.syncThread();
             if (runtime.sequencer.timer.timeElapsed() > WARP_TIME) return 1;
             return control.check();
         },
@@ -397,17 +446,21 @@ const createEnvironment = (store, sites) => {
             const script = current();
             const inputs = {};
             for (let i = 0; i < site.names.length; i++) inputs[site.names[i]] = arg(i);
+            store.syncThread();
 
             if (site.kind === 'broadcastAndWait') {
                 const threads = runtime.startHats('event_whenbroadcastreceived', inputs);
                 if (!isStillWaiting(runtime, threads, globalState.thread)) return 0;
                 script.waitingFor = threads;
+                store.noteEvent();
                 // If the other scripts don't do anything there is no reason to check again.
                 return STATUS_IDLE;
             }
 
             Object.assign(inputs, site.fields);
             const {thread, blockUtility} = globalState;
+            // Extensions can do anything
+            if (!site.isCore) store.noteEvent();
             const blockFunction = site.kind === 'addon' ?
                 runtime.getAddonBlock(site.opcode).callback :
                 site.blockFunction;
@@ -420,6 +473,7 @@ const createEnvironment = (store, sites) => {
             }
             script.pending = continueBlock(script, site, blockFunction, inputs, stackFrame, returnValue);
             script.pendingSite = site;
+            store.noteEvent();
             return step();
         },
 
@@ -484,6 +538,15 @@ class WasmScript {
         this.func = func;
         this.yields = yields;
         this.executableHat = executableHat;
+        this.tableIndex = -1;
+    }
+
+    /**
+     * @returns {number} Index of the function in store.table
+     */
+    getTableIndex () {
+        if (this.tableIndex === -1) this.tableIndex = this.store.addToTable(this.func);
+        return this.tableIndex;
     }
 
     /**
@@ -494,15 +557,18 @@ class WasmScript {
         const {store, func} = this;
         const {address} = store.getTarget(target);
         if (this.yields) {
-            return thread => new RunningScript(store, func, address, thread);
+            return thread => new RunningScript(store, this, address, thread);
         }
         return () => {
             const {thread} = globalState;
+            const oldAddress = store.I32[L.CURRENT >>> 2];
+            store.I32[L.CURRENT >>> 2] = 0;
             store.depth++;
             try {
                 func(address);
             } finally {
                 store.depth--;
+                store.I32[L.CURRENT >>> 2] = oldAddress;
             }
             store.runtime.sequencer.retireThread(thread);
         };
@@ -532,7 +598,10 @@ const compileToWasm = (thread, ir) => {
 
     const {sites} = generator;
     for (const site of sites) {
-        if (site.kind === 'compat') site.blockFunction = runtime.getOpcodeFunction(site.opcode);
+        if (site.kind === 'compat') {
+            site.blockFunction = runtime.getOpcodeFunction(site.opcode);
+            site.isCore = CORE_BLOCKS.test(site.opcode);
+        }
     }
     const env = createEnvironment(store, sites);
     const imports = {env: {memory: store.memory}, js: {}, input: {}, stacked: {}};

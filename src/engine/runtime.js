@@ -2030,6 +2030,7 @@ class Runtime extends EventEmitter {
 
         thread.pushStack(id);
         this.threads.push(thread);
+        if (this.wasmStore) this.wasmStore.noteEvent();
         if (!thread.stackClick && !thread.updateMonitor) {
             this.threadMap.set(thread.getId(), thread);
         }
@@ -2049,6 +2050,7 @@ class Runtime extends EventEmitter {
     _stopThread (thread) {
         // Mark the thread for later removal
         thread.isKilled = true;
+        if (this.wasmStore) this.wasmStore.noteEvent();
         // Inform sequencer to stop executing that thread.
         this.sequencer.retireThread(thread);
     }
@@ -2061,6 +2063,7 @@ class Runtime extends EventEmitter {
      * @return {Thread} The restarted thread.
      */
     _restartThread (thread) {
+        if (this.wasmStore) this.wasmStore.noteEvent();
         const newThread = new Thread(thread.topBlock);
         newThread.target = thread.target;
         newThread.stackClick = thread.stackClick;
@@ -2490,6 +2493,8 @@ class Runtime extends EventEmitter {
         // Emit stop event to allow blocks to clean up any state.
         this.emit(Runtime.PROJECT_STOP_ALL);
 
+        if (this.wasmStore) this.wasmStore.noteEvent();
+
         // Dispose all clones.
         const newTargets = [];
         for (let i = 0; i < this.targets.length; i++) {
@@ -2569,6 +2574,7 @@ class Runtime extends EventEmitter {
         }
         this.redrawRequested = false;
         if (this.wasmStore) {
+            this.wasmStore.setRedrawRequested(false);
             this.wasmStore.cleanUp();
             this.wasmStore.updateInput();
         }
@@ -3406,6 +3412,7 @@ class Runtime extends EventEmitter {
      */
     requestRedraw () {
         this.redrawRequested = true;
+        if (this.wasmStore) this.wasmStore.setRedrawRequested(true);
     }
 
     /**

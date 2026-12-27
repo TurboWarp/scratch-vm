@@ -40,6 +40,16 @@ module.exports = {
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,
+    /** i32: address of the script that the scheduler is running, 0 if it is Store.currentScript */
+    CURRENT: 2144,
+    /** i32: not 0 if something changed that only the sequencer can deal with, see scheduler.js */
+    EVENT: 2148,
+    /** i32: same as runtime.redrawRequested */
+    REDRAW: 2152,
+    // More results of the scheduler's runPasses(), all i32
+    PASSES: 2156,
+    PASS_INDEX: 2160,
+    PASS_STATUS: 2164,
     /** f64: NOW when the current thread should run again */
     WAKE_AT: 48,
     /** f64[1280]: sinTable from tw-trig.js */
@@ -48,6 +58,21 @@ module.exports = {
     POWER_TABLE: 4096 + (1280 * 8),
     POWERS: 32,
     HEAP: 4096 + (1280 * 8) + (72 * 8),
+
+    // Paused scripts. What the functions of the script saved comes after this header.
+    /** i32: index in Store.table */
+    SCRIPT_FUNC: 0,
+    /** i32: the function's first argument */
+    SCRIPT_TARGET: 4,
+    /** i32: how many bytes are used, including the header */
+    SCRIPT_USED: 8,
+    /** i32: address of the end */
+    SCRIPT_LIMIT: 12,
+    /** i32: index in Store.scripts */
+    SCRIPT_ID: 16,
+    /** f64: The script has nothing to do before runtime.currentMSecs is this. */
+    SCRIPT_WAKE_AT: 24,
+    SCRIPT_HEADER: 32,
 
     // String table entries
     STRING_SHIFT: 5,

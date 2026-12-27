@@ -216,7 +216,8 @@ const stacked = {
     },
     [StackOpcode.CONTROL_STOP_OTHERS]: {
         touches: 'write',
-        make: ({runtime, target, globalState}) => T => {
+        make: ({runtime, store, target, globalState}) => T => {
+            store.syncThread();
             runtime.stopForTarget(target(T), globalState.thread);
         }
     },
@@ -586,7 +587,13 @@ const helpers = {
             return 1;
         }
     },
-    stopAll: {params: '', result: '', make: ({runtime}) => () => runtime.stopAll()},
+    stopAll: {
+        params: '', result: '',
+        make: ({runtime, store}) => () => {
+            store.syncThread();
+            runtime.stopAll();
+        }
+    },
     requestRedraw: {params: '', result: '', make: ({runtime}) => () => runtime.requestRedraw()},
     // Blocks that can pause. These return 0 if the block is done, otherwise see RunningScript
     startSite: {params: 'ii', result: 'i', make: ({control}) => control.startSite},
