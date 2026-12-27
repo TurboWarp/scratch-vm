@@ -608,6 +608,17 @@ class Store {
     }
 
     /**
+     * Find out whether converting a string to a number and back results in the same string.
+     * @param {number} handle
+     */
+    checkCanonical (handle) {
+        this.parse(handle);
+        const string = this.getString(handle);
+        const flags = L.STRING_CHECKED | (`${+string}` === string && string !== 'NaN' ? L.STRING_IS_CANONICAL : 0);
+        this.I32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_FLAGS) >>> 2] |= flags;
+    }
+
+    /**
      * Copy a string's characters to memory.
      * @param {number} handle
      * @returns {number} Their address

@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, storeArg, EMPTY, stringEntry} = require('./values');
 const text = require('./text');
 const L = require('./layout');
 
@@ -169,6 +169,25 @@ const functions = {
         }
     },
 
+    // Turns text like '1.5' into a number if converting that to text again is the same. Doesn't change anything else.
+    canonicalNumber: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.get(0), op.f64ne, highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry),
+                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_CHECKED), op.i32and, op.i32eqz,
+                    op.if(VOID, [lowWord(op.get(0)), op.call(m.js('checkCanonical'))]),
+                    op.get(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_CANONICAL), op.i32and,
+                    op.if(VOID, [op.get(entry), op.f64load(L.STRING_NUMBER), op.return])
+                ]),
+                op.get(0)
+            ];
+        }
+    },
+
     nanToZero: {
         params: [F64], results: [F64],
         make: () => [op.get(0), op.f64(0), op.get(0), op.get(0), op.f64eq, op.select]
@@ -285,8 +304,31 @@ const functions = {
         params: [F64, F64], results: [F64],
         make: (m, f) => {
             const result = f.local(F64);
+            const quotient = f.local(F64);
+            const size = f.local(F64);
             return [
-                // Whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
+                // Often there is nothing or little to do. The difference of similar numbers is exact.
+                op.get(0), op.f64(0), op.f64ge, op.get(0), op.get(1), op.f64lt, op.i32and,
+                op.if(VOID, [op.get(0), op.return]),
+                op.get(0), op.get(1), op.f64sub, op.tee(result), op.f64(0), op.f64ge,
+                op.get(result), op.get(1), op.f64lt, op.i32and,
+                op.if(VOID, [op.get(result), op.return]),
+                // If the divisor is a whole number and both it and the quotient have at most 26 bits, their product is
+                // exact, and so is the difference to it.
+                op.get(1), op.f64trunc, op.get(1), op.f64eq,
+                op.get(1), op.f64abs, op.tee(size), op.f64(2 ** 26), op.f64lt, op.i32and,
+                op.get(0), op.f64abs, op.get(size), op.f64div, op.f64trunc, op.tee(quotient),
+                op.f64(2 ** 26), op.f64lt, op.i32and,
+                op.if(VOID, [
+                    op.get(0), op.f64abs, op.get(quotient), op.get(size), op.f64mul, op.f64sub, op.tee(result),
+                    // The division can round up to the next whole number.
+                    op.f64(0), op.f64lt, op.if(VOID, [op.get(result), op.get(size), op.f64add, op.set(result)]),
+                    op.get(result), op.get(0), op.f64copysign, op.tee(result),
+                    op.get(1), op.f64mul, op.f64(0), op.f64lt,
+                    op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
+                    op.get(result), op.return
+                ]),
+                // Larger whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
                 op.get(0), op.f64trunc, op.get(0), op.f64eq,
                 op.get(1), op.f64trunc, op.get(1), op.f64eq, op.i32and,
                 op.get(0), op.f64abs, op.f64(2 ** 52), op.f64lt, op.i32and,
