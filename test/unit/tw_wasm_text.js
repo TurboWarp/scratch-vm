@@ -126,7 +126,7 @@ const makeHandle = string => {
 const wasm = makeExports([
     'numberToString', 'parse', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
     'equal', 'less', 'greater', 'equalText', 'equalToText', 'compareText', 'containsText', 'canHaveCase',
-    'letter', 'letterCode', 'listFind', 'colorToNumber', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
+    'letter', 'letterCode', 'listFind', 'colorToNumber', 'toColor', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
 ]);
 const text = handle => {
     // Look at the characters in memory, not at a copy.
@@ -334,6 +334,8 @@ test('colors', () => {
             expected = rgb ? Color.rgbToDecimal(rgb) : 0;
         }
         same(wasm.colorToNumber(value), expected, 'colorToNumber', [value]);
+        const [r, g, b] = Cast.toRgbColorList(value);
+        same(wasm.toColor(value), (r << 16) | (g << 8) | b, 'toColor', [value]);
         collectSometimes();
     }
 });

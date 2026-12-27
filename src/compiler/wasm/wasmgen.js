@@ -16,6 +16,7 @@ const {
 const {LoopAnalysis} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
+const sensing = require('./sensing');
 const L = require('./layout');
 
 /**
@@ -117,13 +118,13 @@ class WasmGenerator {
     // Used by functions.js
 
     /**
-     * @param {string} name Name of something in functions.js or motion-functions.js
+     * @param {string} name Name of something in functions.js, motion-functions.js or sensing.js
      * @returns {Func}
      */
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
-        const definition = functions[name] || motion.functions[name];
+        const definition = functions[name] || motion.functions[name] || sensing.functions[name];
         const func = new Func(name, definition.params, definition.results);
         this.used.set(name, func);
         this.module.add(func);
@@ -1587,6 +1588,15 @@ class FunctionGenerator {
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.f64load(L.MOUSE_Y)];
 
+        case InputOpcode.SENSING_TIMER_GET:
+            return [
+                op.i32(0), op.i32load(L.TIMER_PAUSED),
+                op.ifUnlikely(
+                    F64, this.jsInput(input),
+                    [op.i32(0), op.f64load(L.NOW), op.i32(0), op.f64load(L.TIMER_START), op.f64sub, op.f64(1000), op.f64div]
+                )
+            ];
+
         case InputOpcode.OP_LENGTH: {
             // No need to make a string only to get its length
             const parts = this.joinedParts(inputs.string);
@@ -1725,6 +1735,9 @@ class FunctionGenerator {
 
         if (input.opcode === InputOpcode.SENSING_KEY_DOWN && inputs.key.opcode === InputOpcode.CONSTANT) {
             return [op.i32(0), op.i32load(generator.store.watchKey(inputs.key.inputs.value))];
+        }
+        if (input.opcode === InputOpcode.SENSING_TOUCHING_COLOR) {
+            return [op.get(0), this.operands([[inputs.color, 'c']]), op.call(generator.use('touchingColor'))];
         }
         if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
         if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
@@ -2040,7 +2053,7 @@ class FunctionGenerator {
             return op.i32((r << 16) | (g << 8) | b);
         }
         if (input.opcode !== InputOpcode.CAST_COLOR) throw new UnsupportedError('color');
-        return [storeArg(0, this.value(input.inputs.target)), op.call(this.generator.js('toColor'))];
+        return [this.value(input.inputs.target), op.call(this.generator.use('toColor'))];
     }
 
     /**
@@ -2830,6 +2843,9 @@ class FunctionGenerator {
                 op.get(0), op.call(generator.js('deleteClone')),
                 op.if(VOID, this.retire())
             ];
+
+        case StackOpcode.SENSING_TIMER_RESET:
+            return [op.i32(0), op.i32(0), op.f64load(L.NOW), op.f64store(L.TIMER_START)];
 
         case StackOpcode.CONTROL_WAIT: {
             const now = [op.i32(0), op.f64load(L.NOW)];

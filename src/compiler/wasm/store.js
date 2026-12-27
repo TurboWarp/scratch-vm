@@ -4,6 +4,7 @@ const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
+const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
 const L = require('./layout');
 const TextMemory = require('./text-memory');
@@ -243,6 +244,7 @@ class Store {
         /** @type {Map<any, number>} */
         this.watchedKeys = new Map();
         this.setTime(runtime.currentMSecs);
+        if (runtime.ioDevices) this.moveTimer();
         /** How many scripts are currently on the stack */
         this.depth = 0;
 
@@ -256,6 +258,7 @@ class Store {
         /** Don't collect garbage before this many strings were made */
         this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
         this.motion = new Motion(this);
+        this.touching = new Touching(this);
     }
 
     refreshViews () {
@@ -273,6 +276,38 @@ class Store {
     /** @param {number} currentMSecs */
     setTime (currentMSecs) {
         this.F64[L.NOW >>> 3] = currentMSecs;
+    }
+
+    /**
+     * Move the start of the project timer to memory. Everything else can use the clock like before.
+     */
+    moveTimer () {
+        const {runtime} = this;
+        const {clock} = runtime.ioDevices;
+        const timer = clock._projectTimer;
+        let {startTime} = timer;
+        let paused = clock._paused;
+        this.F64[L.TIMER_START >>> 3] = startTime;
+        this.I32[L.TIMER_PAUSED >>> 2] = paused ? 1 : 0;
+        // These use runtime.wasmStore because projects that are loaded later have another store.
+        Object.defineProperty(timer, 'startTime', {
+            configurable: true,
+            enumerable: true,
+            get: () => (runtime.wasmStore ? runtime.wasmStore.F64[L.TIMER_START >>> 3] : startTime),
+            set: value => {
+                startTime = value;
+                if (runtime.wasmStore) runtime.wasmStore.F64[L.TIMER_START >>> 3] = value;
+            }
+        });
+        Object.defineProperty(clock, '_paused', {
+            configurable: true,
+            enumerable: true,
+            get: () => paused,
+            set: value => {
+                paused = value;
+                if (runtime.wasmStore) runtime.wasmStore.I32[L.TIMER_PAUSED >>> 2] = value ? 1 : 0;
+            }
+        });
     }
 
     /**
