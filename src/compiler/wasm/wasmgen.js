@@ -3671,14 +3671,15 @@ class FunctionGenerator {
         const store = this.storeVariables([...state.dirty].filter(key => !next.dirty.has(key)));
         const code = [simplify, store, this.loadVariables(load)];
         if (canKeep) {
-            const indexes = this.generator.loopAnalysis.indexesIn(nodes, inlined);
+            const indexes = this.ownKeys(this.generator.loopAnalysis.indexesIn(nodes, inlined));
             for (const key of new Set([...indexes, ...state.indexes])) {
                 const isArgument = key.startsWith(this.argumentPrefix);
                 if (isArgument || (next.valid.has(key) && !sets.has(key) && !next.whole.has(key))) {
                     next.indexes.add(key);
                 }
             }
-            for (const key of new Set([...this.generator.loopAnalysis.numbersIn(nodes, inlined), ...state.numbers])) {
+            const numbers = this.ownKeys(this.generator.loopAnalysis.numbersIn(nodes, inlined));
+            for (const key of new Set([...numbers, ...state.numbers])) {
                 if (key.startsWith(this.argumentPrefix)) {
                     const fact = this.argumentFacts[+key.substring(this.argumentPrefix.length)];
                     if (!fact || (fact.type & ~InputType.NUMBER) !== 0) next.numbers.add(key);
@@ -3699,6 +3700,25 @@ class FunctionGenerator {
         for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
         this.state = next;
         return code;
+    }
+
+    /**
+     * @param {Iterable<string>} keys From LoopAnalysis, which calls all arguments of the current custom block 'argument:0'
+     * and so on
+     * @returns {string[]} The same with the keys that VariableState uses while a custom block is written into another one
+     */
+    ownKeys (keys) {
+        const result = [];
+        for (const key of keys) {
+            if (!key.startsWith('argument:')) {
+                result.push(key);
+                continue;
+            }
+            const index = +key.substring('argument:'.length);
+            const input = this.argumentInputs[index];
+            if (!input || input.opcode !== InputOpcode.CONSTANT) result.push(`${this.argumentPrefix}${index}`);
+        }
+        return result;
     }
 
     /**
