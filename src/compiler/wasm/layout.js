@@ -26,8 +26,6 @@ module.exports = {
     STRING_TABLE: 20,
     /** f64: value returned by custom blocks and by blocks that may pause */
     RESULT: 32,
-    /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
-    BRANCH_IS_LOOP: 40,
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
@@ -54,6 +52,8 @@ module.exports = {
     PASS_STATUS: 2164,
     /** f64: NOW when the current thread should run again */
     WAKE_AT: 48,
+    /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
+    BRANCH_IS_LOOP: 56,
     /** f64[1280]: sinTable from tw-trig.js */
     SIN_TABLE: 4096,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */

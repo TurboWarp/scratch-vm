@@ -292,3 +292,27 @@ test('lists do the same as arrays', () => {
     }
     assert.deepStrictEqual(list.value, model);
 });
+
+test('sin and cos', () => {
+    const {sin, cos} = require('../../src/util/tw-trig');
+    const wasmSin = getFunction('sin');
+    const wasmCos = getFunction('cos');
+    const check = angle => {
+        assert.strictEqual(wasmSin(angle), sin(angle), `sin ${angle}`);
+        assert.strictEqual(wasmCos(angle), cos(angle), `cos ${angle}`);
+    };
+    for (const number of NUMBERS) check(number);
+    for (let i = -1000; i < 1000; i++) {
+        check(i);
+        check(i / 8);
+        check(i * 360);
+    }
+    for (let i = 0; i < 100000; i++) check((Math.random() - 0.5) * (10 ** (Math.random() * 8)));
+});
+
+test('pow10', () => {
+    const func = getFunction('pow10');
+    for (const number of [...NUMBERS, 31, 32, 33, -31, -32, -33, 308, 309]) {
+        assert.strictEqual(func(number), 10 ** number, show(number));
+    }
+});
