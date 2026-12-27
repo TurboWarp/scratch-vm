@@ -205,3 +205,30 @@ same('order of inputs in hats that use custom blocks', [{variables: {calls: 0, a
         ]})
     ]]
 }], () => {});
+
+const move = define('move %s', ['pauses'], [
+    block('motion_gotoxy', {X: 50, Y: 60}),
+    block('looks_setsizeto', {SIZE: 70}),
+    block('control_if', {
+        CONDITION: block('operator_equals', {OPERAND1: argument('pauses'), OPERAND2: 1}),
+        SUBSTACK: [block('control_wait', {DURATION: 0})]
+    }),
+    returns(1)
+]);
+
+for (const pauses of [0, 1]) {
+    const report = () => block('test_command', {
+        A: block('operator_join', {STRING1: block('motion_xposition'), STRING2: block('motion_yposition')}),
+        B: block('looks_size')
+    });
+    same(`inputs that move the sprite and ${pauses ? 'pause' : 'do not pause'}`, [{}, {
+        scripts: [move, [
+            flag(),
+            block('motion_changexby', {DX: call('move %s', pauses)}), report(),
+            block('motion_changeyby', {DY: call('move %s', pauses)}), report(),
+            block('motion_setx', {X: call('move %s', pauses)}), report(),
+            block('motion_sety', {Y: call('move %s', pauses)}), report(),
+            block('looks_changesizeby', {CHANGE: call('move %s', pauses)}), report()
+        ]]
+    }], state => assert.strictEqual(state.log.length, 5));
+}

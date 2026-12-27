@@ -1843,11 +1843,18 @@ class FunctionGenerator {
             return [];
         }
 
+        case StackOpcode.MOTION_X_CHANGE:
+        case StackOpcode.MOTION_Y_CHANGE:
+        case StackOpcode.LOOKS_SIZE_CHANGE: {
+            const code = this.changeAfterInput(block);
+            if (code) return code;
+            break;
+        }
         case StackOpcode.MOTION_X_SET:
         case StackOpcode.MOTION_Y_SET:
         case StackOpcode.MOTION_XY_SET: {
             this.usedModulo = false;
-            const code = this.jsStacked(block);
+            const code = this.changeAfterInput(block) || this.jsStacked(block);
             if (!this.usedModulo) return code;
             return [code, op.get(0), op.call(generator.js('resetInterpolation'))];
         }
@@ -1864,6 +1871,44 @@ class FunctionGenerator {
         const args = this.jsArguments(block, definition);
         const before = this.prepareForDefinition(definition);
         return [args, before, op.call(this.generator.jsBlock('stacked', block.opcode, definition))];
+    }
+
+    /**
+     * JavaScript reads the old position or size of the sprite before it evaluates the input. That only makes a
+     * difference if the input runs something that could change them.
+     * @param {any} block
+     * @returns {any[]|null} code or null if the normal way does the same
+     */
+    changeAfterInput (block) {
+        const {generator} = this;
+        const {inputs, opcode} = block;
+        const input = {
+            [StackOpcode.MOTION_X_CHANGE]: inputs.dx,
+            [StackOpcode.MOTION_Y_CHANGE]: inputs.dy,
+            [StackOpcode.MOTION_Y_SET]: inputs.y,
+            [StackOpcode.LOOKS_SIZE_CHANGE]: inputs.size
+        }[opcode];
+        if (!input || !(this.canExit(input) || this.analysis.effectsOf(input).calls.size > 0)) return null;
+
+        const read = name => {
+            const saved = this.savedTemporary(F64);
+            this.before.push(this.atom([op.get(0), op.call(generator.js(name)), op.set(saved)]));
+            return op.get(saved);
+        };
+        const set = (newOpcode, ...values) => [
+            op.get(0), values, op.call(generator.jsBlock('stacked', newOpcode, blocks.stacked[newOpcode]))
+        ];
+        if (opcode === StackOpcode.LOOKS_SIZE_CHANGE) {
+            const size = read('sizeOf');
+            return set(StackOpcode.LOOKS_SIZE_SET, [size, this.number(input), op.f64add]);
+        }
+        const x = read('xOf');
+        if (opcode === StackOpcode.MOTION_X_CHANGE) {
+            return set(StackOpcode.MOTION_X_SET, [x, this.number(input), op.f64add]);
+        }
+        if (opcode === StackOpcode.MOTION_Y_SET) return set(StackOpcode.MOTION_XY_SET, x, this.number(input));
+        const y = read('yOf');
+        return set(StackOpcode.MOTION_XY_SET, x, [y, this.number(input), op.f64add]);
     }
 
     /** Code to end the whole thread. */

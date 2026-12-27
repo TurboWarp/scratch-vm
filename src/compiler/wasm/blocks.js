@@ -617,6 +617,9 @@ const helpers = {
             runtime.ioDevices.cloud.requestUpdateVariable(string(name), arg(0));
         }
     },
+    xOf: {params: 'i', result: 'f', make: ({target}) => T => target(T).x},
+    yOf: {params: 'i', result: 'f', make: ({target}) => T => target(T).y},
+    sizeOf: {params: 'i', result: 'f', make: ({target}) => T => target(T).size},
     resetInterpolation: {
         params: 'i', result: '',
         make: ({target}) => T => {
