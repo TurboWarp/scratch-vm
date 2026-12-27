@@ -112,6 +112,9 @@ const makeTrig = (m, f, isCos) => {
 /** @param {any} value code */
 const isObject = value => [highWord(value), op.i32(L.TAG_OBJECT), op.i32eq];
 
+/** @param {any} value code for f64 */
+const isFiniteNumber = value => [value, op.f64abs, op.f64(Infinity), op.f64lt];
+
 /**
  * @param {any} m
  * @param {import('./encoder').Func} f
@@ -137,6 +140,13 @@ const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName
         // Empty text is less than all other text
         isEmpty(op.get(small)), op.if(VOID, [isEmpty(op.get(big)), op.i32eqz, op.return]),
         isEmpty(op.get(big)), op.if(VOID, [op.i32(0), op.return]),
+        // Digits and '-' are less than letters
+        isFiniteNumber(op.get(small)), op.if(VOID, [
+            lowWord(op.get(big)), op.call(m.use('startsWithLetter')), op.if(VOID, [op.i32(1), op.return])
+        ]),
+        isFiniteNumber(op.get(big)), op.if(VOID, [
+            lowWord(op.get(small)), op.call(m.use('startsWithLetter')), op.if(VOID, [op.i32(0), op.return])
+        ]),
         op.get(0), op.call(m.use('toString')), op.get(1), op.call(m.use('toString')), op.call(m.use('compareText')),
         op.i32(0), compareOrder
     ];
@@ -286,6 +296,15 @@ const functions = {
                     op.if(I32, op.i32(0), [op.get(0), boxString(op.get(1)), op.call(m.use('equal'))])
                 ]
             )
+        ]
+    },
+
+    // (handle of a string that isn't empty)
+    startsWithLetter: {
+        params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.call(m.use('chars')), op.i32load16u(), op.i32(32), op.i32or, op.i32(97), op.i32sub,
+            op.i32(26), op.i32ltu
         ]
     },
 
