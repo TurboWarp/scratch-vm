@@ -94,6 +94,29 @@ module.exports = {
     MAX_HEIGHT: 2280,
     /** i32: a new number each time any skin changes */
     SKIN_VERSION: 2288,
+    /** f64: runtime.currentMSecs when the project timer was 0 */
+    TIMER_START: 2400,
+    /** i32: 1 if the project timer is paused */
+    TIMER_PAUSED: 2408,
+    // See sensing.js. Only valid if TOUCHING_TARGET isn't 0.
+    /** i32: the target that WebAssembly can check for touching colors */
+    TOUCHING_TARGET: 2416,
+    /** i32: address of u16 for each pixel of the stage, and the length, first column and first row of its rows */
+    TOUCHING_CODES: 2420,
+    TOUCHING_WIDTH: 2424,
+    TOUCHING_LEFT: 2428,
+    TOUCHING_BOTTOM: 2432,
+    /** i32: address of u8 for each pixel of the target's silhouette, and its size */
+    TOUCHING_SILHOUETTE: 2436,
+    TOUCHING_COLUMNS: 2440,
+    TOUCHING_ROWS: 2444,
+    /** i32: 0 or 1 */
+    TOUCHING_NEAREST: 2448,
+    TOUCHING_HULL: 2452,
+    /** i32: how many pixels WebAssembly is allowed to look at */
+    TOUCHING_MAX_AREA: 2456,
+    /** f64[21] */
+    TOUCHING_NUMBERS: 2464,
     /** f64[3]: result of colorToHsv */
     HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */
@@ -180,6 +203,8 @@ module.exports = {
     LIST_BASE: 16,
     /** i32: index in store.lists */
     LIST_OWNER: 20,
+    /** i32: 1 if text could have been put into the list since the last garbage collection, see store.markLists() */
+    LIST_CHANGED: 24,
     LIST_SIZE: 32,
 
     // Targets
@@ -249,6 +274,8 @@ module.exports = {
     TARGET_IN_PLACE: 244,
     /** i32: ROTATION_* */
     TARGET_ROTATION_STYLE: 248,
+    /** i32: 1 if there certainly is no text bubble that "show" and "hide" have to care about */
+    TARGET_IS_SILENT: 252,
     /** Direction that the next two are for */
     TARGET_ROTATED: 256,
     /** f32: parts of the Drawable's rotation matrix */
@@ -267,8 +294,14 @@ module.exports = {
     /** Direction or size */
     DIRTY_DIRECTION: 2,
     DIRTY_COSTUME: 4,
+    /**
+     * Costumes with different skins were used since the last update, or it was hidden and shown. The last state can be
+     * the same as the first one.
+     */
+    DIRTY_SHAPE: 8,
+    DIRTY_VISIBLE: 16,
     /** The bits for the other effects follow */
-    DIRTY_EFFECT: 16,
+    DIRTY_EFFECT: 32,
 
     ROTATION_ALL_AROUND: 0,
     ROTATION_NONE: 1,
@@ -283,7 +316,7 @@ module.exports = {
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
     COSTUMES_FIRST: 8 + (64 * 16),
-    COSTUME_SIZE: 40,
+    COSTUME_SIZE: 48,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,
     COSTUME_HEIGHT: 8,
@@ -292,6 +325,10 @@ module.exports = {
     COSTUME_Y: 24,
     /** i32: value of SKIN_VERSION when this was written. 0 if it never was. */
     COSTUME_VERSION: 32,
+    /** i32: ID of the skin */
+    COSTUME_SKIN: 36,
+    /** i32: handle of the name, or 0 */
+    COSTUME_NAME: 40,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

@@ -48,11 +48,17 @@ const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, [
     'setSize',
     'setCostume',
     'setEffect',
+    'setVisible',
     'emitVisualChange',
     '_getRenderedDirectionAndScale'
 ]);
 
-const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, ['_setCostume', 'clampEffect']);
+const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, [
+    '_setCostume',
+    'clampEffect',
+    '_getBubbleState',
+    '_renderBubble'
+]);
 
 const MOTION_FUNCTIONS = originals(Scratch3MotionBlocks.prototype, ['_moveSteps']);
 
@@ -69,11 +75,19 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
     '_wrapColor',
     '_changePenSizeBy',
     '_setPenSizeTo',
-    '_clampPenSize'
+    '_clampPenSize',
+    '_setPenHueToNumber',
+    '_changePenHueBy',
+    '_setPenShadeToNumber',
+    '_changePenShadeBy',
+    '_legacyUpdatePenColor'
 ]);
 
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+/** Bits for penSetLegacy */
+const LEGACY_CHANGE = 1;
+const LEGACY_SHADE = 2;
 
 /** The bit of an effect in TARGET_DIRTY is DIRTY_EFFECT << its index */
 const EFFECTS = ['color', 'fisheye', 'whirl', 'pixelate', 'mosaic', 'brightness', 'ghost'];
@@ -123,6 +137,11 @@ class Motion {
         this.divide255 = store.alloc(256 * 8);
         for (let i = 0; i < 256; i++) store.F64[(this.divide255 >>> 3) + i] = i / 255;
 
+        /**
+         * States of text bubbles that prepareSilent() has changed
+         * @type {WeakSet<any>}
+         */
+        this.watchedBubbles = new WeakSet();
         /** Address of i32[PEN_COLORS][2], see penSetColor */
         this.penColors = store.alloc(L.PEN_COLORS * 8);
         store.I32.fill(0, this.penColors >>> 2, (this.penColors >>> 2) + (L.PEN_COLORS * 2));
@@ -280,6 +299,12 @@ class Motion {
                         target.sprite.costumes[target.currentCostume].skinId
                     );
                 }
+                if ((dirty & L.DIRTY_VISIBLE) !== 0) {
+                    renderer.updateDrawableVisible(target.drawableID, target.visible);
+                }
+                // Switching to another costume and back also makes the renderer forget the convex hull, and so does hiding
+                // and showing. It decides how big the area is that stamps and touching blocks use.
+                if ((dirty & L.DIRTY_SHAPE) !== 0) drawable.setConvexHullDirty();
                 if ((dirty & L.DIRTY_POSITION) !== 0) drawable.setPosition(target.x, target.y);
                 if ((dirty & L.DIRTY_DIRECTION) !== 0) {
                     const {direction, scale} = target._getRenderedDirectionAndScale();
@@ -321,6 +346,10 @@ class Motion {
         const address = store.alloc(size);
         store.I32.fill(0, address >>> 2, (address + size) >>> 2);
         store.I32[(address + L.COSTUMES_COUNT) >>> 2] = count;
+        for (let i = 0; i < count; i++) {
+            store.I32[(address + L.COSTUMES_FIRST + (i * L.COSTUME_SIZE) + L.COSTUME_SKIN) >>> 2] =
+                sprite.costumes[i].skinId;
+        }
         Object.defineProperty(sprite, '_wasmCostumes', {value: address, writable: true, configurable: true});
         this.sprites.add(sprite);
         return address;
@@ -347,6 +376,9 @@ class Motion {
         for (const sprite of this.sprites) {
             const start = (sprite._wasmCostumes + L.COSTUMES_NAMES) >>> 2;
             I32.fill(0, start, start + ((L.COSTUME_NAMES * L.COSTUME_NAME_SIZE) >>> 2));
+            const count = I32[(sprite._wasmCostumes + L.COSTUMES_COUNT) >>> 2];
+            const first = sprite._wasmCostumes + L.COSTUMES_FIRST + L.COSTUME_NAME;
+            for (let i = 0; i < count; i++) I32[(first + (i * L.COSTUME_SIZE)) >>> 2] = 0;
         }
     }
 
@@ -441,7 +473,8 @@ class Motion {
             const status = startSite(target, index);
             const site = sites[index];
             if (site.hasRun) {
-                this.checkSettings();
+                // Blocks that Scratch comes with don't change settings.
+                if (!site.isCore) this.checkSettings();
             } else {
                 site.hasRun = true;
                 this.checkFunctions();
@@ -506,6 +539,33 @@ class Motion {
             return false;
         }
         I32[(address + L.TARGET_IN_PLACE) >>> 2] = 1;
+        return true;
+    }
+
+    /**
+     * Find out whether a target certainly has no text bubble, and notice when it gets one.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean}
+     */
+    prepareSilent (target, address) {
+        const {I32} = this.store;
+        const state = this.runtime.ext_scratch3_looks._getBubbleState(target);
+        let {text} = state;
+        if (!this.watchedBubbles.has(state)) {
+            this.watchedBubbles.add(state);
+            Object.defineProperty(state, 'text', {
+                get: () => text,
+                set: value => {
+                    text = value;
+                    target.forgetBubble();
+                },
+                enumerable: true,
+                configurable: true
+            });
+        }
+        if (text !== '' || state.drawableId || state.skinId) return false;
+        I32[(address + L.TARGET_IS_SILENT) >>> 2] = 1;
         return true;
     }
 
@@ -676,6 +736,38 @@ const helpers = {
             return 0;
         }
     },
+    // Writes the name of the costume to RESULT
+    loadCostumeName: {
+        params: 'i', result: '',
+        make: ({store, target}) => T => {
+            const {motion, I32} = store;
+            const self = target(T);
+            if (I32[(T + L.TARGET_SIMPLE) >>> 2] === 0) {
+                motion.flush();
+                motion.prepareSimple(self, T);
+            }
+            const index = self.currentCostume;
+            store.write(L.RESULT, self.getCostumes()[index].name);
+            const costumes = store.I32[(T + L.TARGET_COSTUMES) >>> 2];
+            if (costumes !== 0 && store.U32[(L.RESULT + 4) >>> 2] === L.TAG_STRING) {
+                store.I32[(costumes + L.COSTUMES_FIRST + (index * L.COSTUME_SIZE) + L.COSTUME_NAME) >>> 2] =
+                    store.I32[L.RESULT >>> 2];
+            }
+        }
+    },
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
+    setVisibleSlow: {
+        params: 'ii', result: 'i',
+        make: ({store, target, runtime}) => (T, visible) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T) && motion.prepareSilent(self, T)) return 1;
+            self.setVisible(visible !== 0);
+            runtime.ext_scratch3_looks._renderBubble(self);
+            return 0;
+        }
+    },
     // Calculate a part of the Drawable's rotation matrix
     rotated: {
         params: 'if', result: '',
@@ -712,6 +804,21 @@ const helpers = {
             pen._setOrChangeColorParam(PEN_PARAMS[param], value, pen._getPenState(target), isChange !== 0);
         })
     },
+    penSetLegacySlow: {
+        params: 'ifi', result: '',
+        make: ({store}) => (T, value, bits) => store.motion.runPen(T, (pen, target) => {
+            if (bits === 0) pen._setPenHueToNumber(value, target);
+            else if (bits === LEGACY_CHANGE) pen._changePenHueBy(value, target);
+            else if (bits === LEGACY_SHADE) pen._setPenShadeToNumber(value, target);
+            else pen._changePenShadeBy(value, target);
+        })
+    },
+    penUpdateLegacySlow: {
+        params: 'i', result: '',
+        make: ({store}) => T => store.motion.runPen(T, (pen, target) => {
+            pen._legacyUpdatePenColor(pen._getPenState(target));
+        })
+    },
     penSetSizeSlow: {
         params: 'ifi', result: '',
         make: ({store}) => (T, size, isChange) => store.motion.runPen(T, (pen, target) => {
@@ -724,6 +831,8 @@ const helpers = {
 module.exports = {
     Motion,
     PEN_PARAMS,
+    LEGACY_CHANGE,
+    LEGACY_SHADE,
     EFFECTS,
     helpers
 };

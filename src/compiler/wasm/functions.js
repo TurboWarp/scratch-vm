@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, storeArg, noteListItem, EMPTY} = require('./values');
 const text = require('./text');
 const L = require('./layout');
 
@@ -562,6 +562,7 @@ const functions = {
             return [
                 op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32ne,
                 op.if(VOID, [
+                    noteListItem(op.get(0), op.get(2)),
                     op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add,
                     op.get(2), op.f64store()
                 ])
@@ -580,6 +581,7 @@ const functions = {
                     op.get(0), op.call(m.js('listGrow')),
                     op.get(0), op.i32load(L.LIST_LENGTH), op.set(length)
                 ]),
+                noteListItem(op.get(0), op.get(1)),
                 op.get(0), op.i32load(L.LIST_DATA), op.get(length), op.i32(3), op.i32shl, op.i32add,
                 op.get(1), op.f64store(),
                 op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH)
@@ -599,6 +601,7 @@ const functions = {
             return [
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
                 op.get(0), op.i32load(L.LIST_LENGTH), op.set(length),
+                noteListItem(op.get(0), op.get(2)),
 
                 // Move what is in front of the new item if that is less
                 op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
@@ -720,6 +723,7 @@ const functions = {
                     op.get(0), op.get(3), op.i32(1), op.call(m.use('listDelete')),
                     op.return
                 ]),
+                noteListItem(op.get(0), op.get(2)),
                 // The number of items stays the same, so only those between the two have to be moved.
                 op.get(3), op.get(1), op.i32gts,
                 op.if(VOID, [
@@ -744,7 +748,8 @@ const functions = {
         params: [I32], results: [],
         make: m => [
             op.get(0), op.call(m.use('listLength')), op.drop,
-            op.get(0), op.i32(0), op.i32store(L.LIST_LENGTH)
+            op.get(0), op.i32(0), op.i32store(L.LIST_LENGTH),
+            op.get(0), op.i32(1), op.i32store(L.LIST_CHANGED)
         ]
     },
 

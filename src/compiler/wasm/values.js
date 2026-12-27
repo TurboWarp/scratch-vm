@@ -1,6 +1,6 @@
 // @ts-check
 
-const {op} = require('./encoder');
+const {VOID, op} = require('./encoder');
 const L = require('./layout');
 
 /**
@@ -29,7 +29,19 @@ const storeArg = (index, value) => [op.i32(0), value, op.f64store(L.ARGS + (inde
 
 const EMPTY = op.f64bits(L.HANDLE_EMPTY, L.TAG_STRING);
 
+/**
+ * Has to be used whenever something is written to a list and it isn't certain that it is a number.
+ * @param {any} base code for the list's address
+ * @param {any} value code without side effects
+ * @param {number} [offset] added to the address
+ * @returns {any}
+ */
+const noteListItem = (base, value, offset = 0) => [
+    value, value, op.f64ne, op.if(VOID, [base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)])
+];
+
 module.exports = {
+    noteListItem,
     highWord,
     lowWord,
     boxString,

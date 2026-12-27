@@ -7,7 +7,7 @@ const {IntermediateInput} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
-const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
@@ -16,6 +16,7 @@ const {
 const {LoopAnalysis} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
+const sensing = require('./sensing');
 const L = require('./layout');
 
 /**
@@ -87,20 +88,26 @@ const typeOfHelper = name => {
 };
 
 /**
+ * @param {string} name Name of something in functions.js, motion-functions.js or sensing.js
+ * @returns {any}
+ */
+const definitionOf = name => functions[name] || motion.functions[name] || sensing.functions[name];
+
+/**
  * Nearly every module needs some of the same functions, so they are only made once.
  * @param {import('./store').Store} store Some functions have addresses in them.
- * @param {string} name Name of something in functions.js or motion-functions.js
+ * @param {string} name See definitionOf()
  * @returns {Template}
  */
 const getTemplate = (store, name) => {
     let template = store.templates.get(name);
     if (!template) {
-        const definition = functions[name] || motion.functions[name];
+        const definition = definitionOf(name);
         const func = new Func(name, definition.params, definition.results);
         func.code = definition.make({
             store,
             use: other => {
-                const {params, results} = functions[other] || motion.functions[other];
+                const {params, results} = definitionOf(other);
                 return new Func(other, params, results);
             },
             js: other => {
@@ -155,14 +162,14 @@ class WasmGenerator {
     // Used by functions.js
 
     /**
-     * @param {string} name Name of something in functions.js or motion-functions.js
+     * @param {string} name Name of something in functions.js, motion-functions.js or sensing.js
      * @returns {Func}
      */
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
         const template = getTemplate(this.store, name);
-        const {params, results} = functions[name] || motion.functions[name];
+        const {params, results} = definitionOf(name);
         const func = new Func(name, params, results);
         this.used.set(name, func);
         this.module.add(func);
@@ -1629,6 +1636,15 @@ class FunctionGenerator {
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.f64load(L.MOUSE_Y)];
 
+        case InputOpcode.SENSING_TIMER_GET:
+            return [
+                op.i32(0), op.i32load(L.TIMER_PAUSED),
+                op.ifUnlikely(
+                    F64, this.jsInput(input),
+                    [op.i32(0), op.f64load(L.NOW), op.i32(0), op.f64load(L.TIMER_START), op.f64sub, op.f64(1000), op.f64div]
+                )
+            ];
+
         case InputOpcode.OP_LENGTH: {
             // No need to make a string only to get its length
             const parts = this.joinedParts(inputs.string);
@@ -1767,6 +1783,9 @@ class FunctionGenerator {
 
         if (input.opcode === InputOpcode.SENSING_KEY_DOWN && inputs.key.opcode === InputOpcode.CONSTANT) {
             return [op.i32(0), op.i32load(generator.store.watchKey(inputs.key.inputs.value))];
+        }
+        if (input.opcode === InputOpcode.SENSING_TOUCHING_COLOR) {
+            return [op.get(0), this.operands([[inputs.color, 'c']]), op.call(generator.use('touchingColor'))];
         }
         if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
         if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
@@ -2082,7 +2101,7 @@ class FunctionGenerator {
             return op.i32((r << 16) | (g << 8) | b);
         }
         if (input.opcode !== InputOpcode.CAST_COLOR) throw new UnsupportedError('color');
-        return [storeArg(0, this.value(input.inputs.target)), op.call(this.generator.js('toColor'))];
+        return [this.value(input.inputs.target), op.call(this.generator.use('toColor'))];
     }
 
     /**
@@ -2313,6 +2332,18 @@ class FunctionGenerator {
     list (variable) {
         const {base, offset} = this.generator.addressOf(variable);
         return {base, offset, pointer: [base, op.i32(offset), op.i32add]};
+    }
+
+    /**
+     * @param {any} variable A list
+     * @param {IntermediateInput} input What is written to it
+     * @param {number} item Local variable with its value
+     * @returns {any} code that has to run when it is written
+     */
+    noteListItem (variable, input, item) {
+        if (this.kind(input) === 'n' || this.kind(input) === 'b') return [];
+        const {base, offset} = this.list(variable);
+        return noteListItem(base, op.get(item), offset);
     }
 
     /**
@@ -2873,6 +2904,9 @@ class FunctionGenerator {
                 op.if(VOID, this.retire())
             ];
 
+        case StackOpcode.SENSING_TIMER_RESET:
+            return [op.i32(0), op.i32(0), op.f64load(L.NOW), op.f64store(L.TIMER_START)];
+
         case StackOpcode.CONTROL_WAIT: {
             const now = [op.i32(0), op.f64load(L.NOW)];
             const start = this.savedTemporary(F64);
@@ -2935,6 +2969,7 @@ class FunctionGenerator {
                     pointer, op.call(generator.js('listGrow')),
                     base, op.i32load(offset + L.LIST_DATA), op.set(data)
                 ]),
+                this.noteListItem(inputs.list, inputs.item, item),
                 op.get(data), op.get(length), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store(),
                 base, op.get(length), op.i32(1), op.i32add, op.tee(length), op.i32store(offset + L.LIST_LENGTH)
             ];
@@ -2942,7 +2977,11 @@ class FunctionGenerator {
         case StackOpcode.LIST_DELETE_ALL: {
             const {base, offset} = this.list(inputs.list);
             const {length, prepare} = this.listLocals(inputs.list);
-            return [prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH)];
+            return [
+                prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH),
+                // Nothing was added, but the text that was in it is garbage now.
+                base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)
+            ];
         }
         case StackOpcode.LIST_DELETE: {
             const {base, offset, pointer} = this.list(inputs.list);
@@ -2996,6 +3035,7 @@ class FunctionGenerator {
                     prepare,
                     isInside(op.get(length)),
                     op.ifLikely(VOID, [
+                        this.noteListItem(inputs.list, inputs.item, item),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ])
                 ];
@@ -3021,6 +3061,7 @@ class FunctionGenerator {
                     quick, op.set(at), value, op.set(item), prepare,
                     op.get(at), op.get(length), op.i32ltu,
                     op.ifLikely(VOID, [
+                        this.noteListItem(inputs.list, inputs.item, item),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
@@ -3032,7 +3073,9 @@ class FunctionGenerator {
             return [
                 index, op.set(local), value, op.set(item),
                 this.listItem(
-                    inputs.list, local, VOID, address => [address, op.get(item), op.f64store()],
+                    inputs.list, local, VOID, address => [
+                        this.noteListItem(inputs.list, inputs.item, item), address, op.get(item), op.f64store()
+                    ],
                     [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
                 )
             ];

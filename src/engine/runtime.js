@@ -2311,6 +2311,7 @@ class Runtime extends EventEmitter {
 
         this.targets.map(this.disposeTarget, this);
         // The next project gets new memory
+        if (this.wasmStore) this.wasmStore.touching.disconnect();
         this.wasmStore = null;
         this.extensionStorage = {};
         // tw: explicitly emit a MONITORS_UPDATE instead of relying on implicit behavior of _step()

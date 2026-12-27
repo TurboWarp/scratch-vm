@@ -85,6 +85,50 @@ test('loading another project makes new memory', async () => {
     assert.strictEqual(old.value, 1);
 });
 
+test('project timer', async () => {
+    const readTimer = () => block('data_setvariableto', {VALUE: block('sensing_timer')}, {VARIABLE: 'time'});
+    const targets = [{variables: {time: 0}}, {
+        scripts: [
+            [flag(), readTimer()],
+            [block('event_whenbroadcastreceived', {}, {BROADCAST_OPTION: 'reset'}), block('sensing_resettimer'), readTimer()]
+        ]
+    }];
+    const {vm, runtime} = await load(targets);
+    const {clock} = runtime.ioDevices;
+    const run = (time, start = () => vm.greenFlag()) => {
+        // Replaces runtime.updateCurrentMSecs()
+        const {now} = Date;
+        Date.now = () => time;
+        try {
+            runtime.updateCurrentMSecs();
+            start();
+            runtime._step();
+            const {value} = runtime.getTargetForStage().variables.time;
+            assert.strictEqual(value, clock.projectTimer());
+            return value;
+        } finally {
+            Date.now = now;
+        }
+    };
+    const readAgain = () => runtime.startHats('event_whenflagclicked');
+    assert.strictEqual(run(5000), 0);
+    assert.strictEqual(run(6234, readAgain), 1.234);
+    clock.pause();
+    assert.strictEqual(run(9000, readAgain), 1.234);
+    clock._pausedTime += 100;
+    assert.strictEqual(run(9500, readAgain), 1.334);
+    clock.resume();
+    assert.strictEqual(run(9600, readAgain), 1.434);
+    assert.strictEqual(run(9700, () => runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: 'reset'})), 0);
+    assert.strictEqual(clock._projectTimer.startTime, 9700);
+    assert.strictEqual(run(9750, readAgain), 0.05);
+
+    // Another project gets another store
+    await vm.loadProject(project(targets));
+    assert.strictEqual(run(20000), 0);
+    assert.strictEqual(run(20500, readAgain), 0.5);
+});
+
 // ---- Without a project ----
 
 const makeTarget = (variables, sprite = {}) => {
@@ -485,6 +529,40 @@ test('garbage collection', () => {
     }
 });
 
+test('finding strings in memory', () => {
+    const store = makeStore();
+    const mark = createMarker(store.memory);
+    const COUNT = 1000;
+    const marks = store.alloc(COUNT);
+    const values = store.alloc(100 * 8);
+    let seed = 5;
+    const random = max => {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        return (seed >>> 8) % max;
+    };
+    for (let round = 0; round < 3000; round++) {
+        const length = random(50);
+        const chance = [0, 1, 5, 100][round % 4];
+        const expected = new Set();
+        for (let i = 0; i < 100; i++) {
+            const address = values + (i * 8);
+            store.F64[address >>> 3] = [0, 1.5, Infinity, -Infinity, NaN, -1e300][random(round % 3 === 0 ? 2 : 6)];
+            if (random(100) < chance || i >= length) {
+                const tag = [L.TAG_STRING, L.TAG_OBJECT, L.TAG_BOOLEAN][random(3)];
+                const handle = random(COUNT + 10);
+                store.U32[address >>> 2] = handle;
+                store.U32[(address + 4) >>> 2] = tag;
+                if (tag !== L.TAG_BOOLEAN && handle < COUNT && i < length) expected.add(handle);
+            }
+        }
+        store.U8.fill(0, marks, marks + COUNT);
+        mark(values, values + (length * 8), marks, COUNT);
+        const found = [];
+        for (let i = 0; i < COUNT; i++) if (store.U8[marks + i] === 1) found.push(i);
+        assert.deepStrictEqual(found, [...expected].sort((a, b) => a - b));
+    }
+});
+
 test('characters are moved and their memory is used again', () => {
     const store = makeStore();
     const COUNT = 10000;
@@ -524,9 +602,53 @@ test('fixed addresses are only used for one thing', () => {
         'TEXT_END', 'FREE_HANDLES_END', 'ARGS', 'MOUSE_X', 'MOUSE_Y', 'MOUSE_DOWN', 'RANDOM_LEFT', 'BRANCH_IS_LOOP',
         'CURRENT', 'EVENT', 'REDRAW', 'PASSES', 'PASS_INDEX', 'PASS_STATUS', 'PENDING', 'DIRTY_TARGETS', 'PEN_NEXT',
         'PEN_LIMIT', 'INTERPOLATION', 'PEN_QUALITY', 'PEN_SIZE_MIN', 'PEN_SIZE_MAX', 'STAGE_RIGHT', 'STAGE_TOP',
-        'HIGH_QUALITY', 'HSV', 'RANDOM_NUMBERS', 'SIN_TABLE', 'POWER_TABLE'
+        'HIGH_QUALITY', 'HSV', 'TIMER_START', 'TIMER_PAUSED', 'TOUCHING_TARGET', 'TOUCHING_NUMBERS', 'RANDOM_NUMBERS', 'SIN_TABLE', 'POWER_TABLE'
     ];
     const addresses = names.map(name => L[name]);
     assert.ok(addresses.every(i => Number.isInteger(i) && i > 0 && i < L.HEAP));
     assert.strictEqual(new Set(addresses).size, names.length);
+});
+
+test('garbage collection remembers what is in long lists that do not change', () => {
+    const store = makeStore();
+    const words = prefix => Array.from({length: 3000}, (_, i) => `${prefix} ${i}`);
+    const target = makeTarget({one: words('one'), two: words('two'), short: ['short']});
+    store.getTarget(target);
+    const {one, two, short} = target.variables;
+    const header = list => list._address >>> 2;
+    const check = () => {
+        for (let i = 0; i < 500; i++) store.string(`garbage ${Math.random()}`);
+        store.collect();
+        for (const list of [one, two, short]) assert.deepStrictEqual(list.peek(), list.expected);
+    };
+    for (const list of [one, two, short]) {
+        list.expected = list.value.slice();
+        store.moveListToWasm(list._address);
+    }
+    check();
+    assert.strictEqual(store.stableLists.size, 0);
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
+    check();
+
+    // Same as code from noteListItem()
+    const change = (list, index, value) => {
+        store.write(store.U32[header(list) + (L.LIST_DATA >>> 2)] + (index * 8), value);
+        store.I32[header(list) + (L.LIST_CHANGED >>> 2)] = 1;
+        list.expected[index] = value;
+    };
+    const oldHandle = store.U32[(store.U32[header(one) + (L.LIST_DATA >>> 2)] + 40) >>> 2];
+    change(one, 5, 'new text');
+    check();
+    assert.strictEqual(store.stableLists.size, 1);
+    assert.strictEqual(store.strings[oldHandle], null);
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
+    // The list is replaced, and there are more handles than before
+    two.value = two.expected = words('something else').concat(words('more'));
+    store.moveListToWasm(two._address);
+    two.expected = two.expected.slice();
+    check();
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
 });

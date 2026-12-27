@@ -2,8 +2,8 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const {I32, F64, VOID, Label, op} = require('./encoder');
-const {lowWord, highWord, stringEntry, storeArg} = require('./values');
-const {PEN_PARAMS, EFFECTS} = require('./motion');
+const {lowWord, highWord, boxString, stringEntry, storeArg} = require('./values');
+const {PEN_PARAMS, EFFECTS, LEGACY_CHANGE, LEGACY_SHADE} = require('./motion');
 const L = require('./layout');
 
 /**
@@ -307,6 +307,10 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const count = f.local(F64);
+            const skinOf = index => [
+                self, op.i32load(L.TARGET_COSTUMES), index, op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
+                op.i32load(L.COSTUMES_FIRST + L.COSTUME_SKIN)
+            ];
             return [
                 self, op.i32load(L.TARGET_SIMPLE), op.i32eqz, self, op.i32load(L.TARGET_COSTUMES), op.i32eqz, op.i32or,
                 op.ifUnlikely(VOID, [
@@ -319,7 +323,14 @@ const functions = {
                 op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
                 op.f64(0), op.f64add, op.set(1),
                 op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
-                op.if(VOID, [self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape]),
+                op.if(VOID, [
+                    self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_COSTUME), op.i32and,
+                    op.if(VOID, [
+                        skinOf([self, op.f64load(L.TARGET_COSTUME)]), skinOf(op.get(1)), op.i32ne,
+                        op.if(VOID, [self, op.i32(L.DIRTY_SHAPE), op.call(m.use('markDirty'))])
+                    ]),
+                    self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape
+                ]),
                 self, op.i32(L.DIRTY_COSTUME), op.call(m.use('markDirty'))
             ];
         }
@@ -391,6 +402,48 @@ const functions = {
                 op.i32(1)
             ];
         }
+    },
+
+    // (target) -> name of its costume, as f64
+    costumeName: {
+        params: [I32], results: [F64],
+        make: (m, f) => {
+            const name = f.local(I32);
+            return [
+                self, op.i32load(L.TARGET_COSTUMES),
+                op.if(VOID, [
+                    self, op.i32load(L.TARGET_COSTUMES),
+                    self, op.f64load(L.TARGET_COSTUME), op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
+                    op.i32load(L.COSTUMES_FIRST + L.COSTUME_NAME), op.tee(name),
+                    op.if(VOID, [boxString(op.get(name)), op.return])
+                ]),
+                self, op.call(m.js('loadCostumeName')),
+                op.i32(0), op.f64load(L.RESULT)
+            ];
+        }
+    },
+
+    // (target, 0 or 1): RenderedTarget.setVisible and Scratch3LooksBlocks._renderBubble
+    setVisible: {
+        params: [I32, I32], results: [],
+        make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), self, op.i32load(L.TARGET_IS_SILENT), op.i32and, op.i32eqz,
+            op.ifUnlikely(VOID, [
+                self, op.get(1), op.call(m.js('setVisibleSlow')), op.i32eqz, op.if(VOID, op.return)
+            ]),
+            self, op.i32load(L.TARGET_VISIBLE), op.get(1), op.i32ne,
+            op.if(VOID, [
+                self, op.get(1), op.i32store(L.TARGET_VISIBLE),
+                self,
+                op.i32(L.DIRTY_VISIBLE | L.DIRTY_SHAPE), op.i32(L.DIRTY_VISIBLE),
+                self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_VISIBLE), op.i32and, op.select,
+                op.call(m.use('markDirty'))
+            ], [
+                self, op.i32(L.DIRTY_VISIBLE), op.call(m.use('markDirty'))
+            ]),
+            // markDirty only does this if it's the first change.
+            op.get(1), op.if(VOID, requestRedraw)
+        ]
     },
 
     // (target, index in EFFECTS, value that is already clamped): RenderedTarget.setEffect
@@ -532,24 +585,32 @@ const functions = {
     // (0xRRGGBB, address): writes color, saturation, and brightness of the pen there. cacheColor in the pen extension.
     colorToHsv: {
         params: [I32, I32], results: [],
+        make: m => [
+            op.get(1),
+            [16, 8, 0].map(shift => [
+                op.get(0), op.i32(shift), op.i32shru, op.i32(255), op.i32and, op.i32(3), op.i32shl,
+                op.f64load(m.store.motion.divide255)
+            ]),
+            op.get(1), op.call(m.use('rgbToHsv')),
+            op.f64(360), op.f64div, op.f64(100), op.f64mul, op.f64store(0)
+        ]
+    },
+
+    // (red, green, blue from 0 to 1, address) -> hue from 0 to 360. Writes saturation and brightness to address + 8 and
+    // address + 16. Color.rgbToHsv
+    rgbToHsv: {
+        params: [F64, F64, F64, I32], results: [F64],
         make: (m, f) => {
-            const r = f.local(F64);
-            const g = f.local(F64);
-            const b = f.local(F64);
+            const [r, g, b, address] = [0, 1, 2, 3];
             const min = f.local(F64);
             const max = f.local(F64);
             const h = f.local(F64);
             const s = f.local(F64);
-            const component = shift => [
-                op.get(0), op.i32(shift), op.i32shru, op.i32(255), op.i32and, op.i32(3), op.i32shl,
-                op.f64load(m.store.motion.divide255)
-            ];
             const hue = (i, a, c) => [
                 op.f64(i), op.get(a), op.get(c), op.f64sub, op.get(max), op.get(min), op.f64sub, op.f64div, op.f64sub,
                 op.f64(60), op.f64mul
             ];
             return [
-                component(16), op.set(r), component(8), op.set(g), component(0), op.set(b),
                 op.get(r), op.get(g), op.f64min, op.get(b), op.f64min, op.set(min),
                 op.get(r), op.get(g), op.f64max, op.get(b), op.f64max, op.set(max),
                 op.get(min), op.get(max), op.f64ne,
@@ -562,9 +623,9 @@ const functions = {
                     op.tee(h), op.f64(360), op.f64eq, op.if(VOID, [op.f64(0), op.set(h)]),
                     op.get(max), op.get(min), op.f64sub, op.get(max), op.f64div, op.set(s)
                 ]),
-                op.get(1), op.get(h), op.f64(360), op.f64div, op.f64(100), op.f64mul, op.f64store(0),
-                op.get(1), op.get(s), op.f64(100), op.f64mul, op.f64store(8),
-                op.get(1), op.get(max), op.f64(100), op.f64mul, op.f64store(16)
+                op.get(address), op.get(s), op.f64(100), op.f64mul, op.f64store(8),
+                op.get(address), op.get(max), op.f64(100), op.f64mul, op.f64store(16),
+                op.get(h)
             ];
         }
     },
@@ -737,6 +798,91 @@ const functions = {
         }
     },
 
+    // (target, value, LEGACY_* bits): the old blocks for hue and shade, which projects from Scratch 2 use.
+    // _setPenHueToNumber, _changePenHueBy, _setPenShadeToNumber, _changePenShadeBy
+    penSetLegacy: {
+        params: [I32, F64, I32], results: [],
+        make: m => {
+            const slow = [self, op.get(1), op.get(2), op.call(m.js('penSetLegacySlow')), op.return];
+            const isFinite = [op.get(1), op.f64abs, op.f64(Infinity), op.f64lt];
+            const old = property => [
+                op.get(2), op.i32(LEGACY_CHANGE), op.i32and,
+                op.if(F64, [self, op.f64load(property)], op.f64(0))
+            ];
+            return [
+                self, op.i32load(L.PEN_READY), op.i32eqz, isFinite, op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
+                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate'))]),
+
+                op.get(2), op.i32(LEGACY_SHADE), op.i32and,
+                op.if(VOID, [
+                    old(L.PEN_SHADE), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz, op.ifUnlikely(VOID, slow),
+                    op.get(2), op.i32(LEGACY_CHANGE), op.i32and,
+                    op.if(VOID, [self, op.f64load(L.PEN_SHADE), op.get(1), op.f64add, op.set(1)]),
+                    op.get(1), op.f64abs, op.f64(200), op.f64ge,
+                    op.if(VOID, [op.get(1), op.f64(200), op.call(m.js('fmod')), op.set(1)]),
+                    op.get(1), op.f64(0), op.f64lt, op.if(VOID, [op.get(1), op.f64(200), op.f64add, op.set(1)]),
+                    self, op.get(1), op.f64store(L.PEN_SHADE)
+                ], [
+                    old(L.PEN_COLOR), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz, op.ifUnlikely(VOID, slow),
+                    // MathUtil.wrapClamp(value, 0, 100)
+                    op.get(1), op.f64(2), op.f64div, old(L.PEN_COLOR), op.f64add, op.tee(1),
+                    op.get(1), op.f64(101), op.f64div, op.f64floor, op.f64(101), op.f64mul, op.f64sub, op.set(1),
+                    self, op.get(1), op.f64store(L.PEN_COLOR),
+                    op.get(2), op.i32(LEGACY_CHANGE), op.i32and, op.i32eqz,
+                    op.if(VOID, [self, op.f64(0), op.f64store(L.PEN_TRANSPARENCY)])
+                ]),
+                addPending(L.PENDING_PEN_COLOR),
+                self, op.call(m.use('penUpdateLegacy'))
+            ];
+        }
+    },
+
+    // Scratch3PenBlocks._legacyUpdatePenColor
+    penUpdateLegacy: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const shade = f.local(F64);
+            const drawn = f.local(I32);
+            const other = f.local(F64);
+            const amount = f.local(F64);
+            // Color.mixRgb with black or white
+            const component = shift => [
+                op.get(drawn), op.i32(shift), op.i32shru, op.i32(255), op.i32and, op.f64convertu,
+                op.get(amount), op.f64mul, op.get(other), op.f64add, op.f64(255), op.f64div
+            ];
+            return [
+                self, op.f64load(L.PEN_SHADE), op.tee(shade), op.f64(0), op.f64ge,
+                op.get(shade), op.f64(200), op.f64le, op.i32and,
+                self, op.f64load(L.PEN_COLOR), op.f64abs, op.f64(Infinity), op.f64lt, op.i32and, op.i32eqz,
+                op.ifUnlikely(VOID, [self, op.call(m.js('penUpdateLegacySlow')), op.return]),
+
+                op.i32(0), self, op.f64load(L.PEN_COLOR), op.f64store(L.HSV),
+                op.i32(0), op.f64(100), op.f64store(L.HSV + 8),
+                op.i32(0), op.f64(100), op.f64store(L.HSV + 16),
+                op.i32(L.HSV), op.call(m.use('hsvToColor')), op.set(drawn),
+
+                op.get(shade), op.f64(100), op.f64gt,
+                op.if(VOID, [op.f64(200), op.get(shade), op.f64sub, op.set(shade)]),
+                op.get(shade), op.f64(50), op.f64lt,
+                op.if(VOID, [
+                    op.f64(10), op.get(shade), op.f64add, op.f64(60), op.f64div, op.set(amount)
+                ], [
+                    op.get(shade), op.f64(50), op.f64sub, op.f64(60), op.f64div, op.tee(amount),
+                    op.f64(255), op.f64mul, op.set(other),
+                    op.f64(1), op.get(amount), op.f64sub, op.set(amount)
+                ]),
+                self,
+                component(16), component(8), component(0), self, op.i32(L.PEN_COLOR), op.i32add,
+                op.call(m.use('rgbToHsv')),
+                op.f64(100), op.f64mul, op.f64(360), op.f64div, op.f64store(L.PEN_COLOR),
+
+                self, self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('hsvToColor')),
+                op.call(m.use('penSetDrawnColor')),
+                self, op.call(m.use('penUpdateAlpha'))
+            ];
+        }
+    },
+
     // (target, size, 1 to change by it)
     penSetSize: {
         params: [I32, F64, I32], results: [],
@@ -764,7 +910,7 @@ const OTHER_TARGET = {
 const property = offset => [self, op.f64load(offset)];
 
 /**
- * Blocks that report numbers.
+ * Blocks that report something.
  * @type {Record<string, (func: any, input: any) => any>} Makes code that leaves f64. null if JavaScript has to do it.
  */
 const inputs = {
@@ -776,7 +922,8 @@ const inputs = {
     ],
     [InputOpcode.MOTION_DIRECTION_GET]: () => property(L.TARGET_DIRECTION),
     [InputOpcode.LOOKS_SIZE_GET]: ({generator}) => [property(L.TARGET_SIZE), op.call(generator.use('round'))],
-    [InputOpcode.LOOKS_COSTUME_NUMBER]: () => [property(L.TARGET_COSTUME), op.f64(1), op.f64add]
+    [InputOpcode.LOOKS_COSTUME_NUMBER]: () => [property(L.TARGET_COSTUME), op.f64(1), op.f64add],
+    [InputOpcode.LOOKS_COSTUME_NAME]: ({generator}) => [self, op.call(generator.use('costumeName'))]
 };
 
 for (const opcode of Object.keys(OTHER_TARGET)) {
@@ -799,6 +946,11 @@ const setParam = (name, isChange) => (func, {inputs: {param, value}}) => {
     if (index === -1) return null;
     return [self, func.number(value), op.i32(isChange), op.i32(index), op.call(func.generator.use(name))];
 };
+
+/** @type {(name: 'hue'|'shade', bits: number) => (func: any, block: any) => any} */
+const setLegacy = (name, bits) => (func, {inputs}) => [
+    self, func.number(inputs[name]), op.i32(bits), op.call(func.generator.use('penSetLegacy'))
+];
 
 /**
  * Same as clampEffect in the looks blocks.
@@ -870,6 +1022,8 @@ const stacked = {
             )
         ];
     },
+    [StackOpcode.LOOKS_SHOW]: ({generator}) => [self, op.i32(1), op.call(generator.use('setVisible'))],
+    [StackOpcode.LOOKS_HIDE]: ({generator}) => [self, op.i32(0), op.call(generator.use('setVisible'))],
     [StackOpcode.LOOKS_EFFECT_SET]: (func, {inputs: {effect, value}}) => {
         const index = EFFECTS.indexOf(effect);
         if (index === -1) return null;
@@ -910,7 +1064,11 @@ const stacked = {
         self, func.number(size), op.i32(1), op.call(func.generator.use('penSetSize'))
     ],
     [StackOpcode.PEN_COLOR_PARAM_SET]: setParam('penSetParam', 0),
-    [StackOpcode.PEN_COLOR_PARAM_CHANGE]: setParam('penSetParam', 1)
+    [StackOpcode.PEN_COLOR_PARAM_CHANGE]: setParam('penSetParam', 1),
+    [StackOpcode.PEN_COLOR_HUE_SET_LEGACY]: setLegacy('hue', 0),
+    [StackOpcode.PEN_COLOR_HUE_CHANGE_LEGACY]: setLegacy('hue', LEGACY_CHANGE),
+    [StackOpcode.PEN_COLOR_SHADE_SET_LEGACY]: setLegacy('shade', LEGACY_SHADE),
+    [StackOpcode.PEN_COLOR_SHADE_CHANGE_LEGACY]: setLegacy('shade', LEGACY_SHADE | LEGACY_CHANGE)
 };
 
 /** These do nothing in the stage */
