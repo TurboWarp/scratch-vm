@@ -110,7 +110,12 @@ class Blocks {
             /**
              * tw: Whether populateProcedureCache has been run
              */
-            proceduresPopulated: false
+            proceduresPopulated: false,
+
+            /**
+             * See compiler/wasm/text-uses.js
+             */
+            textFlow: null
         };
 
         /**
@@ -603,6 +608,7 @@ class Blocks {
         this._cache.compiledProcedures = new Map();
         this._cache.intermediateProcedures = new Map();
         this._cache.proceduresPopulated = false;
+        this._cache.textFlow = null;
     }
 
     /**
@@ -987,6 +993,7 @@ class Blocks {
      */
     updateBlocksAfterVarRename (varId, newName) {
         const blocks = this._blocks;
+        this._cache.textFlow = null;
         for (const blockId in blocks) {
             let varOrListField = null;
             if (blocks[blockId].fields.VARIABLE) {

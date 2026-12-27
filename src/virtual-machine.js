@@ -27,6 +27,7 @@ require('canvas-toBlob');
 const {exportCostume} = require('./serialization/tw-costume-import-export');
 const Base64Util = require('./util/base64-util');
 const Sampler = require('./engine/tw-sampler.js');
+const {convertLoadedText} = require('./compiler/wasm/text-uses');
 
 const RESERVED_NAMES = ['_mouse_', '_stage_', '_edge_', '_myself_', '_random_'];
 
@@ -837,6 +838,8 @@ class VirtualMachine extends EventEmitter {
                 // Ensure unique sprite name
                 if (target.isSprite()) this.renameSprite(target.id, target.getName());
             });
+            // Calculating with numbers is faster than with text.
+            if (this.runtime.compilerOptions.wasm) convertLoadedText(this.runtime, targets);
             if (layerOrders) {
                 // Sort the executable targets by layer order.
                 this.runtime.executableTargets.sort((a, b) => layerOrders.get(a) - layerOrders.get(b));
