@@ -27,6 +27,7 @@ const MOVED_PROPERTIES = [
     'currentCostume',
     'visible',
     'dragging',
+    'rotationStyle',
     'onTargetMoved',
     'onTargetVisualChange'
 ];
@@ -40,6 +41,7 @@ class WasmRenderedTarget extends RenderedTarget {
         memory.F64[L.TARGET_REACH_X >>> 3] = -Infinity;
         memory.F64[L.TARGET_REACH_Y >>> 3] = -Infinity;
         memory.F64[L.TARGET_TURNED >>> 3] = NaN;
+        memory.F64[L.TARGET_ROTATED >>> 3] = NaN;
 
         /**
          * Where the properties are.
@@ -55,6 +57,7 @@ class WasmRenderedTarget extends RenderedTarget {
         this._movedListener = null;
         /** @type {Function|null} */
         this._visualListener = null;
+        this._rotationStyle = '';
     }
 
     /**
@@ -97,8 +100,12 @@ class WasmRenderedTarget extends RenderedTarget {
      * Something that decides whether WebAssembly can move this target by itself has changed.
      */
     forgetReach () {
-        this._memory.F64[(this._address + L.TARGET_REACH_X) >>> 3] = -Infinity;
-        this._memory.I32[(this._address + L.FENCE_READY) >>> 2] = 0;
+        const {F64, I32} = this._memory;
+        F64[(this._address + L.TARGET_REACH_X) >>> 3] = -Infinity;
+        I32[(this._address + L.FENCE_READY) >>> 2] = 0;
+        I32[(this._address + L.TARGET_SIMPLE) >>> 2] = 0;
+        I32[(this._address + L.TARGET_COSTUMES) >>> 2] = 0;
+        I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
     }
 
     /** The next position that might have to be fenced needs Drawable.getFenceShape() again. */
@@ -110,14 +117,21 @@ class WasmRenderedTarget extends RenderedTarget {
      * Called by scratch-render's Drawable
      */
     onFenceReachChanged () {
-        this.forgetReach();
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetReach();
     }
 
     /**
      * Called by scratch-render's Drawable
      */
     onDirectionChanged () {
-        this.forgetFence();
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetFence();
+    }
+
+    /** The Drawable might be somewhere else now. */
+    forgetPlace () {
+        const {I32} = this._memory;
+        I32[(this._address + L.FENCE_READY) >>> 2] = 0;
+        I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
     }
 
     // @ts-ignore
@@ -126,7 +140,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set x (value) {
         this._memory.F64[(this._address + L.TARGET_X) >>> 3] = value;
-        this.forgetFence();
+        this.forgetPlace();
     }
 
     // @ts-ignore
@@ -135,7 +149,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set y (value) {
         this._memory.F64[(this._address + L.TARGET_Y) >>> 3] = value;
-        this.forgetFence();
+        this.forgetPlace();
     }
 
     // @ts-ignore
@@ -153,6 +167,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set size (value) {
         this._memory.F64[(this._address + L.TARGET_SIZE) >>> 3] = value;
+        this.forgetReach();
     }
 
     // @ts-ignore
@@ -161,6 +176,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set currentCostume (value) {
         this._memory.F64[(this._address + L.TARGET_COSTUME) >>> 3] = value;
+        this.forgetReach();
     }
 
     // @ts-ignore
@@ -178,6 +194,19 @@ class WasmRenderedTarget extends RenderedTarget {
     set dragging (value) {
         this._memory.I32[(this._address + L.TARGET_DRAGGING) >>> 2] = value ? 1 : 0;
         this.forgetReach();
+    }
+
+    // @ts-ignore
+    get rotationStyle () {
+        return this._rotationStyle;
+    }
+    set rotationStyle (value) {
+        this._rotationStyle = value;
+        let style = L.ROTATION_ALL_AROUND;
+        if (value === RenderedTarget.ROTATION_STYLE_NONE) style = L.ROTATION_NONE;
+        else if (value === RenderedTarget.ROTATION_STYLE_LEFT_RIGHT) style = L.ROTATION_LEFT_RIGHT;
+        this._memory.I32[(this._address + L.TARGET_ROTATION_STYLE) >>> 2] = style;
+        this.forgetFence();
     }
 
     // @ts-ignore

@@ -162,6 +162,7 @@ const op = {
 
     f64load: (offset = 0) => [0x2b, ...memarg(3, offset)],
     f64store: (offset = 0) => [0x39, ...memarg(3, offset)],
+    f32load: (offset = 0) => [0x2a, ...memarg(2, offset)],
     f32store: (offset = 0) => [0x38, ...memarg(2, offset)],
     i32load: (offset = 0) => [0x28, ...memarg(2, offset)],
     i32store: (offset = 0) => [0x36, ...memarg(2, offset)],

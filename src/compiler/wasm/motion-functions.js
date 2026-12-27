@@ -2,8 +2,8 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const {I32, F64, VOID, op} = require('./encoder');
-const {storeArg} = require('./values');
-const {PEN_PARAMS} = require('./motion');
+const {lowWord, highWord, storeArg} = require('./values');
+const {PEN_PARAMS, EFFECTS} = require('./motion');
 const L = require('./layout');
 
 /**
@@ -17,6 +17,12 @@ const self = op.get(0);
 /** @param {number} bits */
 const addPending = bits => [
     op.i32(0), op.i32(0), op.i32load(L.PENDING), op.i32(bits), op.i32or, op.i32store(L.PENDING)
+];
+
+/** Size, costume, or something else changed that decides where the target can go. */
+const forgetShape = [
+    self, op.f64(-Infinity), op.f64store(L.TARGET_REACH_X),
+    self, op.i32(0), op.i32store(L.FENCE_READY)
 ];
 
 const requestRedraw = [op.i32(0), op.i32(1), op.i32store(L.REDRAW)];
@@ -90,10 +96,17 @@ const functions = {
                 op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
                 op.i32and, op.i32eqz,
                 op.ifUnlikely(VOID, [
+                    self, op.i32load(L.FENCE_READY), op.i32eqz,
+                    op.if(I32, [self, op.call(m.use('fitShape'))], op.i32(1)),
                     // Positions that are NaN can't be fenced here
-                    self, op.i32load(L.FENCE_READY),
                     op.get(1), op.get(1), op.f64eq, op.i32and, op.get(2), op.get(2), op.f64eq, op.i32and,
-                    op.if(I32, op.i32(2), [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))]),
+                    op.if(I32, [
+                        // fitShape might have found out that this position is fine
+                        op.i32(1), op.i32(2),
+                        op.get(1), op.f64abs, self, op.f64load(L.TARGET_REACH_X), op.f64le,
+                        op.get(2), op.f64abs, self, op.f64load(L.TARGET_REACH_Y), op.f64le,
+                        op.i32and, op.select
+                    ], [self, op.get(1), op.get(2), op.call(m.js('setXYSlow'))]),
                     op.tee(how), op.i32eqz, op.if(VOID, op.return),
                     op.get(how), op.i32(2), op.i32eq,
                     op.if(VOID, [
@@ -124,7 +137,7 @@ const functions = {
         params: [I32, F64], results: [],
         make: m => [
             op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz, op.if(VOID, op.return),
-            self, op.f64load(L.TARGET_REACH_X), op.f64(-Infinity), op.f64eq,
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
             op.ifUnlikely(VOID, [
                 self, op.get(1), op.call(m.js('setDirectionSlow')), op.i32eqz,
                 op.if(VOID, op.return)
@@ -135,6 +148,230 @@ const functions = {
             op.get(1), op.get(1), op.f64(-179), op.f64sub, op.f64(360), op.f64div, op.f64floor, op.f64(360), op.f64mul,
             op.f64sub, op.f64store(L.TARGET_DIRECTION),
             self, op.i32(L.DIRTY_DIRECTION), op.call(m.use('markDirty'))
+        ]
+    },
+
+    // (target) -> address of its costume in memory, see COSTUME_* in layout.js. TARGET_COSTUMES can't be 0.
+    costume: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const costume = f.local(I32);
+            return [
+                self, op.i32load(L.TARGET_COSTUMES), op.i32(L.COSTUMES_FIRST), op.i32add,
+                self, op.f64load(L.TARGET_COSTUME), op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
+                op.tee(costume), op.i32load(L.COSTUME_VERSION), op.i32(0), op.i32load(L.SKIN_VERSION), op.i32ne,
+                op.ifUnlikely(VOID, [self, op.call(m.js('loadCostume'))]),
+                op.get(costume)
+            ];
+        }
+    },
+
+    // Calculate everything that setXY needs from the size, costume, and direction of a target, like Drawable does.
+    // (target) -> 1, or 0 if only JavaScript can do it
+    fitShape: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const costume = f.local(I32);
+            const style = f.local(I32);
+            const direction = f.local(F64);
+            const scaleX = f.local(F64);
+            const scaleY = f.local(F64);
+            const width = f.local(F64);
+            const height = f.local(F64);
+            const centerX = f.local(F64);
+            const centerY = f.local(F64);
+            const cos = f.local(F64);
+            const sin = f.local(F64);
+            const half = f.local(F64);
+            const outsideX = f.local(F64);
+            const outsideY = f.local(F64);
+            const reach = f.local(F64);
+            const f32 = [op.f32demote, op.f64promote];
+            const halfOf = (size, part) => [
+                op.f64(0.5), op.get(size), op.get(part), op.f64mul, f32, op.f64mul, op.f64abs
+            ];
+            return [
+                self, op.i32load(L.TARGET_COSTUMES), op.i32eqz,
+                self, op.i32load(L.TARGET_IN_PLACE), op.i32eqz, op.i32or,
+                op.if(VOID, [op.i32(0), op.return]),
+
+                op.i32(0), op.i32load(L.FENCING), op.i32eqz,
+                op.if(VOID, [
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_X),
+                    self, op.f64(Infinity), op.f64store(L.TARGET_REACH_Y),
+                    op.i32(1), op.return
+                ]),
+
+                // RenderedTarget._getRenderedDirectionAndScale
+                self, op.i32load(L.TARGET_ROTATION_STYLE), op.set(style),
+                self, op.f64load(L.TARGET_SIZE), op.tee(scaleX), op.set(scaleY),
+                self, op.f64load(L.TARGET_DIRECTION), op.set(direction),
+                op.get(style),
+                op.if(VOID, [
+                    op.get(style), op.i32(L.ROTATION_LEFT_RIGHT), op.i32eq,
+                    op.get(direction), op.f64(0), op.f64lt, op.i32and,
+                    op.if(VOID, [op.get(scaleX), op.f64neg, op.set(scaleX)]),
+                    op.f64(90), op.set(direction)
+                ]),
+
+                // Drawable._updateSkinScale
+                op.get(scaleX), f32, op.set(scaleX),
+                op.get(scaleY), f32, op.set(scaleY),
+                self, op.call(m.use('costume')), op.tee(costume),
+                op.f64load(L.COSTUME_WIDTH), op.get(scaleX), op.f64mul, op.f64(100), op.f64div, f32, op.set(width),
+                op.get(costume), op.f64load(L.COSTUME_HEIGHT), op.get(scaleY), op.f64mul, op.f64(100), op.f64div, f32,
+                op.set(height),
+                op.get(costume), op.f64load(L.COSTUME_X), op.get(scaleX), op.f64mul, op.f64(100), op.f64div, f32,
+                op.set(centerX),
+                op.get(costume), op.f64load(L.COSTUME_Y), op.get(scaleY), op.f64mul, op.f64(100), op.f64div, op.f64neg,
+                f32, op.set(centerY),
+
+                // Drawable._calculateTransform and getFenceShape
+                self, op.f64load(L.TARGET_ROTATED), op.get(direction), op.f64ne,
+                op.if(VOID, [self, op.get(direction), op.call(m.js('rotated'))]),
+                self, op.f32load(L.ROTATION_COS), op.f64promote, op.set(cos),
+                self, op.f32load(L.ROTATION_SIN), op.f64promote, op.set(sin),
+                self, halfOf(width, cos), halfOf(height, sin), op.f64add, op.f64store(L.FENCE_WIDTH),
+                self, halfOf(width, sin), halfOf(height, cos), op.f64add, op.f64store(L.FENCE_HEIGHT),
+                self, op.get(cos), op.get(centerX), op.f64mul, op.get(sin), op.f64neg, op.get(centerY), op.f64mul,
+                op.f64add, op.f64store(L.FENCE_X),
+                self, op.get(sin), op.get(centerX), op.f64mul, op.get(cos), op.get(centerY), op.f64mul,
+                op.f64add, op.f64store(L.FENCE_Y),
+
+                // Drawable._calculateFenceReach. This doesn't have to be exact, only never too large.
+                op.get(width), op.f64abs, op.f64(2), op.f64div, op.set(width),
+                op.get(height), op.f64abs, op.f64(2), op.f64div, op.set(height),
+                op.get(centerX), op.f64abs, op.set(centerX),
+                op.get(centerY), op.f64abs, op.set(centerY),
+                op.get(width), op.get(height), op.f64add, op.set(half),
+                // Rounding errors are larger far away, and something could be infinite.
+                op.get(half), op.get(centerX), op.f64add, op.get(centerY), op.f64add, op.f64(Infinity), op.f64lt,
+                self, op.f64load(L.TARGET_X), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
+                self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and,
+                op.i32eqz, op.if(VOID, [forgetShape, op.i32(0), op.return]),
+
+                op.get(centerX), op.get(width), op.f64sub, op.set(outsideX),
+                op.get(centerY), op.get(height), op.f64sub, op.set(outsideY),
+                op.get(outsideX), op.get(outsideY), op.f64max, op.f64(0), op.f64le,
+                op.if(F64, [op.get(outsideX), op.get(outsideY), op.f64max, op.f64neg], [
+                    op.get(outsideX), op.f64(0), op.f64max, op.tee(outsideX), op.get(outsideX), op.f64mul,
+                    op.get(outsideY), op.f64(0), op.f64max, op.tee(outsideY), op.get(outsideY), op.f64mul,
+                    op.f64add, op.f64sqrt, op.f64neg
+                ]),
+                op.f64(15), op.get(half), op.f64min, op.f64sub,
+                op.get(centerX), op.get(centerY), op.f64add, op.f64neg, op.f64max,
+                op.f64(1), op.get(half), op.f64(1e-5), op.f64mul, op.f64max, op.f64sub, op.set(reach),
+                self, op.i32(0), op.f64load(L.STAGE_RIGHT), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_X),
+                self, op.i32(0), op.f64load(L.STAGE_TOP), op.get(reach), op.f64add, op.f64store(L.TARGET_REACH_Y),
+                self, op.i32(1), op.i32store(L.FENCE_READY),
+                op.i32(1)
+            ];
+        }
+    },
+
+    // RenderedTarget.setSize
+    setSize: {
+        params: [I32, F64], results: [],
+        make: (m, f) => {
+            const costume = f.local(I32);
+            const min = f.local(F64);
+            const max = f.local(F64);
+            const width = [op.get(costume), op.f64load(L.COSTUME_WIDTH)];
+            const height = [op.get(costume), op.f64load(L.COSTUME_HEIGHT)];
+            return [
+                self, op.i32load(L.TARGET_SIMPLE), op.i32eqz, self, op.i32load(L.TARGET_COSTUMES), op.i32eqz, op.i32or,
+                op.ifUnlikely(VOID, [
+                    self, op.get(1), op.call(m.js('setSizeSlow')), op.i32eqz, op.if(VOID, op.return)
+                ]),
+                op.f64(Infinity), op.set(max),
+                op.i32(0), op.i32load(L.FENCING),
+                op.if(VOID, [
+                    self, op.call(m.use('costume')), op.set(costume),
+                    op.f64(5), width, op.f64div, op.f64(5), height, op.f64div, op.f64max, op.f64(1), op.f64min,
+                    op.set(min),
+                    op.i32(0), op.f64load(L.MAX_WIDTH), width, op.f64div,
+                    op.i32(0), op.f64load(L.MAX_HEIGHT), height, op.f64div, op.f64min, op.set(max)
+                ]),
+                self,
+                op.get(1), op.f64(100), op.f64div, op.get(min), op.f64max, op.get(max), op.f64min,
+                op.f64(100), op.f64mul, op.tee(max), op.f64store(L.TARGET_SIZE),
+                // Everything else is about how large the target is now.
+                forgetShape,
+                self, op.i32(L.DIRTY_DIRECTION), op.call(m.use('markDirty'))
+            ];
+        }
+    },
+
+    // RenderedTarget.setCostume
+    setCostume: {
+        params: [I32, F64], results: [],
+        make: (m, f) => {
+            const count = f.local(F64);
+            return [
+                self, op.i32load(L.TARGET_SIMPLE), op.i32eqz, self, op.i32load(L.TARGET_COSTUMES), op.i32eqz, op.i32or,
+                op.ifUnlikely(VOID, [
+                    self, op.get(1), op.call(m.js('setCostumeSlow')), op.i32eqz, op.if(VOID, op.return)
+                ]),
+                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
+                op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
+                self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
+                // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
+                op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
+                op.f64(0), op.f64add, op.set(1),
+                op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
+                op.if(VOID, [self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape]),
+                self, op.i32(L.DIRTY_COSTUME), op.call(m.use('markDirty'))
+            ];
+        }
+    },
+
+    // (target, something that is not a number): Scratch3LooksBlocks._setCostume
+    setCostumeByName: {
+        params: [I32, F64], results: [],
+        make: (m, f) => {
+            const handle = f.local(I32);
+            const entry = f.local(I32);
+            return [
+                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
+                op.if(VOID, [
+                    self, op.i32load(L.TARGET_COSTUMES), op.i32(L.COSTUMES_NAMES), op.i32add,
+                    lowWord(op.get(1)), op.tee(handle), op.i32(L.COSTUME_NAMES - 1), op.i32and,
+                    op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
+                    op.i32load(), op.get(handle), op.i32eq, op.get(handle), op.i32(0), op.i32ne, op.i32and,
+                    op.if(VOID, [
+                        self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
+                    ])
+                ]),
+                storeArg(0, op.get(1)),
+                self, op.call(m.js('costumeByName')),
+                op.if(VOID, [self, op.i32(0), op.f64load(L.RESULT), op.call(m.use('setCostume'))])
+            ];
+        }
+    },
+
+    // (target, index in EFFECTS, value that is already clamped): RenderedTarget.setEffect
+    setEffect: {
+        params: [I32, I32, F64], results: [],
+        make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
+            op.ifUnlikely(VOID, [
+                self, op.get(1), op.get(2), op.call(m.js('setEffectSlow')), op.i32eqz, op.if(VOID, op.return)
+            ]),
+            self, op.get(1), op.i32(3), op.i32shl, op.i32add, op.get(2), op.f64store(L.TARGET_EFFECTS),
+            self, op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.call(m.use('markDirty'))
+        ]
+    },
+
+    // (target, index in EFFECTS) -> value
+    getEffect: {
+        params: [I32, I32], results: [F64],
+        make: m => [
+            self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_EFFECT), op.get(1), op.i32shl, op.i32and,
+            op.if(F64,
+                [self, op.get(1), op.i32(3), op.i32shl, op.i32add, op.f64load(L.TARGET_EFFECTS)],
+                [self, op.get(1), op.call(m.js('getEffect'))]
+            )
         ]
     },
 
@@ -521,6 +758,16 @@ const setParam = (name, isChange) => (func, {inputs: {param, value}}) => {
 };
 
 /**
+ * Same as clampEffect in the looks blocks.
+ * @param {string} effect
+ * @param {any} value code
+ */
+const clampEffect = (effect, value) => {
+    if (effect !== 'ghost' && effect !== 'brightness') return value;
+    return [value, op.f64(effect === 'ghost' ? 0 : -100), op.f64max, op.f64(100), op.f64min];
+};
+
+/**
  * Commands.
  * @type {Record<string, (func: any, block: any) => any>} Makes code. null if JavaScript has to do it.
  */
@@ -556,6 +803,46 @@ const stacked = {
     [StackOpcode.MOTION_DIRECTION_SET]: (func, {inputs: {direction}}) => [
         self, func.number(direction), op.call(func.generator.use('setDirection'))
     ],
+
+    [StackOpcode.LOOKS_SIZE_SET]: (func, {inputs: {size}}) => [
+        self, func.number(size), op.call(func.generator.use('setSize'))
+    ],
+    [StackOpcode.LOOKS_SIZE_CHANGE]: (func, {inputs: {size}}) => [
+        self, func.number(size), property(L.TARGET_SIZE), op.f64add, op.call(func.generator.use('setSize'))
+    ],
+    [StackOpcode.LOOKS_COSTUME_NEXT]: ({generator}) => [
+        self, property(L.TARGET_COSTUME), op.f64(1), op.f64add, op.call(generator.use('setCostume'))
+    ],
+    [StackOpcode.LOOKS_COSTUME_SET]: (func, {inputs: {costume}}) => {
+        const {generator} = func;
+        const set = [op.f64(1), op.f64sub, op.call(generator.use('setCostume'))];
+        if (func.kind(costume) === 'n') return [self, func.number(costume), set];
+        const value = func.temporary(F64);
+        return [
+            func.value(costume), op.set(value),
+            op.get(value), op.get(value), op.f64eq,
+            op.if(VOID,
+                [self, op.get(value), set],
+                [self, op.get(value), op.call(generator.use('setCostumeByName'))]
+            )
+        ];
+    },
+    [StackOpcode.LOOKS_EFFECT_SET]: (func, {inputs: {effect, value}}) => {
+        const index = EFFECTS.indexOf(effect);
+        if (index === -1) return null;
+        return [
+            self, op.i32(index), clampEffect(effect, func.number(value)), op.call(func.generator.use('setEffect'))
+        ];
+    },
+    [StackOpcode.LOOKS_EFFECT_CHANGE]: (func, {inputs: {effect, value}}) => {
+        const index = EFFECTS.indexOf(effect);
+        if (index === -1) return null;
+        const old = [self, op.i32(index), op.call(func.generator.use('getEffect'))];
+        return [
+            self, op.i32(index), clampEffect(effect, [func.number(value), old, op.f64add]),
+            op.call(func.generator.use('setEffect'))
+        ];
+    },
 
     [StackOpcode.PEN_DOWN]: ({generator}) => [self, op.call(generator.use('penDown'))],
     [StackOpcode.PEN_UP]: ({generator}) => [self, op.call(generator.use('penUp'))],

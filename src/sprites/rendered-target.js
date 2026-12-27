@@ -498,7 +498,7 @@ class RenderedTarget extends Target {
         const oldName = this.getCostumes()[costumeIndex].name;
         const newUnusedName = StringUtil.unusedName(newName, usedNames);
         this.getCostumes()[costumeIndex].name = newUnusedName;
-        this.sprite.costumeIndex_ = null;
+        this.sprite.onCostumesChanged();
 
         if (this.isStage) {
             // Since this is a backdrop, go through all targets and
