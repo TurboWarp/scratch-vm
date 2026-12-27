@@ -2310,6 +2310,8 @@ class Runtime extends EventEmitter {
         });
 
         this.targets.map(this.disposeTarget, this);
+        // The next project gets new memory
+        this.wasmStore = null;
         this.extensionStorage = {};
         // tw: explicitly emit a MONITORS_UPDATE instead of relying on implicit behavior of _step()
         if (!this._monitorState.empty()) {
@@ -2502,6 +2504,7 @@ class Runtime extends EventEmitter {
             if (Object.prototype.hasOwnProperty.call(this.targets[i], 'isOriginal') &&
                 !this.targets[i].isOriginal) {
                 this.targets[i].dispose();
+                if (this.wasmStore) this.wasmStore.removeTarget(this.targets[i]);
             } else {
                 newTargets.push(this.targets[i]);
             }

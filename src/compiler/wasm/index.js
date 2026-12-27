@@ -268,10 +268,6 @@ class RunningScript {
         return address + used;
     }
 
-    isFinished () {
-        return this.finished || this.thread.status === 4 /* STATUS_DONE */;
-    }
-
     release () {
         this.finished = true;
         this.isPausedInWasm = false;

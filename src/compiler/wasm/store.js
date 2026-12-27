@@ -734,8 +734,13 @@ class Store {
             }
             this.targetsToFree = [];
         }
-        for (const script of this.scripts) {
-            if (script !== null && script.isFinished()) script.release();
+        // Threads that were restarted, or were there when everything was stopped, are never told that they are done.
+        // They are the only reason why there can be more here than in the runtime.
+        if (this.scripts.length - this.freeScripts.length > this.runtime.threads.length) {
+            const active = new Set(this.runtime.threads);
+            for (const script of this.scripts) {
+                if (script !== null && !active.has(script.thread)) script.release();
+            }
         }
         if (this.shouldCollect()) this.collect();
     }
