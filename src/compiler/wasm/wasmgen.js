@@ -7,7 +7,7 @@ const {IntermediateInput} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
-const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
@@ -2335,6 +2335,18 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {any} variable A list
+     * @param {IntermediateInput} input What is written to it
+     * @param {number} item Local variable with its value
+     * @returns {any} code that has to run when it is written
+     */
+    noteListItem (variable, input, item) {
+        if (this.kind(input) === 'n' || this.kind(input) === 'b') return [];
+        const {base, offset} = this.list(variable);
+        return noteListItem(base, op.get(item), offset);
+    }
+
+    /**
      * Do something with an item of a list if its index is a whole number and it exists.
      * @param {any} variable The list
      * @param {number} index Local variable with a value that can be anything
@@ -2957,6 +2969,7 @@ class FunctionGenerator {
                     pointer, op.call(generator.js('listGrow')),
                     base, op.i32load(offset + L.LIST_DATA), op.set(data)
                 ]),
+                this.noteListItem(inputs.list, inputs.item, item),
                 op.get(data), op.get(length), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store(),
                 base, op.get(length), op.i32(1), op.i32add, op.tee(length), op.i32store(offset + L.LIST_LENGTH)
             ];
@@ -2964,7 +2977,11 @@ class FunctionGenerator {
         case StackOpcode.LIST_DELETE_ALL: {
             const {base, offset} = this.list(inputs.list);
             const {length, prepare} = this.listLocals(inputs.list);
-            return [prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH)];
+            return [
+                prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH),
+                // Nothing was added, but the text that was in it is garbage now.
+                base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)
+            ];
         }
         case StackOpcode.LIST_DELETE: {
             const {base, offset, pointer} = this.list(inputs.list);
@@ -3018,6 +3035,7 @@ class FunctionGenerator {
                     prepare,
                     isInside(op.get(length)),
                     op.ifLikely(VOID, [
+                        this.noteListItem(inputs.list, inputs.item, item),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ])
                 ];
@@ -3043,6 +3061,7 @@ class FunctionGenerator {
                     quick, op.set(at), value, op.set(item), prepare,
                     op.get(at), op.get(length), op.i32ltu,
                     op.ifLikely(VOID, [
+                        this.noteListItem(inputs.list, inputs.item, item),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
@@ -3054,7 +3073,9 @@ class FunctionGenerator {
             return [
                 index, op.set(local), value, op.set(item),
                 this.listItem(
-                    inputs.list, local, VOID, address => [address, op.get(item), op.f64store()],
+                    inputs.list, local, VOID, address => [
+                        this.noteListItem(inputs.list, inputs.item, item), address, op.get(item), op.f64store()
+                    ],
                     [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
                 )
             ];

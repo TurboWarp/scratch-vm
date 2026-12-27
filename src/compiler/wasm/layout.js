@@ -203,6 +203,8 @@ module.exports = {
     LIST_BASE: 16,
     /** i32: index in store.lists */
     LIST_OWNER: 20,
+    /** i32: 1 if text could have been put into the list since the last garbage collection, see store.markLists() */
+    LIST_CHANGED: 24,
     LIST_SIZE: 32,
 
     // Targets

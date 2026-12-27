@@ -573,3 +573,47 @@ test('fixed addresses are only used for one thing', () => {
     assert.ok(addresses.every(i => Number.isInteger(i) && i > 0 && i < L.HEAP));
     assert.strictEqual(new Set(addresses).size, names.length);
 });
+
+test('garbage collection remembers what is in long lists that do not change', () => {
+    const store = makeStore();
+    const words = prefix => Array.from({length: 3000}, (_, i) => `${prefix} ${i}`);
+    const target = makeTarget({one: words('one'), two: words('two'), short: ['short']});
+    store.getTarget(target);
+    const {one, two, short} = target.variables;
+    const header = list => list._address >>> 2;
+    const check = () => {
+        for (let i = 0; i < 500; i++) store.string(`garbage ${Math.random()}`);
+        store.collect();
+        for (const list of [one, two, short]) assert.deepStrictEqual(list.peek(), list.expected);
+    };
+    for (const list of [one, two, short]) {
+        list.expected = list.value.slice();
+        store.moveListToWasm(list._address);
+    }
+    check();
+    assert.strictEqual(store.stableLists.size, 0);
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
+    check();
+
+    // Same as code from noteListItem()
+    const change = (list, index, value) => {
+        store.write(store.U32[header(list) + (L.LIST_DATA >>> 2)] + (index * 8), value);
+        store.I32[header(list) + (L.LIST_CHANGED >>> 2)] = 1;
+        list.expected[index] = value;
+    };
+    const oldHandle = store.U32[(store.U32[header(one) + (L.LIST_DATA >>> 2)] + 40) >>> 2];
+    change(one, 5, 'new text');
+    check();
+    assert.strictEqual(store.stableLists.size, 1);
+    assert.strictEqual(store.strings[oldHandle], null);
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
+    // The list is replaced, and there are more handles than before
+    two.value = two.expected = words('something else').concat(words('more'));
+    store.moveListToWasm(two._address);
+    two.expected = two.expected.slice();
+    check();
+    check();
+    assert.strictEqual(store.stableLists.size, 2);
+});
