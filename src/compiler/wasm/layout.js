@@ -369,12 +369,15 @@ module.exports = {
     // The costumes of a sprite
     /** i32 */
     COSTUMES_COUNT: 0,
-    /** {i32 handle, f64 index}[COSTUME_NAMES]: which costume a text switches to. The handle is 0 if there is nothing. */
-    COSTUMES_NAMES: 8,
-    COSTUME_NAMES: 64,
+    /**
+     * i32: address of {i32 handle, f64 index}[], and how many of them there are minus 1. This remembers which costume a text
+     * switches to. The handle is 0 if there is nothing.
+     */
+    COSTUMES_NAMES: 4,
+    COSTUMES_NAMES_MASK: 8,
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
-    COSTUMES_FIRST: 8 + (64 * 16),
+    COSTUMES_FIRST: 16,
     COSTUME_SIZE: 64,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,

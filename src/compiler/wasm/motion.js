@@ -77,6 +77,8 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
 
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+/** Bits of effects that make the renderer forget the convex hull: fisheye, whirl, pixelate, and mosaic */
+const SHAPE_EFFECTS = 0b0011110;
 /** In the order of StampBuffer in scratch-render */
 const STAMP_UNIFORMS = [
     'u_color', 'u_brightness', 'u_ghost', 'u_fisheye', 'u_whirl', 'u_pixelate', 'u_mosaic'
@@ -375,9 +377,16 @@ class Motion {
      * @param {number} dirty
      */
     flushEffects (target, address, dirty) {
+        const drawable = target._drawable;
+        const first = (address + L.TARGET_EFFECTS) >>> 3;
         for (let i = 0; i < EFFECTS.length; i++) {
             if ((dirty & (L.DIRTY_EFFECT << i)) === 0) continue;
-            const value = this.store.F64[((address + L.TARGET_EFFECTS) >>> 3) + i];
+            const value = this.store.F64[first + i];
+            // "clear graphic effects" is often used without any effects. The bits are the same as in ShaderManager.
+            if (value === 0 && Object.is(target.effects[EFFECTS[i]], value) && (drawable.enabledEffects & (1 << i)) === 0) {
+                if ((SHAPE_EFFECTS & (1 << i)) !== 0) drawable.setConvexHullDirty();
+                continue;
+            }
             target.effects[EFFECTS[i]] = value;
             this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
         }
@@ -400,10 +409,16 @@ class Motion {
         if (sprite._wasmCostumes) return sprite._wasmCostumes;
         const {store} = this;
         const count = sprite.costumes.length;
-        const size = L.COSTUMES_FIRST + (count * L.COSTUME_SIZE);
+        const names = L.COSTUMES_FIRST + (count * L.COSTUME_SIZE);
+        // A power of 2 with a lot of space left
+        const nameCount = 1 << Math.max(4, Math.min(12, 33 - Math.clz32(count)));
+        // The last name also needs a second place
+        const size = names + ((nameCount + 1) * L.COSTUME_NAME_SIZE);
         const address = store.alloc(size);
         store.I32.fill(0, address >>> 2, (address + size) >>> 2);
         store.I32[(address + L.COSTUMES_COUNT) >>> 2] = count;
+        store.I32[(address + L.COSTUMES_NAMES) >>> 2] = address + names;
+        store.I32[(address + L.COSTUMES_NAMES_MASK) >>> 2] = nameCount - 1;
         for (let i = 0; i < count; i++) {
             store.I32[(address + L.COSTUMES_FIRST + (i * L.COSTUME_SIZE) + L.COSTUME_SKIN) >>> 2] =
                 sprite.costumes[i].skinId;
@@ -458,8 +473,9 @@ class Motion {
     forgetCostumeNames () {
         const {I32} = this.store;
         for (const sprite of this.sprites) {
-            const start = (sprite._wasmCostumes + L.COSTUMES_NAMES) >>> 2;
-            I32.fill(0, start, start + ((L.COSTUME_NAMES * L.COSTUME_NAME_SIZE) >>> 2));
+            const start = I32[(sprite._wasmCostumes + L.COSTUMES_NAMES) >>> 2] >>> 2;
+            const nameCount = I32[(sprite._wasmCostumes + L.COSTUMES_NAMES_MASK) >>> 2] + 2;
+            I32.fill(0, start, start + (nameCount * (L.COSTUME_NAME_SIZE >>> 2)));
             const count = I32[(sprite._wasmCostumes + L.COSTUMES_COUNT) >>> 2];
             const first = sprite._wasmCostumes + L.COSTUMES_FIRST + L.COSTUME_NAME;
             for (let i = 0; i < count; i++) I32[(first + (i * L.COSTUME_SIZE)) >>> 2] = 0;
