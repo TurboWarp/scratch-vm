@@ -319,7 +319,10 @@ const functions = {
                 op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
                 op.f64(0), op.f64add, op.set(1),
                 op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
-                op.if(VOID, [self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape]),
+                op.if(VOID, [
+                    self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape,
+                    self, op.i32(L.DIRTY_SHAPE), op.call(m.use('markDirty'))
+                ]),
                 self, op.i32(L.DIRTY_COSTUME), op.call(m.use('markDirty'))
             ];
         }
