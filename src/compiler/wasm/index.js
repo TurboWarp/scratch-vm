@@ -656,6 +656,7 @@ const compileToWasm = (thread, ir) => {
 
 module.exports = {
     compileToWasm,
+    createEnvironment,
     getStore,
     isSupported
 };
