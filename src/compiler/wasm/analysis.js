@@ -49,8 +49,26 @@ const CHANGING_INPUTS = new Set([
     InputOpcode.SENSING_TIME_YEAR
 ]);
 
+/** @type {Map<string, any>} Never changes */
+const NO_VARIABLES = new Map();
+/** @type {Set<string>} Never changes */
+const NOTHING = new Set();
+
 /**
- * What some code does, not including the custom blocks that it calls.
+ * @param {Set<string>} set Can be NOTHING
+ * @param {Set<string>} other
+ * @returns {Set<string>} Contains both
+ */
+const union = (set, other) => {
+    if (other.size === 0) return set;
+    if (set === NOTHING) return new Set(other);
+    for (const i of other) set.add(i);
+    return set;
+};
+
+/**
+ * What some code does, not including the custom blocks that it calls. There is one of these for every block, and most
+ * do very little, so sets are only made when something is in them.
  */
 class Effects {
     constructor () {
@@ -58,13 +76,13 @@ class Effects {
          * Variables that are used directly
          * @type {Map<string, any>}
          */
-        this.uses = new Map();
+        this.uses = NO_VARIABLES;
         /** @type {Set<string>} Variables that are set directly */
-        this.sets = new Set();
+        this.sets = NOTHING;
         /** @type {Set<string>} Keys of lists that get another number of items */
-        this.resizes = new Set();
+        this.resizes = NOTHING;
         /** @type {Set<string>} Custom blocks that are called */
-        this.calls = new Set();
+        this.calls = NOTHING;
         /** Might read any variable */
         this.readsAll = false;
         /** Might write any variable */
@@ -83,10 +101,13 @@ class Effects {
 
     /** @param {Effects} other */
     add (other) {
-        for (const [key, variable] of other.uses) this.uses.set(key, variable);
-        for (const key of other.sets) this.sets.add(key);
-        for (const key of other.resizes) this.resizes.add(key);
-        for (const variant of other.calls) this.calls.add(variant);
+        if (other.uses.size > 0) {
+            if (this.uses === NO_VARIABLES) this.uses = new Map(other.uses);
+            else for (const [key, variable] of other.uses) this.uses.set(key, variable);
+        }
+        this.sets = union(this.sets, other.sets);
+        this.resizes = union(this.resizes, other.resizes);
+        this.calls = union(this.calls, other.calls);
         this.readsAll = this.readsAll || other.readsAll;
         this.writesAll = this.writesAll || other.writesAll;
         this.pauses = this.pauses || other.pauses;
@@ -95,7 +116,36 @@ class Effects {
         this.changes = this.changes || other.changes;
         this.size += other.size;
     }
+
+    /**
+     * @param {string} key
+     * @param {any} variable
+     */
+    use (key, variable) {
+        if (this.uses === NO_VARIABLES) this.uses = new Map();
+        this.uses.set(key, variable);
+    }
+
+    /** @param {string} key */
+    set (key) {
+        if (this.sets === NOTHING) this.sets = new Set();
+        this.sets.add(key);
+    }
+
+    /** @param {string} key */
+    resize (key) {
+        if (this.resizes === NOTHING) this.resizes = new Set();
+        this.resizes.add(key);
+    }
+
+    /** @param {string} variant */
+    call (variant) {
+        if (this.calls === NOTHING) this.calls = new Set();
+        this.calls.add(variant);
+    }
 }
+
+const NO_EFFECTS = new Effects();
 
 /**
  * What a script does, including the custom blocks that it calls.
@@ -139,6 +189,7 @@ class Analysis {
      * @returns {Effects}
      */
     effectsOf (node) {
+        if (node.opcode === InputOpcode.CONSTANT) return NO_EFFECTS;
         const cached = this.effects.get(node);
         if (cached) return cached;
         const result = new Effects();
@@ -159,15 +210,17 @@ class Analysis {
             }
         };
         const {inputs, opcode} = node;
-        for (const key in inputs) visit(inputs[key]);
-        // These are nested one level deeper
-        for (const key of ['arguments', 'inputs', 'substacks']) {
-            if (inputs[key] && typeof inputs[key] === 'object') {
-                for (const name in inputs[key]) visit(inputs[key][name]);
+        for (const key in inputs) {
+            const value = inputs[key];
+            if ((key === 'arguments' || key === 'inputs' || key === 'substacks') && value) {
+                // These are nested one level deeper
+                for (const name in value) visit(value[name]);
+            } else {
+                visit(value);
             }
         }
 
-        if (opcode !== InputOpcode.CONSTANT) result.size++;
+        result.size++;
 
         const isStacked = node instanceof IntermediateStackBlock;
         if (isStacked ? !UNCHANGING_BLOCKS.has(opcode) : CHANGING_INPUTS.has(opcode)) {
@@ -182,33 +235,33 @@ class Analysis {
         case InputOpcode.LIST_GET:
         case InputOpcode.LIST_LENGTH:
         case StackOpcode.LIST_REPLACE:
-            result.uses.set(listKey(inputs.list), {...inputs.list, isList: true});
+            result.use(listKey(inputs.list), {...inputs.list, isList: true});
             break;
         case StackOpcode.LIST_ADD:
         case StackOpcode.LIST_INSERT:
         case StackOpcode.LIST_DELETE:
         case StackOpcode.LIST_DELETE_ALL:
-            result.resizes.add(listKey(inputs.list));
+            result.resize(listKey(inputs.list));
             break;
         case InputOpcode.VAR_GET:
-            result.uses.set(variableKey(inputs.variable), inputs.variable);
+            result.use(variableKey(inputs.variable), inputs.variable);
             break;
         case InputOpcode.SENSING_OF_VAR: {
             const variable = this.ofVariable(node);
             if (variable) {
                 if (variable.isOwnSprite) result.readsAll = true;
-                else result.uses.set(variableKey(variable), variable);
+                else result.use(variableKey(variable), variable);
             }
             return result;
         }
         case StackOpcode.VAR_SET:
-            result.uses.set(variableKey(inputs.variable), inputs.variable);
-            result.sets.add(variableKey(inputs.variable));
+            result.use(variableKey(inputs.variable), inputs.variable);
+            result.set(variableKey(inputs.variable));
             if (inputs.variable.isCloud) result.readsAll = true;
             break;
         case StackOpcode.CONTROL_FOR:
-            result.uses.set(variableKey(inputs.variable), inputs.variable);
-            result.sets.add(variableKey(inputs.variable));
+            result.use(variableKey(inputs.variable), inputs.variable);
+            result.set(variableKey(inputs.variable));
             result.loops = true;
             break;
         case StackOpcode.CONTROL_REPEAT:
@@ -217,7 +270,7 @@ class Analysis {
             break;
         case StackOpcode.PROCEDURE_CALL:
             // InputOpcode.PROCEDURE_CALL is the same
-            if (this.procedures[inputs.variant].stack !== null) result.calls.add(inputs.variant);
+            if (this.procedures[inputs.variant].stack !== null) result.call(inputs.variant);
             if (node.yields) result.pauses = true;
             break;
         case InputOpcode.ADDON_CALL:

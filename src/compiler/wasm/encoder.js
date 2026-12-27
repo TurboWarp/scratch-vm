@@ -114,6 +114,10 @@ class Func extends Callable {
         /** @type {any} */
         this.code = [];
         this.exported = false;
+        /** @type {Template|null} Used instead of code */
+        this.template = null;
+        /** @type {Callable[]} What the template calls */
+        this.callables = [];
     }
 
     /**
@@ -308,16 +312,34 @@ class Output {
 
     /** @param {string} name */
     name (name) {
-        const encoded = new TextEncoder().encode(name);
-        this.uleb(encoded.length);
-        this.all(encoded);
+        if (/[^ -~]/.test(name)) {
+            const encoded = new TextEncoder().encode(name);
+            this.uleb(encoded.length);
+            this.all(encoded);
+            return;
+        }
+        this.uleb(name.length);
+        for (let i = 0; i < name.length; i++) this.byte(name.charCodeAt(i));
     }
 
     /** @param {Output} other */
     append (other) {
-        this.reserve(other.length);
-        this.bytes.set(other.bytes.subarray(0, other.length), this.length);
-        this.length += other.length;
+        this.appendBytes(other.bytes, 0, other.length);
+    }
+
+    /**
+     * @param {Uint8Array} bytes
+     * @param {number} start
+     * @param {number} end
+     */
+    appendBytes (bytes, start, end) {
+        this.reserve(end - start);
+        if (end - start < 32) {
+            for (let i = start; i < end; i++) this.bytes[this.length++] = bytes[i];
+        } else {
+            this.bytes.set(bytes.subarray(start, end), this.length);
+            this.length += end - start;
+        }
     }
 
     /**
@@ -336,18 +358,29 @@ class Output {
 }
 
 /**
- * @param {any} code
+ * @param {any[]} code
+ * @param {number} i Where to start in code
  * @param {Output} out
  * @param {Array<Label|null>} labels Blocks around this code, innermost last.
  * @param {Array<[number, number]>} hints Offsets of branches and whether they are likely. Modified in place.
+ * @param {Array<{offset: number, callable: Callable}>|null} calls If this isn't null, the index of functions that are
+ *  called is not written. Instead they are added to this.
  */
-const encodeCode = (code, out, labels, hints) => {
-    for (let i = 0; i < code.length; i++) {
+const encodeCode = (code, i, out, labels, hints, calls) => {
+    for (; i < code.length; i++) {
         const item = code[i];
         if (typeof item === 'number') {
             out.byte(item);
         } else if (Array.isArray(item)) {
-            encodeCode(item, out, labels, hints);
+            // Most are instructions, which only have numbers. This runs a lot before it is optimized, so avoid calls.
+            const {length} = item;
+            out.reserve(length);
+            const {bytes} = out;
+            let at = out.length;
+            let j = 0;
+            while (j < length && typeof item[j] === 'number') bytes[at++] = item[j++];
+            out.length = at;
+            if (j < length) encodeCode(item, j, out, labels, hints, calls);
         } else if (item.t === 0) {
             labels.push(item.label);
             if (typeof item.hint === 'number') hints.push([out.length, item.hint]);
@@ -363,9 +396,13 @@ const encodeCode = (code, out, labels, hints) => {
             out.byte(item.op);
             out.uleb(labels.length - 1 - index);
         } else if (item.t === 3) {
-            if (item.callable.index === -1) throw new Error(`wasm: ${item.callable.name} is not in this module`);
             out.byte(0x10);
-            out.uleb(item.callable.index);
+            if (calls === null) {
+                if (item.callable.index === -1) throw new Error(`wasm: ${item.callable.name} is not in this module`);
+                out.uleb(item.callable.index);
+            } else {
+                calls.push({offset: out.length, callable: item.callable});
+            }
         } else if (item.t === 4) {
             out.byte(0x11);
             out.uleb(item.signature.index);
@@ -375,6 +412,68 @@ const encodeCode = (code, out, labels, hints) => {
         }
     }
 };
+
+/**
+ * @param {Func} func
+ * @param {Output} out
+ * @param {Array<{offset: number, callable: Callable}>|null} calls See encodeCode()
+ * @returns {Array<[number, number]>} Branch hints
+ */
+const encodeFunction = (func, out, calls) => {
+    const groups = [];
+    for (const type of func.locals) {
+        if (groups.length && groups[groups.length - 1][1] === type) groups[groups.length - 1][0]++;
+        else groups.push([1, type]);
+    }
+    out.uleb(groups.length);
+    for (const [count, type] of groups) {
+        out.uleb(count);
+        out.byte(type);
+    }
+    /** @type {Array<[number, number]>} */
+    const hints = [];
+    encodeCode(func.code, 0, out, [null], hints, calls);
+    out.byte(0x0b);
+    return hints;
+};
+
+/**
+ * A function that is encoded once and then used in many modules. Only the indexes of the functions that it calls are
+ * different.
+ */
+class Template {
+    /** @param {Func} func */
+    constructor (func) {
+        const out = new Output();
+        /** @type {Array<{offset: number, callable: Callable}>} */
+        this.calls = [];
+        this.hints = encodeFunction(func, out, this.calls);
+        this.bytes = out.finish();
+    }
+
+    /**
+     * @param {Callable[]} callables What to call instead of the functions in calls
+     * @param {Output} out
+     * @returns {Array<[number, number]>} Branch hints
+     */
+    write (callables, out) {
+        /** @type {Array<[number, number]>} */
+        const hints = [];
+        let nextHint = 0;
+        let start = 0;
+        for (let i = 0; i <= this.calls.length; i++) {
+            const end = i < this.calls.length ? this.calls[i].offset : this.bytes.length;
+            for (; nextHint < this.hints.length && this.hints[nextHint][0] < end; nextHint++) {
+                const [offset, hint] = this.hints[nextHint];
+                hints.push([offset - start + out.length, hint]);
+            }
+            out.appendBytes(this.bytes, start, end);
+            start = end;
+            if (i < this.calls.length) out.uleb(callables[i].index);
+        }
+        return hints;
+    }
+}
 
 class Module {
     constructor () {
@@ -473,21 +572,12 @@ class Module {
         let functionsWithHints = 0;
 
         codeSection.uleb(this.funcs.length);
+        const body = new Output();
         for (const func of this.funcs) {
-            const body = new Output();
-            const groups = [];
-            for (const type of func.locals) {
-                if (groups.length && groups[groups.length - 1][1] === type) groups[groups.length - 1][0]++;
-                else groups.push([1, type]);
-            }
-            body.uleb(groups.length);
-            for (const [count, type] of groups) {
-                body.uleb(count);
-                body.byte(type);
-            }
-            /** @type {Array<[number, number]>} */
-            const hints = [];
-            encodeCode(func.code, body, [null], hints);
+            body.length = 0;
+            const hints = func.template === null ?
+                encodeFunction(func, body, null) :
+                func.template.write(func.callables, body);
             if (hints.length) {
                 functionsWithHints++;
                 hintSection.uleb(func.index);
@@ -498,7 +588,6 @@ class Module {
                     hintSection.byte(hint);
                 }
             }
-            body.byte(0x0b);
             codeSection.uleb(body.length);
             codeSection.append(body);
         }
@@ -544,9 +633,11 @@ module.exports = {
     I64,
     F64,
     VOID,
-    Label, Signature,
+    Label,
+    Signature,
     Callable,
     Func,
+    Template,
     Module,
     op
 };

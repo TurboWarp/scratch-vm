@@ -238,6 +238,8 @@ class Store {
         this.freeLists = [];
         /** @type {TargetMemory[]} Freed when no script is running */
         this.targetsToFree = [];
+        /** @type {Map<string, import('./encoder').Template>} See getTemplate() in wasmgen.js */
+        this.templates = new Map();
         /** @type {any[]} Scripts that saved something to memory. Can contain null. */
         this.scripts = [];
         /** @type {number[]} */
