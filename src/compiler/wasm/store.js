@@ -528,7 +528,8 @@ class Store {
         for (let i = 0; i < length; i++) {
             const value = array[i];
             if (typeof value === 'number' && value === value) this.F64[(base >>> 3) + i] = value;
-            else this.write(base + (i * 8), value);
+            // Extensions can make lists with holes. Reading those items returns an empty string.
+            else this.write(base + (i * 8), value ?? '');
         }
         const header = list >>> 2;
         this.U32[header + (L.LIST_DATA >>> 2)] = base;

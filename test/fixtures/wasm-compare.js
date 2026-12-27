@@ -298,7 +298,7 @@ class TestExtension {
     }
     reverseList (args, util) {
         const found = util.target.lookupVariableByNameAndType(String(args.NAME), 'list');
-        if (found) found.value = found.value.slice().reverse();
+        if (found) found.value.reverse();
     }
     throws (args) {
         if (String(args.A) === 'true') throw new Error('from extension');
@@ -487,7 +487,11 @@ const run = async (json, useWasm, options = {}) => {
             setImmediate(resolve);
         });
     }
-    states.push({saved: JSON.parse(vm.toJSON())});
+    try {
+        states.push({saved: JSON.parse(vm.toJSON())});
+    } catch (e) {
+        states.push({saved: String(e)});
+    }
     return {states, vm, isTooBig, compileErrors};
 };
 

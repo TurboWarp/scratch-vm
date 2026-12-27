@@ -167,10 +167,12 @@ test('variables keep their value and stay the same objects', () => {
     assert.deepStrictEqual(list.value, VALUES);
     store.moveListToWasm(list._address);
     assert.strictEqual(list._array, null);
-    assert.deepStrictEqual(list.peek(), VALUES);
+    // null and undefined are the same as nothing in lists
+    const expected = VALUES.map(i => i ?? '');
+    assert.deepStrictEqual(list.peek(), expected);
     assert.strictEqual(list._array, null);
     list.value.push('new');
-    assert.deepStrictEqual(list.value, [...VALUES, 'new']);
+    assert.deepStrictEqual(list.value, [...expected, 'new']);
     store.moveListToWasm(list._address);
     list.value = ['other'];
     assert.deepStrictEqual(list.value, ['other']);
@@ -252,7 +254,7 @@ test('variables that are replaced', () => {
 
 test('garbage collection', () => {
     const store = makeStore();
-    const target = makeTarget({text: 'a scalar', list: ['in memory', 5, null], js: ['in an array']});
+    const target = makeTarget({text: 'a scalar', list: ['in memory', 5, true], js: ['in an array']});
     store.getTarget(target);
     const {text, list, js} = target.variables;
     store.moveListToWasm(list._address);
@@ -293,7 +295,7 @@ test('garbage collection', () => {
         assert.strictEqual(store.I32[entry + (L.STRING_FLAGS >>> 2)], 0);
 
         assert.strictEqual(text.value, 'a scalar');
-        assert.deepStrictEqual(list.peek(), ['in memory', 5, null]);
+        assert.deepStrictEqual(list.peek(), ['in memory', 5, true]);
         assert.strictEqual(list._array, null);
         assert.deepStrictEqual(js.value, ['in an array']);
         assert.strictEqual(store.strings[constant], 'a constant');
