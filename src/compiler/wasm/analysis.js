@@ -63,8 +63,6 @@ class Effects {
         this.sets = new Set();
         /** @type {Set<string>} Keys of lists that get another number of items */
         this.resizes = new Set();
-        /** @type {Set<string>} Same, but in ways that keep local variables with their address and length up to date */
-        this.appends = new Set();
         /** @type {Set<string>} Custom blocks that are called */
         this.calls = new Set();
         /** Might read any variable */
@@ -88,7 +86,6 @@ class Effects {
         for (const [key, variable] of other.uses) this.uses.set(key, variable);
         for (const key of other.sets) this.sets.add(key);
         for (const key of other.resizes) this.resizes.add(key);
-        for (const key of other.appends) this.appends.add(key);
         for (const variant of other.calls) this.calls.add(variant);
         this.readsAll = this.readsAll || other.readsAll;
         this.writesAll = this.writesAll || other.writesAll;
@@ -188,12 +185,10 @@ class Analysis {
             result.uses.set(listKey(inputs.list), {...inputs.list, isList: true});
             break;
         case StackOpcode.LIST_ADD:
-        case StackOpcode.LIST_DELETE_ALL:
-            result.uses.set(listKey(inputs.list), {...inputs.list, isList: true});
-            result.appends.add(listKey(inputs.list));
-            break;
         case StackOpcode.LIST_INSERT:
         case StackOpcode.LIST_DELETE:
+        case StackOpcode.LIST_DELETE_ALL:
+            result.uses.set(listKey(inputs.list), {...inputs.list, isList: true});
             result.resizes.add(listKey(inputs.list));
             break;
         case InputOpcode.VAR_GET:
@@ -266,7 +261,7 @@ class Analysis {
                 exits: effects.exits || effects.loops || pauses,
                 pauses,
                 reads: new Set(effects.uses.keys()),
-                writes: new Set([...effects.sets, ...effects.resizes, ...effects.appends]),
+                writes: new Set([...effects.sets, ...effects.resizes]),
                 readsAll: effects.readsAll,
                 writesAll: effects.writesAll,
                 func: null

@@ -543,9 +543,17 @@ class FunctionGenerator {
         return {data: slot.local, length: slot.length, prepare};
     }
 
-    /** @param {any} list A list that was just changed */
-    forgetList (list) {
-        this.state.valid.delete(listKey(list));
+    /**
+     * @param {any} list A list that was just changed by a function
+     * @returns {any} code to update its local variables
+     */
+    updateList (list) {
+        const {data, length} = this.listLocals(list);
+        const {base, offset} = this.list(list);
+        return [
+            base, op.i32load(offset + L.LIST_DATA), op.set(data),
+            base, op.i32load(offset + L.LIST_LENGTH), op.set(length)
+        ];
     }
 
     /**
@@ -2224,16 +2232,6 @@ class FunctionGenerator {
     }
 
     /**
-     * @param {any} list from list()
-     * @param {any} index code that leaves f64
-     * @param {number} extra 1 if the index can be right after the last item
-     * @returns {any} code that leaves i32 starting at 0, -1 if there is no such item
-     */
-    listIndex (list, index, extra) {
-        return [list.pointer, index, op.i32(extra), op.call(this.generator.use('listIndex'))];
-    }
-
-    /**
      * Do something with an item of a list if its index is a whole number and it exists.
      * @param {any} variable The list
      * @param {number} index Local variable with a value that can be anything
@@ -2261,6 +2259,109 @@ class FunctionGenerator {
                 ),
                 otherwise
             )
+        ];
+    }
+
+    /**
+     * Compile an index for inserting and deleting.
+     * @param {any} variable The list
+     * @param {IntermediateInput} index
+     * @param {number} extra 1 if it can be right after the last item
+     * @returns {any} code that leaves i32: the index starting at 0, or -1 if there is no such item
+     */
+    listPosition (variable, index, extra) {
+        const list = this.list(variable);
+        const integer = this.integerIndex(index);
+        const quick = integer || this.quickIndex(index);
+        if (!quick) return [list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))];
+        const at = this.temporary(I32);
+        const {length, prepare} = this.listLocals(variable);
+        const otherwise = integer ? op.i32(-1) : this.isolated(() => [
+            list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))
+        ]);
+        return [
+            quick, op.set(at), prepare,
+            op.get(at), op.get(length), extra ? [op.i32(extra), op.i32add] : [], op.i32ltu,
+            op.ifLikely(I32, op.get(at), otherwise)
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} index
+     * @returns {boolean} true if this is never something like 'all' or 'random'
+     */
+    isNumericIndex (index) {
+        return this.isAlways(index, InputType.NUMBER_INTERPRETABLE | InputType.NUMBER_NAN);
+    }
+
+    /**
+     * Compile two blocks as one if they insert something into a list and then delete an item of it. Often that is used
+     * to move an item, which does not need to move all items after it twice.
+     * @param {any} insert IntermediateStackBlock
+     * @param {any} remove The next one
+     * @returns {any[]|null} code, or null if these are not such blocks
+     */
+    insertAndDelete (insert, remove) {
+        if (insert.opcode !== StackOpcode.LIST_INSERT || !remove || remove.opcode !== StackOpcode.LIST_DELETE) return null;
+        const {list, index, item} = insert.inputs;
+        const key = listKey(list);
+        const deleteIndex = remove.inputs.index;
+        if (
+            key !== listKey(remove.inputs.list) ||
+            [index, item, deleteIndex].some(i => this.hasEffects(i)) ||
+            // The second index is calculated before anything is inserted.
+            this.analysis.effectsOf(deleteIndex).uses.has(key) ||
+            !this.isNumericIndex(deleteIndex)
+        ) return null;
+        const position = this.temporary(I32);
+        const {pointer} = this.list(list);
+        return [
+            pointer,
+            this.listPosition(list, index, 1), op.tee(position),
+            this.value(item),
+            // If nothing is inserted, there is no additional item.
+            this.positionAfterInsert(list, deleteIndex, position),
+            op.call(this.generator.use('listInsertDelete')),
+            this.updateList(list)
+        ];
+    }
+
+    /**
+     * Same as listPosition(), but for a list that will have another item if something can be inserted.
+     * @param {any} variable
+     * @param {IntermediateInput} index
+     * @param {number} position Local variable with -1 if nothing can be inserted
+     */
+    positionAfterInsert (variable, index, position) {
+        const code = this.listPosition(variable, index, 1);
+        const at = this.temporary(I32);
+        const {length, prepare} = this.listLocals(variable);
+        return [
+            code, op.set(at), prepare,
+            op.get(at), op.i32(-1),
+            op.get(position), op.i32(-1), op.i32ne, op.get(at), op.get(length), op.i32ne, op.i32or,
+            op.select
+        ];
+    }
+
+    /**
+     * Compile a loop that deletes the same item many times.
+     * @param {any} block A CONTROL_REPEAT
+     * @returns {any[]|null} code, or null if this is something else. Doesn't depend on guesses, see generate().
+     */
+    deleteRun (block) {
+        const {times, do: stack} = block.inputs;
+        if (!this.script.isWarp || stack.blocks.length !== 1 || stack.blocks[0].opcode !== StackOpcode.LIST_DELETE) return null;
+        const {list, index} = stack.blocks[0].inputs;
+        if (
+            this.hasEffects(index) || this.hasEffects(times) || this.analysis.effectsOf(index).changes ||
+            this.analysis.effectsOf(index).uses.has(listKey(list))
+        ) return null;
+        return [
+            this.list(list).pointer, this.value(index),
+            this.number(times), op.call(this.generator.use('round')), op.i32truncs,
+            op.call(this.generator.use('listDeleteRun')),
+            this.updateList(list)
         ];
     }
 
@@ -2586,7 +2687,12 @@ class FunctionGenerator {
             if (opcode !== StackOpcode.CONTROL_IF_ELSE && opcode !== StackOpcode.CONTROL_WHILE) {
                 atoms.push(this.atom(this.noteChanges(list[i])));
             }
-            const [before, code] = this.collect(() => this.stacked(list[i], isLast && i === list.length - 1));
+            const [before, code] = this.collect(() => {
+                const pair = this.insertAndDelete(list[i], list[i + 1]);
+                if (!pair) return this.stacked(list[i], isLast && i === list.length - 1);
+                i++;
+                return pair;
+            });
             atoms.push(...before);
             if (code.length) atoms.push(this.atom(code));
             for (const [type, index] of this.temporaries) this.freeTemporaries[type].push(index);
@@ -2627,7 +2733,12 @@ class FunctionGenerator {
             ));
             return [];
         }
-        case StackOpcode.CONTROL_REPEAT:
+        case StackOpcode.CONTROL_REPEAT: {
+            const run = this.deleteRun(block);
+            if (run) return run;
+            this.loop(block);
+            return [];
+        }
         case StackOpcode.CONTROL_WHILE:
         case StackOpcode.CONTROL_FOR:
             this.loop(block);
@@ -2722,42 +2833,39 @@ class FunctionGenerator {
             return [prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH)];
         }
         case StackOpcode.LIST_DELETE: {
-            const list = this.list(inputs.list);
+            const {base, offset, pointer} = this.list(inputs.list);
             if (inputs.index.isConstant('last')) {
-                this.forgetList(inputs.list);
-                const length = this.temporary(I32);
+                const {length, prepare} = this.listLocals(inputs.list);
                 return [
-                    list.pointer, op.call(generator.use('listLength')), op.tee(length),
+                    prepare, op.get(length),
                     op.if(VOID, [
-                        list.base, op.get(length), op.i32(1), op.i32sub, op.i32store(list.offset + L.LIST_LENGTH)
+                        base, op.get(length), op.i32(1), op.i32sub, op.tee(length), op.i32store(offset + L.LIST_LENGTH)
                     ])
                 ];
             }
-            const index = this.value(inputs.index);
-            this.forgetList(inputs.list);
-            const local = this.temporary(F64);
-            const code = [
-                list.pointer, this.listIndex(list, op.get(local), 0), op.call(generator.use('listDelete'))
-            ];
-            if (this.hasNumericIndex(inputs.index) || inputs.index.opcode === InputOpcode.CONSTANT) {
-                return [index, op.set(local), code];
+            if (this.isNumericIndex(inputs.index)) {
+                return [
+                    pointer, this.listPosition(inputs.list, inputs.index, 0), op.i32(1),
+                    op.call(generator.use('listDelete')), this.updateList(inputs.list)
+                ];
             }
             return [
-                index, op.tee(local), op.get(local), op.f64ne,
-                op.if(I32, [storeArg(0, op.get(local)), op.call(generator.js('isAll'))], op.i32(0)),
-                op.if(VOID, [list.pointer, op.call(generator.use('listClear'))], code)
+                pointer, this.value(inputs.index), op.i32(1), op.call(generator.use('listDeleteRun')),
+                this.updateList(inputs.list)
             ];
         }
         case StackOpcode.LIST_INSERT: {
-            const list = this.list(inputs.list);
-            const [index, item] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
-            this.forgetList(inputs.list);
-            const indexLocal = this.temporary(F64);
-            const itemLocal = this.temporary(F64);
+            const {pointer} = this.list(inputs.list);
+            if (this.analysis.canExit(inputs.item)) {
+                const [index, item] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+                return [
+                    pointer, pointer, index, op.i32(1), op.call(generator.use('listIndex')),
+                    item, op.call(generator.use('listInsert')), this.updateList(inputs.list)
+                ];
+            }
             return [
-                index, op.set(indexLocal), item, op.set(itemLocal),
-                list.pointer, this.listIndex(list, op.get(indexLocal), 1), op.get(itemLocal),
-                op.call(generator.use('listInsert'))
+                pointer, this.listPosition(inputs.list, inputs.index, 1), this.value(inputs.item),
+                op.call(generator.use('listInsert')), this.updateList(inputs.list)
             ];
         }
         case StackOpcode.LIST_REPLACE: {
@@ -2992,7 +3100,6 @@ class FunctionGenerator {
             const effects = this.analysis.effectsOf(node);
             for (const [key, variable] of effects.uses) uses.set(key, variable);
             for (const key of effects.sets) sets.add(key);
-            for (const key of effects.resizes) others.add(key);
             readsAll = readsAll || effects.readsAll;
             if (effects.writesAll || effects.pauses) canKeep = false;
             for (const variant of effects.calls) {

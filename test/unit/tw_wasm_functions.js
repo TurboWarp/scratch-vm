@@ -229,7 +229,7 @@ test('lists do the same as arrays', () => {
                 f.listPush(header, value);
                 model.push(value);
             } else {
-                f.listDelete(header, model.length ? 0 : -1);
+                f.listDelete(header, model.length ? 0 : -1, 1);
                 model.shift();
             }
             break;
@@ -248,12 +248,12 @@ test('lists do the same as arrays', () => {
             break;
         case 6: case 7:
             f.listLength(header);
-            f.listDelete(header, index);
+            f.listDelete(header, index, 1);
             if (index !== -1) model.splice(index, 1);
             break;
         case 8:
             f.listLength(header);
-            f.listDelete(header, model.length - 1);
+            f.listDelete(header, model.length - 1, 1);
             model.pop();
             break;
         case 9:
