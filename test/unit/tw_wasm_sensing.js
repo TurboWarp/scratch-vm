@@ -185,6 +185,7 @@ const setup = () => {
         }
     };
     m.use('touchingColor').exported = true;
+    m.use('sampleColor').exported = true;
     const js = {
         touchingColor: sensing.helpers.touchingColor.make({
             store,
@@ -199,6 +200,7 @@ const setup = () => {
         store,
         renderer,
         address,
+        sampleColor: exports.sampleColor,
         ask: color => exports.touchingColor(address, color) !== 0,
         // Like setXY
         move: (x, y) => {
@@ -299,4 +301,165 @@ test('the table of colors stays the same when memory grows', () => {
     store.alloc(store.memory.buffer.byteLength);
     assert.strictEqual(codes.length, 0);
     assert.deepStrictEqual(renderer.allocate(WIDTH * HEIGHT).slice(), before);
+});
+
+/** Something random that is on the stage */
+const makeLayer = index => {
+    const width = 1 + int(6);
+    const height = 1 + int(6);
+    const data = new Uint8ClampedArray(width * height * 4);
+    const isPremultiplied = int(4) === 0;
+    for (let i = 0; i < data.length; i += 4) {
+        const alpha = pick([0, 255, 255, int(256)]);
+        for (let j = 0; j < 3; j++) data[i + j] = int(isPremultiplied ? alpha + 1 : 256);
+        data[i + 3] = alpha;
+    }
+    const hasGhost = int(3) === 0;
+    return {
+        index,
+        isKnown: int(10) !== 0,
+        hasGhost,
+        ghost: hasGhost ? pick([0, 0.25, 0.5, 0.73, 1]) : 1,
+        shape: {
+            width,
+            height,
+            isPremultiplied,
+            i0: Math.fround(pick([-0.05, 0.03, -0.1])),
+            i1: Math.fround(pick([0, 0, 0.02])),
+            i4: Math.fround(pick([0, 0, -0.02])),
+            i5: Math.fround(pick([0.05, -0.03, 0.1])),
+            i12: Math.fround(pick([0, 0.3, -0.5])),
+            i13: Math.fround(pick([0, 0.3, -0.5])),
+            drawable: {skin: {_silhouette: {_width: width, _height: height, _colorData: data, version: int(1e9)}}}
+        }
+    };
+};
+
+/** What scratch-render does, but simpler. Its rounding comes from Uint8ClampedArray too. */
+const sampleLayers = (layers, scene, background, x, y) => {
+    const result = new Uint8ClampedArray(3);
+    const color = new Uint8ClampedArray(4);
+    let rest = 1;
+    const isOutside = (bounds, index, extra) => {
+        const [left, right, bottom, top] = bounds.subarray(index * 4);
+        return x < left - extra || x > right + extra || y < bottom - extra || y > top + extra;
+    };
+    const withoutError = value => (Math.abs(value) < 1e-6 ? 0 : value);
+    for (const {index, isKnown, ghost, shape} of layers) {
+        if (isOutside(scene.outerBounds, index, 0)) continue;
+        if (isOutside(scene.bounds, index, 0)) {
+            if (isOutside(scene.bounds, index, scene.maxSize)) continue;
+            return 0;
+        }
+        if (!isKnown) return 0;
+        const u = withoutError(Math.fround(0.5 - ((x * shape.i0) + (y * shape.i4) + shape.i12)));
+        const v = withoutError(Math.fround(((x * shape.i1) + (y * shape.i5) + shape.i13) + 0.5));
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        const column = Math.floor(u * (shape.width - 1));
+        const row = Math.floor(v * (shape.height - 1));
+        const data = shape.drawable.skin._silhouette._colorData.subarray(((row * shape.width) + column) * 4);
+        color.set(data.subarray(0, 4));
+        if (!shape.isPremultiplied) for (let i = 0; i < 3; i++) color[i] = data[i] * (data[3] / 255);
+        if (color[3] !== 0) for (let i = 0; i < 4; i++) color[i] *= ghost;
+        for (let i = 0; i < 3; i++) result[i] += color[i] * rest;
+        rest *= 1 - (color[3] / 255);
+        if (rest === 0) break;
+    }
+    for (let i = 0; i < 3; i++) result[i] += 255 * background[i] * rest;
+    return codeOf((result[0] << 16) | (result[1] << 8) | result[2]) + 1;
+};
+
+test('colors behind sprites', () => {
+    const {store, renderer, sampleColor, ask, move} = setup();
+    ask(0);
+    let known = 0;
+    let count = 0;
+    for (let i = 0; i < 400; i++) {
+        const background = [pick([1, 0, 0.4]), pick([1, 0.9]), 1];
+        const layers = Array.from({length: int(6)}, (_, index) => makeLayer(index));
+        const bounds = new Float64Array(24);
+        const outerBounds = new Float64Array(24);
+        for (let j = 0; j < layers.length; j++) {
+            const box = [int(30) - 25, int(20) + 1, int(20) - 18, int(15) + 1];
+            const extra = int(3);
+            bounds.set(box, j * 4);
+            outerBounds.set(box.map((value, k) => value + (k % 2 === 0 ? -extra : extra)), j * 4);
+        }
+        const rows = [];
+        const scene = {
+            bounds,
+            outerBounds,
+            maxSize: pick([4, 1, Infinity]),
+            backgroundCode: codeOf(
+                (Math.round(255 * background[0]) << 16) | (Math.round(255 * background[1]) << 8) | 255
+            ) + 1,
+            revision: i,
+            bottom: -15,
+            height: HEIGHT,
+            getLayers: () => layers.map(layer => Object.assign({}, layer)),
+            useRows: (first, last) => rows.push([first, last])
+        };
+        renderer._backgroundColor4f = [...background, 1];
+        if (int(30) === 0) store.touching.colorsLength = 1e9; // makes it start again
+        store.touching.writeScene(scene);
+        assert.deepStrictEqual(rows, [[-15, 15]]);
+        for (let j = 0; j < 100; j++) {
+            const x = int(41) - 20;
+            const y = int(31) - 15;
+            const expected = sampleLayers(layers, scene, background, x, y);
+            const actual = sampleColor(x, y);
+            // Premultiplied colors that are brighter than their alpha are left to JavaScript.
+            if (actual !== 0 || expected === 0) assert.strictEqual(actual, expected);
+            count++;
+            if (actual !== 0) known++;
+        }
+    }
+    assert.ok(known > count / 2, `${known} of ${count}`);
+    move(0, 0);
+});
+
+test('WebAssembly finds out colors after JavaScript had to do it several times', () => {
+    const {store, renderer, ask, move} = setup();
+    const shape = {
+        width: 1, height: 1, isPremultiplied: false, i0: 0, i1: 0, i4: 0, i5: 0, i12: 0, i13: 0,
+        drawable: {skin: {_silhouette: {
+            _width: 1, _height: 1, _colorData: new Uint8ClampedArray([255, 0, 0, 255]), version: 1
+        }}}
+    };
+    ask(0);
+    const everywhere = new Float64Array([-Infinity, Infinity, -Infinity, Infinity]);
+    Object.assign(renderer.scene, {
+        bounds: everywhere, outerBounds: everywhere, maxSize: 64, backgroundCode: 1, revision: 1, height: HEIGHT,
+        getLayers: () => [{shape, index: 0, isKnown: true, hasGhost: false, ghost: 1}],
+        useRows: () => {}
+    });
+    renderer._backgroundColor4f = [1, 1, 1, 1];
+    renderer.colors.fill(codeOf(0xff0000) + 1);
+    renderer.shape = Object.assign({}, renderer.shape, {
+        width: 1, height: 1, minX: -2, maxX: 2, minY: -2, maxY: 2, offsetX: 0, offsetY: 0, version: -5,
+        i0: 0, i1: 0, i4: 0, i5: 0, m0: 0, m1: 0, m4: 0, m5: 0
+    });
+    renderer.silhouette = {_width: 1, _height: 1, _colorData: [0, 0, 0, 255], version: -5};
+    renderer.listener.forget();
+    const askEverywhere = () => {
+        const before = renderer.questions;
+        renderer.scene.codes = renderer.allocate(WIDTH * HEIGHT);
+        renderer.scene.codes.fill(0);
+        for (let i = 0; i < 200; i++) {
+            move(int(30) - 15, int(20) - 10);
+            assert.strictEqual(ask(0xff0000), true);
+            assert.strictEqual(ask(0x00ff00), false);
+        }
+        return renderer.questions - before;
+    };
+    const first = askEverywhere();
+    assert.ok(first > 10 && first < 30, `${first} questions`);
+    assert.strictEqual(askEverywhere(), 0);
+    renderer.scene.revision++;
+    renderer.listener.forget();
+    assert.ok(askEverywhere() > 10);
+    store.touching.minQuestions = 0;
+    renderer.scene.revision++;
+    renderer.listener.forget();
+    assert.strictEqual(askEverywhere(), 1);
 });
