@@ -6,6 +6,7 @@ const Cast = require('../../util/cast');
 const Color = require('../../util/color');
 const Trig = require('../../util/tw-trig');
 const motion = require('./motion');
+const sensing = require('./sensing');
 
 /** Shorter strings are always copied to memory when their characters are needed. */
 const MAX_EAGER_LENGTH = 2000;
@@ -699,6 +700,6 @@ for (const [opcode, definition] of Object.entries(inputs)) {
     );
 }
 
-Object.assign(helpers, motion.helpers);
+Object.assign(helpers, motion.helpers, sensing.helpers);
 
 module.exports = {inputs, stacked, helpers};

@@ -98,6 +98,25 @@ module.exports = {
     TIMER_START: 2400,
     /** i32: 1 if the project timer is paused */
     TIMER_PAUSED: 2408,
+    // See sensing.js. Only valid if TOUCHING_TARGET isn't 0.
+    /** i32: the target that WebAssembly can check for touching colors */
+    TOUCHING_TARGET: 2416,
+    /** i32: address of u16 for each pixel of the stage, and the length, first column and first row of its rows */
+    TOUCHING_CODES: 2420,
+    TOUCHING_WIDTH: 2424,
+    TOUCHING_LEFT: 2428,
+    TOUCHING_BOTTOM: 2432,
+    /** i32: address of u8 for each pixel of the target's silhouette, and its size */
+    TOUCHING_SILHOUETTE: 2436,
+    TOUCHING_COLUMNS: 2440,
+    TOUCHING_ROWS: 2444,
+    /** i32: 0 or 1 */
+    TOUCHING_NEAREST: 2448,
+    TOUCHING_HULL: 2452,
+    /** i32: how many pixels WebAssembly is allowed to look at */
+    TOUCHING_MAX_AREA: 2456,
+    /** f64[21] */
+    TOUCHING_NUMBERS: 2464,
     /** f64[3]: result of colorToHsv */
     HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */

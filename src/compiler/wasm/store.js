@@ -4,6 +4,7 @@ const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
+const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
 const L = require('./layout');
 const TextMemory = require('./text-memory');
@@ -257,6 +258,7 @@ class Store {
         /** Don't collect garbage before this many strings were made */
         this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
         this.motion = new Motion(this);
+        this.touching = new Touching(this);
     }
 
     refreshViews () {

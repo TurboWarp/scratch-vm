@@ -16,6 +16,7 @@ const {
 const {LoopAnalysis} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
+const sensing = require('./sensing');
 const L = require('./layout');
 
 /**
@@ -117,13 +118,13 @@ class WasmGenerator {
     // Used by functions.js
 
     /**
-     * @param {string} name Name of something in functions.js or motion-functions.js
+     * @param {string} name Name of something in functions.js, motion-functions.js or sensing.js
      * @returns {Func}
      */
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
-        const definition = functions[name] || motion.functions[name];
+        const definition = functions[name] || motion.functions[name] || sensing.functions[name];
         const func = new Func(name, definition.params, definition.results);
         this.used.set(name, func);
         this.module.add(func);
@@ -1734,6 +1735,9 @@ class FunctionGenerator {
 
         if (input.opcode === InputOpcode.SENSING_KEY_DOWN && inputs.key.opcode === InputOpcode.CONSTANT) {
             return [op.i32(0), op.i32load(generator.store.watchKey(inputs.key.inputs.value))];
+        }
+        if (input.opcode === InputOpcode.SENSING_TOUCHING_COLOR) {
+            return [op.get(0), this.operands([[inputs.color, 'c']]), op.call(generator.use('touchingColor'))];
         }
         if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
         if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
