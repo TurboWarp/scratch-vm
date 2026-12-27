@@ -692,7 +692,8 @@ const functions = {
         make: (m, f) => {
             const rounded = f.local(F64);
             return [
-                op.get(0), op.call(m.use('round')), op.tee(rounded),
+                // Only matters for numbers that are nearly whole, so it doesn't have to round 0.5 like Math.round
+                op.get(0), op.f64nearest, op.tee(rounded),
                 op.get(0),
                 op.get(0), op.get(rounded), op.f64sub, op.f64abs, op.f64(1e-9), op.f64lt,
                 op.select
@@ -1206,12 +1207,12 @@ const property = offset => [self, op.f64load(offset)];
  * @type {Record<string, (func: any, input: any) => any>} Makes code that leaves f64. null if JavaScript has to do it.
  */
 const inputs = {
-    [InputOpcode.MOTION_X_GET]: ({generator}) => [
-        property(L.TARGET_X), op.call(generator.use('limitPrecision'))
-    ],
-    [InputOpcode.MOTION_Y_GET]: ({generator}) => [
-        property(L.TARGET_Y), op.call(generator.use('limitPrecision'))
-    ],
+    [InputOpcode.MOTION_X_GET]: func => func.position(L.TARGET_X, () => [
+        property(L.TARGET_X), op.call(func.generator.use('limitPrecision'))
+    ]),
+    [InputOpcode.MOTION_Y_GET]: func => func.position(L.TARGET_Y, () => [
+        property(L.TARGET_Y), op.call(func.generator.use('limitPrecision'))
+    ]),
     [InputOpcode.MOTION_DIRECTION_GET]: () => property(L.TARGET_DIRECTION),
     [InputOpcode.LOOKS_SIZE_GET]: ({generator}) => [property(L.TARGET_SIZE), op.call(generator.use('round'))],
     [InputOpcode.LOOKS_COSTUME_NUMBER]: () => [property(L.TARGET_COSTUME), op.f64(1), op.f64add],
