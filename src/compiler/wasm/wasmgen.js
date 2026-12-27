@@ -541,12 +541,14 @@ class FunctionGenerator {
                 op.if(VOID, [op.i32(0), op.set(this.place), startCode], jumps)
             ];
         }
-        /** @type {any} */
-        let code = [op.get(this.place), op.ifUnlikely(VOID, jumps)];
+        // Each of these ends one of the blocks that the code starts with. They are not nested arrays, because there can
+        // be thousands of them.
+        const code = [];
+        for (let i = resumable.length - 1; i >= 0; i--) code.push(op.start(labels[i]));
+        code.push(op.get(this.place), op.ifUnlikely(VOID, jumps));
         for (const atom of atoms) {
-            const index = resumable.indexOf(atom);
-            if (index !== -1) code = op.block(labels[index], VOID, code);
-            code = [code, atom.code];
+            if (atom.first !== -1) code.push(op.end);
+            code.push(atom.code);
         }
         return code;
     }

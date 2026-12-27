@@ -232,3 +232,17 @@ for (const pauses of [0, 1]) {
         ]]
     }], state => assert.strictEqual(state.log.length, 5));
 }
+
+test('scripts with thousands of blocks that pause', async () => {
+    const {states, compileErrors} = await run(project([{variables: {i: 0}}, {
+        scripts: [[flag(), ...new Array(6000).fill([
+            changeVariable('i', 1), block('control_wait', {DURATION: 0})
+        ]).flat()]]
+    }]), true, {frames: 5});
+    assert.strictEqual(compileErrors, 0);
+    assert.strictEqual(states[5].targets[0]['variable i'], 5);
+});
+
+same('returning a value outside of custom blocks', [{variables: {calls: 0}}, {
+    scripts: [count, [flag(), returns(call('count'))]]
+}], state => assert.strictEqual(state.targets[0]['variable calls'], 0), {frames: 3});

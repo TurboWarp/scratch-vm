@@ -174,6 +174,9 @@ const op = {
     block: (label, type, ...code) => [{t: 0, op: 0x02, label, type}, code, {t: 1}],
     /** @param {Label} label Branches to it start the loop again. */
     loop: (label, type, ...code) => [{t: 0, op: 0x03, label, type}, code, {t: 1}],
+    /** The start of a block that is ended by op.end. @param {Label} label */
+    start: label => ({t: 0, op: 0x02, label, type: VOID}),
+    end: {t: 1},
     if: (type, then, otherwise) => [{t: 0, op: 0x04, label: null, type}, then, otherwise ? [0x05, otherwise] : [], {t: 1}],
     /** if whose first branch usually runs */
     ifLikely: (type, then, otherwise) => hinted(1, op.if(type, then, otherwise)),
