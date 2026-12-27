@@ -5,7 +5,6 @@ const Scratch3LooksBlocks = require('../../blocks/scratch3_looks');
 const Scratch3MotionBlocks = require('../../blocks/scratch3_motion');
 const Scratch3PenBlocks = require('../../extensions/scratch3_pen');
 const Cast = require('../../util/cast');
-const Color = require('../../util/color');
 const {WasmRenderedTarget, WasmPenState} = require('./target');
 const L = require('./layout');
 
@@ -653,9 +652,10 @@ const helpers = {
         make: ({store, target}) => T => store.motion.loadCostume(target(T))
     },
     // Switch to a costume that is not a number. Returns 0 if it was done, 1 if RESULT is the argument for setCostume.
+    // place is where the name can be remembered, or 0.
     costumeByName: {
-        params: 'i', result: 'i',
-        make: ({store, target, runtime, arg}) => T => {
+        params: 'ii', result: 'i',
+        make: ({store, target, runtime, arg}) => (T, place) => {
             const {motion, I32, F64} = store;
             const self = target(T);
             const costume = arg(0);
@@ -664,13 +664,9 @@ const helpers = {
                 const index = motion.findCostume(self, costume);
                 if (index === index) {
                     F64[L.RESULT >>> 3] = index;
-                    const costumes = I32[(T + L.TARGET_COSTUMES) >>> 2];
-                    if (costumes !== 0) {
-                        const handle = I32[L.ARGS >>> 2];
-                        const entry = costumes + L.COSTUMES_NAMES +
-                            ((handle & (L.COSTUME_NAMES - 1)) * L.COSTUME_NAME_SIZE);
-                        I32[entry >>> 2] = handle;
-                        F64[(entry + 8) >>> 3] = index;
+                    if (place !== 0) {
+                        I32[place >>> 2] = I32[L.ARGS >>> 2];
+                        F64[(place + 8) >>> 3] = index;
                     }
                     return 1;
                 }
@@ -709,18 +705,6 @@ const helpers = {
         make: ({store}) => (T, color) => store.motion.runPen(T, (pen, target) => {
             pen._setPenColorToColor(color, target);
         })
-    },
-    // For colors that are not numbers. Same as in _setPenColorToColor.
-    penColorToNumber: {
-        params: '', result: 'f',
-        make: ({arg}) => () => {
-            const color = arg(0);
-            if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
-                const rgb = Color.hexToRgb(color);
-                return rgb ? Color.rgbToDecimal(rgb) : 0;
-            }
-            return Cast.toNumber(color);
-        }
     },
     penSetParamSlow: {
         params: 'ifii', result: '',

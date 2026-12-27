@@ -1,8 +1,8 @@
 // @ts-check
 
 const {StackOpcode, InputOpcode} = require('../enums');
-const {I32, F64, VOID, op} = require('./encoder');
-const {lowWord, highWord, storeArg} = require('./values');
+const {I32, F64, VOID, Label, op} = require('./encoder');
+const {lowWord, highWord, stringEntry, storeArg} = require('./values');
 const {PEN_PARAMS, EFFECTS} = require('./motion');
 const L = require('./layout');
 
@@ -330,22 +330,65 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const handle = f.local(I32);
+            const chars = f.local(I32);
+            const length = f.local(I32);
             const entry = f.local(I32);
             return [
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
                 op.if(VOID, [
-                    self, op.i32load(L.TARGET_COSTUMES), op.i32(L.COSTUMES_NAMES), op.i32add,
-                    lowWord(op.get(1)), op.tee(handle), op.i32(L.COSTUME_NAMES - 1), op.i32and,
-                    op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
-                    op.i32load(), op.get(handle), op.i32eq, op.get(handle), op.i32(0), op.i32ne, op.i32and,
-                    op.if(VOID, [
-                        self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
+                    stringEntry([lowWord(op.get(1)), op.tee(handle)]), op.i32load(L.STRING_LENGTH), op.set(length),
+                    op.get(length), op.if(VOID, [
+                        op.get(handle), op.call(m.use('chars')), op.set(chars),
+
+                        // The place for the name depends on its length and its last two characters.
+                        self, op.i32load(L.TARGET_COSTUMES), op.i32(L.COSTUMES_NAMES), op.i32add,
+                        op.get(chars), op.get(length), op.i32(1), op.i32sub, op.i32(1), op.i32shl, op.i32add,
+                        op.i32load16u(),
+                        op.get(chars),
+                        op.get(length), op.i32(2), op.i32sub, op.get(length), op.i32(2), op.i32ltu, op.i32add,
+                        op.i32(1), op.i32shl, op.i32add, op.i32load16u(),
+                        op.i32(10), op.i32mul, op.i32add,
+                        op.get(length), op.i32(7), op.i32mul, op.i32add,
+                        op.i32(L.COSTUME_NAMES - 1), op.i32and,
+                        op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
+
+                        op.i32load(), op.if(VOID, [
+                            op.get(entry), op.i32load(), op.get(handle), op.get(chars), op.get(length),
+                            op.call(m.use('isSameName')),
+                            op.if(VOID, [
+                                self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
+                            ])
+                        ])
                     ])
                 ]),
                 storeArg(0, op.get(1)),
-                self, op.call(m.js('costumeByName')),
+                self, op.get(entry), op.call(m.js('costumeByName')),
                 op.if(VOID, [self, op.i32(0), op.f64load(L.RESULT), op.call(m.use('setCostume'))])
+            ];
+        }
+    },
+
+    // (handle of a name that is remembered, handle, its characters, its length that is not 0) -> are they identical?
+    isSameName: {
+        params: [I32, I32, I32, I32], results: [I32],
+        make: (m, f) => {
+            const chars = f.local(I32);
+            const end = f.local(I32);
+            const next = new Label();
+            return [
+                op.get(0), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
+                stringEntry(op.get(0)), op.i32load(L.STRING_LENGTH), op.get(3), op.i32ne,
+                op.if(VOID, [op.i32(0), op.return]),
+                op.get(0), op.call(m.use('chars')), op.set(chars),
+                op.get(2), op.get(3), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                op.loop(next, VOID,
+                    op.get(chars), op.i32load16u(), op.get(2), op.i32load16u(), op.i32ne,
+                    op.if(VOID, [op.i32(0), op.return]),
+                    op.get(chars), op.i32(2), op.i32add, op.set(chars),
+                    op.get(2), op.i32(2), op.i32add, op.tee(2), op.get(end), op.i32ltu, op.brIf(next)
+                ),
+                op.i32(1)
             ];
         }
     },
@@ -856,7 +899,7 @@ const stacked = {
             func.value(color), op.set(value),
             self,
             op.get(value), op.get(value), op.f64eq,
-            op.if(F64, op.get(value), [storeArg(0, op.get(value)), op.call(generator.js('penColorToNumber'))]),
+            op.if(F64, op.get(value), [op.get(value), op.call(generator.use('colorToNumber'))]),
             set
         ];
     },
