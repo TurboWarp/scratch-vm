@@ -150,6 +150,27 @@ same('booleans in variables as numbers', [{
     assert.deepStrictEqual(state.targets[0]['list log'], ['r', 2, 'q', 'p', 0, 'q', 'p', 5]);
 });
 
+same('letters as numbers', [{
+    variables: {text: '7 a\u0663-0\u00b2\ud83d\ude00e9', i: 0, sum: 0}, lists: {list: ['p', 'q', 'r'], log: []}
+}, {
+    scripts: [define('work', [], [
+        block('control_repeat', {TIMES: 13, SUBSTACK: [
+            changeVariable('i', 1),
+            addToList('log', block('operator_multiply', {
+                NUM1: block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')}), NUM2: 1.5
+            })),
+            changeVariable('sum', block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')})),
+            addToList('log', block('data_itemoflist', {
+                INDEX: block('operator_subtract', {
+                    NUM1: block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')}), NUM2: 5
+                })
+            }, {LIST: 'list'}))
+        ]})
+    ]), [flag(), call('work')]]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable sum'], 16);
+});
+
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
 
 same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {

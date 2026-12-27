@@ -1076,6 +1076,7 @@ class FunctionGenerator {
         case InputOpcode.PROCEDURE_ARGUMENT:
             return typeof this.argumentIntegers[inputs.index] === 'number';
         case InputOpcode.CAST_NUMBER:
+            return inputs.target.opcode === InputOpcode.OP_LETTER_OF || this.isInteger(inputs.target);
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
             return this.isInteger(inputs.target);
@@ -1141,6 +1142,21 @@ class FunctionGenerator {
     }
 
     /**
+     * Convert a letter to a number without making text. Everything that isn't a digit is 0.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32, or null if this isn't a letter
+     */
+    letterAsInteger (input) {
+        if (input.opcode !== InputOpcode.OP_LETTER_OF) return null;
+        const code = this.letter(input, 'letterCode');
+        const digit = this.temporary(I32);
+        return [
+            code, op.i32('0'.charCodeAt(0)), op.i32sub, op.tee(digit), op.i32(0), op.get(digit), op.i32(10), op.i32ltu,
+            op.select
+        ];
+    }
+
+    /**
      * @param {IntermediateInput} input Whole number that fits. -0 becomes 0.
      * @returns {any} code that leaves i32
      */
@@ -1170,7 +1186,10 @@ class FunctionGenerator {
         case InputOpcode.CAST_NUMBER:
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
-            return this.booleanAsInteger(inputs.target) || this.integerCode(inputs.target);
+            return (
+                this.booleanAsInteger(inputs.target) || this.letterAsInteger(inputs.target) ||
+                this.integerCode(inputs.target)
+            );
         case InputOpcode.OP_ADD:
             if (canUse(inputs.left, inputs.right)) return binary(op.i32add);
             break;
@@ -1482,7 +1501,7 @@ class FunctionGenerator {
     countChecks (input) {
         const {inputs} = input;
         if (input.opcode === InputOpcode.CAST_NUMBER) {
-            if (this.constantOf(inputs.target)) return 0;
+            if (this.constantOf(inputs.target) || inputs.target.opcode === InputOpcode.OP_LETTER_OF) return 0;
             const isCertain = this.isAlways(inputs.target, InputType.NUMBER | InputType.BOOLEAN);
             return (isCertain ? 0 : 1) + (ARITHMETIC.has(inputs.target.opcode) ? this.countChecks(inputs.target) : 0);
         }
@@ -1526,7 +1545,7 @@ class FunctionGenerator {
                 const {target} = node.inputs;
                 if (this.constantOf(target)) return this.number(node);
                 if (ARITHMETIC.has(target.opcode)) return quick(target);
-                if (!this.isAlways(target, InputType.BOOLEAN)) {
+                if (!this.isAlways(target, InputType.BOOLEAN) && target.opcode !== InputOpcode.OP_LETTER_OF) {
                     const known = this.isAlways(target, InputType.NUMBER) ? null : this.knownNumber(target);
                     if (known) return known;
                     if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
@@ -1705,8 +1724,8 @@ class FunctionGenerator {
             const {target} = inputs;
             const constant = this.constantOf(target);
             if (constant) return op.f64(Cast.toNumber(constant.inputs.value));
-            const boolean = this.booleanAsInteger(target);
-            if (boolean) return [boolean, op.f64convertu];
+            const integer = this.booleanAsInteger(target) || this.letterAsInteger(target);
+            if (integer) return [integer, op.f64convertu];
             if (this.isAlways(target, InputType.NUMBER)) return this.number(target);
             const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
             const known = isNumberOrNaN ? null : this.knownNumber(target);
