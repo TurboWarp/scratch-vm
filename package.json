@@ -18,10 +18,11 @@
     "docs": "jsdoc -c .jsdoc.json",
     "lint": "eslint",
     "start": "webpack serve",
-    "test": "npm run lint && npm run test:node",
+    "test": "npm run lint && npm run test:node && npm run test:wasm",
     "test:node": "node --test --test-force-exit --test-timeout=30000 test/unit/*.js test/integration/*.js",
     "test:unit": "node --test --test-force-exit --test-timeout=30000 test/unit/*.js",
     "test:integration": "node --test --test-force-exit --test-timeout=30000 test/integration/*.js",
+    "test:wasm": "node --require ./test/fixtures/enable-wasm.js --test --test-force-exit --test-timeout=30000 test/integration/*.js",
     "watch": "webpack --watch"
   },
   "dependencies": {

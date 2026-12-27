@@ -65,7 +65,7 @@ const fileFilter = /\.sb[23]?$/i;
 fs.readdirSync(executeDir)
     .filter(uri => fileFilter.test(uri))
     .forEach(uri => {
-        const run = async (t, enableCompiler) => {
+        const run = async (t, enableCompiler, wasm = false) => {
             const vm = new VirtualMachine();
             // Stop a VM left running by a failed test from leaking into later tests.
             t.after(() => vm.quit());
@@ -113,7 +113,7 @@ fs.readdirSync(executeDir)
             vm.clear();
             vm.setCompatibilityMode(false);
             vm.setTurboMode(false);
-            vm.setCompilerOptions({enabled: enableCompiler});
+            vm.setCompilerOptions({enabled: enableCompiler, wasm});
 
             // TW: Script compilation errors should fail.
             if (enableCompiler) {
@@ -152,4 +152,5 @@ fs.readdirSync(executeDir)
         };
         test(`${uri} (interpreted)`, t => run(t, false));
         test(`${uri} (compiled)`, t => run(t, true));
+        test(`${uri} (compiled to WebAssembly)`, t => run(t, true, true));
     });

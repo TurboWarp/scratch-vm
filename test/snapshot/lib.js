@@ -70,7 +70,8 @@ const parseSnapshotSHA256 = snapshot => snapshot.match(/^\/\/ Input SHA-256: ([0
  */
 const generateActualSnapshot = async testCase => {
     const vm = new VM();
-    vm.setCompilerOptions(testCase.compilerOptions);
+    // These are snapshots of generated JavaScript
+    vm.setCompilerOptions({...testCase.compilerOptions, wasm: false});
     const projectData = getProjectData(testCase);
     const inputSHA256 = computeSHA256(projectData);
     await vm.loadProject(projectData);
