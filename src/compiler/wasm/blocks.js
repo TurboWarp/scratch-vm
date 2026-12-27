@@ -577,7 +577,7 @@ const helpers = {
 
     // Math
     refillRandom: {
-        params: '', result: 'i',
+        params: '', result: 'f',
         make: ({store}) => {
             let seen = null;
             let isUsual = false;
@@ -589,10 +589,12 @@ const helpers = {
                     seen = random;
                     isUsual = /\[native code\]/.test(Function.prototype.toString.call(random));
                 }
-                const count = isUsual ? L.RANDOM_COUNT : 1;
-                const {F64} = store;
-                for (let i = 0; i < count; i++) F64[(L.RANDOM_NUMBERS >>> 3) + i] = Math.random();
-                return count;
+                if (isUsual) {
+                    const {F64} = store;
+                    for (let i = 0; i < L.RANDOM_COUNT; i++) F64[(L.RANDOM_NUMBERS >>> 3) + i] = Math.random();
+                    store.I32[L.RANDOM_LEFT >>> 2] = L.RANDOM_COUNT;
+                }
+                return Math.random();
             };
         }
     },

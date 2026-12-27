@@ -374,7 +374,7 @@ const functions = {
             const left = f.local(I32);
             return [
                 op.i32(0), op.i32load(L.RANDOM_LEFT), op.tee(left), op.i32eqz,
-                op.if(VOID, [op.call(m.js('refillRandom')), op.set(left)]),
+                op.if(VOID, [op.call(m.js('refillRandom')), op.return]),
                 op.i32(0), op.get(left), op.i32(1), op.i32sub, op.tee(left), op.i32store(L.RANDOM_LEFT),
                 op.get(left), op.i32(3), op.i32shl, op.f64load(L.RANDOM_NUMBERS)
             ];
