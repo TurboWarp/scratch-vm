@@ -5,6 +5,7 @@ const Variable = require('../../src/engine/variable');
 const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const L = require('../../src/compiler/wasm/layout');
+const createMarker = require('../../src/compiler/wasm/mark');
 const {getStore} = require('../../src/compiler/wasm');
 const {
     block, variable, changeVariable, addToList, flag, project
@@ -525,6 +526,40 @@ test('garbage collection', () => {
         for (let i = 10; i < L.SMALL_INTEGERS; i++) {
             assert.strictEqual(store.getString(i + L.HANDLE_INTEGERS), String(i));
         }
+    }
+});
+
+test('finding strings in memory', () => {
+    const store = makeStore();
+    const mark = createMarker(store.memory);
+    const COUNT = 1000;
+    const marks = store.alloc(COUNT);
+    const values = store.alloc(100 * 8);
+    let seed = 5;
+    const random = max => {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        return (seed >>> 8) % max;
+    };
+    for (let round = 0; round < 3000; round++) {
+        const length = random(50);
+        const chance = [0, 1, 5, 100][round % 4];
+        const expected = new Set();
+        for (let i = 0; i < 100; i++) {
+            const address = values + (i * 8);
+            store.F64[address >>> 3] = [0, 1.5, Infinity, -Infinity, NaN, -1e300][random(round % 3 === 0 ? 2 : 6)];
+            if (random(100) < chance || i >= length) {
+                const tag = [L.TAG_STRING, L.TAG_OBJECT, L.TAG_BOOLEAN][random(3)];
+                const handle = random(COUNT + 10);
+                store.U32[address >>> 2] = handle;
+                store.U32[(address + 4) >>> 2] = tag;
+                if (tag !== L.TAG_BOOLEAN && handle < COUNT && i < length) expected.add(handle);
+            }
+        }
+        store.U8.fill(0, marks, marks + COUNT);
+        mark(values, values + (length * 8), marks, COUNT);
+        const found = [];
+        for (let i = 0; i < COUNT; i++) if (store.U8[marks + i] === 1) found.push(i);
+        assert.deepStrictEqual(found, [...expected].sort((a, b) => a - b));
     }
 });
 

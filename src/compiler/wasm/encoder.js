@@ -186,6 +186,7 @@ const op = {
     i32load16u: (offset = 0) => [0x2f, ...memarg(1, offset)],
     i32load8u: (offset = 0) => [0x2d, ...memarg(0, offset)],
     i32store16: (offset = 0) => [0x3b, ...memarg(1, offset)],
+    i32store8: (offset = 0) => [0x3a, ...memarg(0, offset)],
     memoryCopy: [0xfc, 0x0a, 0, 0],
 
     /** @param {Label} label */
@@ -230,6 +231,7 @@ const op = {
     i64ltu: [0x54],
     i64gts: [0x55],
     i64les: [0x57],
+    i64leu: [0x58],
     i64geu: [0x5a],
     f64eq: [0x61],
     f64ne: [0x62],

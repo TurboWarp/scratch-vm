@@ -9,6 +9,7 @@ const {WasmRenderedTarget} = require('./target');
 const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
+const createMarker = require('./mark');
 const {globalState} = require('../jsexecute');
 
 /**
@@ -218,7 +219,10 @@ class Store {
          * @type {number[]}
          */
         this.freeRanges = [];
+        /** 1 for each handle that is used, only while garbage is collected */
         this.marks = new Uint8Array(0);
+        /** @type {ReturnType<typeof createMarker>|null} */
+        this.mark = null;
         /** @type {Set<any>} Lists that didn't change for a while */
         this.stableLists = new Set();
         /** 1 for all handles that are, or were, in one of them */
@@ -983,11 +987,11 @@ class Store {
                 if (memory.target._wasmMemory !== memory) continue;
                 // Running scripts of other sprites could still read the variables of a sprite that was deleted.
                 if (memory.target.isOriginal) continue;
-                memory.target.detach();
                 const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
                 // @ts-ignore
                 this.targets[index] = null;
                 this.freeTargets.push(index);
+                memory.target.detach();
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
                 if (!memory.keep) {
                     for (const chunk of memory.chunks) this.free(chunk);
@@ -1082,12 +1086,9 @@ class Store {
     }
 
     /**
-     * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
-     * characters move.
-     */
-    /**
      * Mark the strings in all lists. Often there are long lists that never change, so remember what is in those.
      * @param {(start: number, end: number, into?: Uint8Array) => void} markRange
+     * @returns {boolean} true if everything in stableMarks has to be marked too
      */
     markLists (markRange) {
         const {marks, stableLists} = this;
@@ -1118,21 +1119,22 @@ class Store {
             if (isStable) stableLists.add(list);
             this.I32[header(list) + (L.LIST_CHANGED >>> 2)] = 0;
         }
-        if (stableLists.size > 0) {
-            // Four at once
-            const from = new Uint32Array(this.stableMarks.buffer, 0, marks.length >>> 2);
-            const to = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
-            const end = (this.strings.length + 3) >>> 2;
-            for (let i = 0; i < end; i++) to[i] |= from[i];
-        }
+        return stableLists.size > 0;
     }
 
+    /**
+     * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
+     * characters move.
+     */
     collect () {
         const count = this.strings.length;
         if (this.marks.length < count) this.marks = new Uint8Array((this.stringCapacity + 3) & ~3);
-        const {marks, U32} = this;
-        marks.fill(0, 0, count);
-        for (const handle of this.pinnedHandles) marks[handle] = 1;
+        if (this.mark === null) this.mark = createMarker(this.memory);
+        const {marks, mark} = this;
+        const marksInMemory = this.alloc(count);
+        // Not earlier, because the memory could have grown.
+        const {U8, U32} = this;
+        U8.fill(0, marksInMemory, marksInMemory + count);
         /** How many values were looked at */
         let scanned = 0;
         /**
@@ -1142,6 +1144,11 @@ class Store {
          */
         const markRange = (start, end, into = marks) => {
             scanned += (end - start) >>> 3;
+            if (into === marks) {
+                mark(start, end, marksInMemory, count);
+                return;
+            }
+            // This is rare, see markLists().
             for (let i = (start >>> 2) + 1; i < (end >>> 2); i += 2) {
                 const tag = U32[i];
                 if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) {
@@ -1155,13 +1162,24 @@ class Store {
             markRange(memory.address + L.TARGET_VARIABLES, memory.address + L.TARGET_VARIABLES + memory.layout.used);
             memory.chunks.forEach((chunk, i) => markRange(chunk, chunk + chunkSize(i)));
         }
-        this.markLists(markRange);
+        const hasStableLists = this.markLists(markRange);
         for (const script of this.scripts) {
             if (script === null) continue;
             const {address} = script;
             markRange(address + L.SCRIPT_HEADER, address + U32[(address + L.SCRIPT_USED) >>> 2]);
         }
         markRange(L.RESULT, L.RESULT + 8);
+        // What follows can make the memory grow.
+        marks.set(U8.subarray(marksInMemory, marksInMemory + count));
+        this.free(marksInMemory);
+        if (hasStableLists) {
+            // Four at once
+            const from = new Uint32Array(this.stableMarks.buffer, 0, marks.length >>> 2);
+            const to = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
+            const end = (count + 3) >>> 2;
+            for (let i = 0; i < end; i++) to[i] |= from[i];
+        }
+        for (const handle of this.pinnedHandles) marks[handle] = 1;
 
         this.motion.forgetCostumeNames();
 
