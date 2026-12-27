@@ -28,7 +28,7 @@ const same = (name, targets, check, options = {}) => {
             const result = await compare(project(targets), {prepareStore, frames: 40, ...options});
             assert.strictEqual(result.difference, null);
             assert.strictEqual(result.js.compileErrors, 0);
-            check(result.wasm.states[result.wasm.states.length - 1], result.wasm);
+            check(result.wasm.states[result.wasm.states.length - 2], result.wasm);
         });
     }
 };
@@ -93,7 +93,7 @@ test('an extension block with a promise at the end of a branch at the end of a l
             ]})
         ]]
     }]), true);
-    assert.deepStrictEqual(states[states.length - 1].targets[0]['list log'], [1, 2, 3]);
+    assert.deepStrictEqual(states[states.length - 2].targets[0]['list log'], [1, 2, 3]);
 });
 
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
@@ -124,7 +124,7 @@ test('waiting in the input of a wait block', async () => {
             [flag(), block('control_wait', {DURATION: call('wait')}), block('test_command', {A: 'done'})]
         ]
     }]), true);
-    assert.deepStrictEqual(states[states.length - 1].log, [['command', 'done', void 0]]);
+    assert.deepStrictEqual(states[states.length - 2].log, [['command', 'done', void 0]]);
     assert.strictEqual(states[6].log.length, 0);
 });
 

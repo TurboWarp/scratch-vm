@@ -423,6 +423,11 @@ const run = async (json, useWasm, options = {}) => {
         log.push(['compile error', String(error)]);
         if (process.env.SHOW) console.log(error);
     });
+    runtime.on('VISUAL_REPORT', data => {
+        // Some IDs are random
+        const ids = Object.keys(vm.editingTarget.blocks._blocks);
+        log.push(['report', ids.indexOf(data.id), data.value]);
+    });
     runtime.on('SAY', (target, type, text) => log.push(['say', target.getName(), text]));
 
     await vm.loadProject(JSON.parse(JSON.stringify(json)));
@@ -455,7 +460,10 @@ const run = async (json, useWasm, options = {}) => {
                 status: i.status
             })),
             log: log.slice(),
-            counter: runtime.ext_scratch3_control._counter
+            counter: runtime.ext_scratch3_control._counter,
+            monitors: Object.fromEntries(runtime._monitorState.values().filter(i => i.visible).map(i => [
+                i.id, Array.isArray(i.value) ? i.value.slice() : i.value
+            ]))
         });
         for (const target of runtime.targets) {
             for (const data of Object.values(target.variables)) {
@@ -479,6 +487,7 @@ const run = async (json, useWasm, options = {}) => {
             setImmediate(resolve);
         });
     }
+    states.push({saved: JSON.parse(vm.toJSON())});
     return {states, vm, isTooBig, compileErrors};
 };
 
