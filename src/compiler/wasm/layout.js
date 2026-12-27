@@ -123,8 +123,10 @@ module.exports = {
     TOUCHING_MAX_AREA: 2456,
     /** f64[21] */
     TOUCHING_NUMBERS: 2464,
-    /** f64[3]: result of colorToHsv */
+    /** f64[3]: for legacy pen blocks */
     HSV: 2224,
+    /** f64[3]: result of hsvFactors for hsvToColor */
+    HSV_FACTORS: 2312,
     /** f64[1280]: sinTable from tw-trig.js */
     SIN_TABLE: 4096,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
@@ -361,8 +363,17 @@ module.exports = {
     STAMP_SCALE_X: 24,
     STAMP_SCALE_Y: 28,
     STAMP_EFFECTS: 32,
-    /** Entries of the table that remembers colors, see penSetColor */
-    PEN_COLORS: 4096,
+    /** Entries of the table that remembers colors, see penColorEntry */
+    PEN_COLORS: 2048,
+    PEN_COLOR_SIZE: 64,
+    /** i32: 0xRRGGBB + 1, or 0 if there is nothing */
+    PEN_COLOR_KEY: 0,
+    /** i32: the color after Scratch converted it to HSV and back, which changes some colors a bit */
+    PEN_COLOR_DRAWN: 4,
+    /** f64[3]: color, saturation, and brightness from 0 to 100 */
+    PEN_COLOR_HSV: 8,
+    /** f64[3]: result of hsvFactors */
+    PEN_COLOR_FACTORS: 32,
 
     /** Size of the first one. See chunkSize() in store.js */
     CHUNK_SIZE: 512

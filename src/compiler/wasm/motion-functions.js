@@ -767,50 +767,88 @@ const functions = {
     // Color.hsvToRgb
     hsvToColor: {
         params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.i32(L.HSV_FACTORS), op.call(m.use('hsvFactors')),
+            op.i32(L.HSV_FACTORS), op.get(0), op.f64load(16), op.call(m.use('brightnessToColor'))
+        ]
+    },
+
+    // (address of color and saturation from 0 to 100, address for the result): the part of Color.hsvToRgb that does not
+    // depend on the brightness. Writes how much of the brightness red, green, and blue get.
+    hsvFactors: {
+        params: [I32, I32], results: [],
         make: (m, f) => {
             const h = f.local(F64);
             const s = f.local(F64);
-            const v = f.local(F64);
-            const p = f.local(F64);
             const fraction = f.local(F64);
             const i = f.local(I32);
-            const component = code => [code, op.f64(255), op.f64mul, op.f64floor, op.i32truncs];
-            const clamped = offset => [
-                op.f64(0), op.get(0), op.f64load(offset), op.f64(100), op.f64div, op.f64(1), op.f64min, op.f64max
+            const p = [op.f64(1), op.get(s), op.f64sub];
+            const q = [op.f64(1), op.get(s), op.get(fraction), op.f64mul, op.f64sub];
+            const t = [op.f64(1), op.get(s), op.f64(1), op.get(fraction), op.f64sub, op.f64mul, op.f64sub];
+            const factors = (red, green, blue) => [
+                op.get(1), red, op.f64store(0), op.get(1), green, op.f64store(8), op.get(1), blue, op.f64store(16),
+                op.return
             ];
-            const q = [op.get(v), op.f64(1), op.get(s), op.get(fraction), op.f64mul, op.f64sub, op.f64mul];
-            const t = [
-                op.get(v), op.f64(1), op.get(s), op.f64(1), op.get(fraction), op.f64sub, op.f64mul, op.f64sub, op.f64mul
-            ];
-            const color = (red, green, blue) => [
-                component(red), op.i32(16), op.i32shl,
-                component(green), op.i32(8), op.i32shl, op.i32or,
-                component(blue), op.i32or, op.return
-            ];
+            const v = op.f64(1);
             return [
-                // All parts are the same for grays.
-                op.get(0), op.f64load(8), op.f64(0), op.f64le,
-                op.if(VOID, [
-                    component(clamped(16)), op.i32(0x010101), op.i32mul, op.return
-                ]),
+                // Grays
+                op.get(0), op.f64load(8), op.f64(0), op.f64le, op.if(VOID, factors(v, v, v)),
+
                 op.get(0), op.f64load(0), op.f64(360), op.f64mul, op.f64(100), op.f64div, op.tee(h),
                 op.f64(0), op.f64lt, op.get(h), op.f64(360), op.f64ge, op.i32or,
                 op.if(VOID, [
                     op.get(h), op.f64(360), op.call(m.js('fmod')), op.tee(h), op.f64(0), op.f64lt,
                     op.if(VOID, [op.get(h), op.f64(360), op.f64add, op.set(h)])
                 ]),
-                clamped(8), op.set(s),
-                clamped(16), op.set(v),
+                op.get(0), op.f64load(8), op.f64(100), op.f64div, op.f64(1), op.f64min, op.set(s),
                 op.get(h), op.f64(60), op.f64div, op.tee(fraction), op.f64floor, op.i32truncs, op.set(i),
                 op.get(fraction), op.get(fraction), op.f64floor, op.f64sub, op.set(fraction),
-                op.get(v), op.f64(1), op.get(s), op.f64sub, op.f64mul, op.set(p),
-                op.get(i), op.i32(1), op.i32eq, op.if(VOID, color(q, op.get(v), op.get(p))),
-                op.get(i), op.i32(2), op.i32eq, op.if(VOID, color(op.get(p), op.get(v), t)),
-                op.get(i), op.i32(3), op.i32eq, op.if(VOID, color(op.get(p), q, op.get(v))),
-                op.get(i), op.i32(4), op.i32eq, op.if(VOID, color(t, op.get(p), op.get(v))),
-                op.get(i), op.i32(5), op.i32eq, op.if(VOID, color(op.get(v), op.get(p), q)),
-                color(op.get(v), t, op.get(p)),
-                op.unreachable
+                op.get(i), op.i32(1), op.i32eq, op.if(VOID, factors(q, v, p)),
+                op.get(i), op.i32(2), op.i32eq, op.if(VOID, factors(p, v, t)),
+                op.get(i), op.i32(3), op.i32eq, op.if(VOID, factors(p, q, v)),
+                op.get(i), op.i32(4), op.i32eq, op.if(VOID, factors(t, p, v)),
+                op.get(i), op.i32(5), op.i32eq, op.if(VOID, factors(v, p, q)),
+                factors(v, t, p)
+            ];
+        }
+    },
+
+    // (address of the result of hsvFactors, brightness from 0 to 100) -> 0xRRGGBB. The rest of Color.hsvToRgb
+    brightnessToColor: {
+        params: [I32, F64], results: [I32],
+        make: () => {
+            const component = i => [
+                op.get(1), op.get(0), op.f64load(i * 8), op.f64mul, op.f64(255), op.f64mul, op.f64floor, op.i32truncs
+            ];
+            return [
+                op.f64(0), op.get(1), op.f64(100), op.f64div, op.f64(1), op.f64min, op.f64max, op.set(1),
+                component(0), op.i32(16), op.i32shl,
+                component(1), op.i32(8), op.i32shl, op.i32or,
+                component(2), op.i32or
+            ];
+        }
+    },
+
+    // (0xRRGGBB) -> address of what is known about this color, see PEN_COLOR_*
+    penColorEntry: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.PEN_COLORS)), op.i32shru,
+                op.i32(L.PEN_COLOR_SIZE), op.i32mul, op.i32(m.store.motion.penColors), op.i32add, op.tee(entry),
+                op.i32load(L.PEN_COLOR_KEY), op.get(0), op.i32(1), op.i32add, op.i32ne,
+                op.if(VOID, [
+                    op.get(0), op.get(entry), op.i32(L.PEN_COLOR_HSV), op.i32add, op.call(m.use('colorToHsv')),
+                    op.get(entry), op.i32(L.PEN_COLOR_HSV), op.i32add,
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add, op.call(m.use('hsvFactors')),
+                    op.get(entry),
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add,
+                    op.get(entry), op.f64load(L.PEN_COLOR_HSV + 16), op.call(m.use('brightnessToColor')),
+                    op.i32store(L.PEN_COLOR_DRAWN),
+                    op.get(entry), op.get(0), op.i32(1), op.i32add, op.i32store(L.PEN_COLOR_KEY)
+                ]),
+                op.get(entry)
             ];
         }
     },
@@ -828,12 +866,19 @@ const functions = {
 
     // calculatePenColor in target.js
     penCalculate: {
-        params: [I32], results: [],
-        make: m => [
-            self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
-            self, op.i32load(L.PEN_SOURCE), self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('colorToHsv')),
-            self, self, op.f64load(L.PEN_BRIGHTNESS), op.f64(2), op.f64div, op.f64store(L.PEN_SHADE)
-        ]
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
+                self, op.i32load(L.PEN_SOURCE), op.i32(0xffffff), op.i32and, op.call(m.use('penColorEntry')), op.set(entry),
+                [0, 8, 16].map(i => [
+                    self, op.get(entry), op.f64load(L.PEN_COLOR_HSV + i), op.f64store(L.PEN_COLOR + i)
+                ]),
+                self, self, op.f64load(L.PEN_BRIGHTNESS), op.f64(2), op.f64div, op.f64store(L.PEN_SHADE),
+                op.get(entry)
+            ];
+        }
     },
 
     // (target, value): Scratch3PenBlocks._setPenColorToColor
@@ -856,9 +901,7 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const source = f.local(I32);
-            const rgb = f.local(I32);
-            const entry = f.local(I32);
-            const drawn = f.local(I32);
+            const alpha = f.local(I32);
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz,
                 // Conversion to i64 is only the same as JavaScript's conversion to int32 for numbers that fit
@@ -874,28 +917,16 @@ const functions = {
                 self, op.i32(1), op.i32store(L.PEN_IS_LAZY),
                 addPending(L.PENDING_PEN_COLOR),
 
-                // Scratch converts the color to HSV and back, which changes some colors a bit. The table has the result
-                // for recently used colors: 0xRRGGBB + 1, and what it becomes.
-                op.get(source), op.i32(0xffffff), op.i32and, op.tee(rgb),
-                op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.PEN_COLORS)), op.i32shru,
-                op.i32(3), op.i32shl, op.tee(entry),
-                op.i32load(m.store.motion.penColors), op.get(rgb), op.i32(1), op.i32add, op.i32eq,
-                op.if(VOID, [
-                    op.get(entry), op.i32load(m.store.motion.penColors + 4), op.set(drawn)
-                ], [
-                    op.get(rgb), op.i32(L.HSV), op.call(m.use('colorToHsv')),
-                    op.i32(L.HSV), op.call(m.use('hsvToColor')), op.set(drawn),
-                    op.get(entry), op.get(rgb), op.i32(1), op.i32add, op.i32store(m.store.motion.penColors),
-                    op.get(entry), op.get(drawn), op.i32store(m.store.motion.penColors + 4)
-                ]),
-                self, op.get(drawn), op.call(m.use('penSetDrawnColor')),
+                self,
+                op.get(source), op.i32(0xffffff), op.i32and, op.call(m.use('penColorEntry')), op.i32load(L.PEN_COLOR_DRAWN),
+                op.call(m.use('penSetDrawnColor')),
 
-                op.get(source), op.i32(24), op.i32shru, op.tee(rgb), op.i32eqz,
+                op.get(source), op.i32(24), op.i32shru, op.tee(alpha), op.i32eqz,
                 op.if(VOID, [
                     self, op.f64(0), op.f64store(L.PEN_TRANSPARENCY),
                     self, op.f64(1), op.f64store(L.PEN_COLOR4F + 24)
                 ], [
-                    self, op.f64(100), op.f64(1), op.get(rgb), op.f64convertu, op.f64(255), op.f64div, op.f64sub,
+                    self, op.f64(100), op.f64(1), op.get(alpha), op.f64convertu, op.f64(255), op.f64div, op.f64sub,
                     op.f64mul, op.f64store(L.PEN_TRANSPARENCY),
                     self, op.call(m.use('penUpdateAlpha'))
                 ])
@@ -916,10 +947,29 @@ const functions = {
         params: [I32, F64, I32, I32], results: [],
         make: (m, f) => {
             const at = f.local(I32);
+            const entry = f.local(I32);
             const slow = [self, op.get(1), op.get(2), op.get(3), op.call(m.js('penSetParamSlow')), op.return];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate'))]),
+                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.set(entry)]),
+
+                // Many 3D projects change the brightness of each pixel's color. Everything else about the color is in the
+                // table then.
+                op.get(entry), op.i32(0), op.i32ne,
+                op.get(3), op.i32(PEN_PARAMS.indexOf('brightness')), op.i32eq, op.i32and,
+                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.i32and,
+                op.if(VOID, [
+                    self,
+                    op.get(1), self, op.f64load(L.PEN_BRIGHTNESS), op.f64(0), op.get(2), op.select, op.f64add,
+                    op.f64(0), op.f64max, op.f64(100), op.f64min, op.tee(1),
+                    op.f64store(L.PEN_BRIGHTNESS),
+                    addPending(L.PENDING_PEN_COLOR),
+                    self,
+                    op.get(entry), op.i32(L.PEN_COLOR_FACTORS), op.i32add, op.get(1), op.call(m.use('brightnessToColor')),
+                    op.call(m.use('penSetDrawnColor')),
+                    self, op.call(m.use('penUpdateAlpha')),
+                    op.return
+                ]),
 
                 self, op.get(3), op.i32(3), op.i32shl, op.i32add, op.set(at),
                 op.get(1), op.get(at), op.f64load(L.PEN_COLOR), op.f64(0), op.get(2), op.select, op.f64add, op.set(1),
@@ -964,7 +1014,7 @@ const functions = {
             ];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, isFinite, op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate'))]),
+                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.drop]),
 
                 op.get(2), op.i32(LEGACY_SHADE), op.i32and,
                 op.if(VOID, [

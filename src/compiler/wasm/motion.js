@@ -150,9 +150,9 @@ class Motion {
          * @type {WeakSet<any>}
          */
         this.watchedBubbles = new WeakSet();
-        /** Address of i32[PEN_COLORS][2], see penSetColor */
-        this.penColors = store.alloc(L.PEN_COLORS * 8);
-        store.I32.fill(0, this.penColors >>> 2, (this.penColors >>> 2) + (L.PEN_COLORS * 2));
+        /** Address of a table with recently used colors, see penColorEntry */
+        this.penColors = store.alloc(L.PEN_COLORS * L.PEN_COLOR_SIZE);
+        store.I32.fill(0, this.penColors >>> 2, (this.penColors + (L.PEN_COLORS * L.PEN_COLOR_SIZE)) >>> 2);
 
         this.checkFunctions();
     }
