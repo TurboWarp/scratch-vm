@@ -1205,11 +1205,16 @@ class Store {
         /** @type {number[]} */
         const ranges = [];
         const table = this.stringTable >>> 2;
+        const marks32 = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
         let live = 0;
         // Handles below FIRST_FREE_HANDLE are always in use.
         for (let handle = count - 1; handle >= L.FIRST_FREE_HANDLE;) {
             const end = handle + 1;
-            while (marks[handle] === 0) handle--;
+            while (marks[handle] === 0) {
+                // Four at once
+                if ((handle & 3) === 3 && marks32[handle >>> 2] === 0) handle -= 4;
+                else handle--;
+            }
             if (handle + 1 < end) ranges.push(end, handle + 1);
             for (; handle >= L.FIRST_FREE_HANDLE && marks[handle] === 1; handle--) {
                 live++;
@@ -1225,7 +1230,7 @@ class Store {
         U32[L.FREE_RANGE >>> 2] = 0;
 
         const sparse = text.findSparse();
-        if (sparse !== null) this.moveCharacters(sparse, marks);
+        if (sparse !== null) this.moveCharacters(sparse);
         text.finishCollection(sparse);
 
         // The time this takes should be small compared to what was done since the last time.
@@ -1241,18 +1246,22 @@ class Store {
     /**
      * Move the characters of all strings that are in some blocks.
      * @param {Uint8Array} sparse
-     * @param {Uint8Array} marks
      */
-    moveCharacters (sparse, marks) {
-        const {text} = this;
-        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
-            if (marks[handle] === 0) continue;
-            const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
-            const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
-            if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;
-            const moved = text.move(characters, this.U32[entry + (L.STRING_LENGTH >>> 2)]);
-            this.U32[entry + (L.STRING_CHARS >>> 2)] = moved;
-            this.U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
+    moveCharacters (sparse) {
+        const {text, freeRanges} = this;
+        // Often most handles are not used, so go from one range of unused handles to the next one.
+        let end = this.strings.length;
+        for (let i = 0; i <= freeRanges.length; i += 2) {
+            const start = i < freeRanges.length ? freeRanges[i] : L.FIRST_FREE_HANDLE;
+            for (let handle = start; handle < end; handle++) {
+                const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+                const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
+                if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;
+                const moved = text.move(characters, this.U32[entry + (L.STRING_LENGTH >>> 2)]);
+                this.U32[entry + (L.STRING_CHARS >>> 2)] = moved;
+                this.U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
+            }
+            end = freeRanges[i + 1];
         }
     }
 }

@@ -56,8 +56,52 @@ const parseProcedureCode = variant => variant.substring(1);
  */
 const parseIsWarp = variant => variant.charAt(0) === 'W';
 
+/**
+ * Finds out whether a constant has to stay text because it is the name of a costume or sound. Projects can have
+ * thousands of those, so this only looks at them once for all parts of a script, and only when it's necessary.
+ */
+class CostumeAndSoundNames {
+    constructor (runtime) {
+        this.runtime = runtime;
+        /** @type {Set<string>|null} Only the names that could be asked for */
+        this.names = null;
+    }
+
+    /** @param {string} name */
+    add (name) {
+        // The text of a number, true, or false
+        if (/^[-0-9Itf]/.test(name)) /** @type {Set<string>} */ (this.names).add(name);
+    }
+
+    /**
+     * @param {string} constant The text of a number, "true", or "false"
+     * @returns {boolean}
+     */
+    has (constant) {
+        if (this.names === null) {
+            this.names = new Set();
+            for (const target of this.runtime.targets) {
+                if (target.isOriginal) {
+                    const sprite = target.sprite;
+                    for (const costume of sprite.costumes) {
+                        this.add(costume.name);
+                    }
+                    for (const sound of sprite.sounds) {
+                        this.add(sound.name);
+                    }
+                }
+            }
+        }
+        return this.names.has(constant);
+    }
+}
+
 class ScriptTreeGenerator {
-    constructor (thread) {
+    /**
+     * @param {import("../engine/thread")} thread
+     * @param {CostumeAndSoundNames} [costumeAndSoundNames]
+     */
+    constructor (thread, costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime)) {
         /** @private */
         this.thread = thread;
         /** @private */
@@ -84,18 +128,8 @@ class ScriptTreeGenerator {
 
         this.usesTimer = false;
 
-        this.namesOfCostumesAndSounds = new Set();
-        for (const target of this.runtime.targets) {
-            if (target.isOriginal) {
-                const sprite = target.sprite;
-                for (const costume of sprite.costumes) {
-                    this.namesOfCostumesAndSounds.add(costume.name);
-                }
-                for (const sound of sprite.sounds) {
-                    this.namesOfCostumesAndSounds.add(sound.name);
-                }
-            }
-        }
+        /** @private */
+        this.costumeAndSoundNames = costumeAndSoundNames;
 
         this.oldCompilerStub = (
             oldCompilerCompatiblity.enabled ?
@@ -150,21 +184,17 @@ class ScriptTreeGenerator {
 
         constant += '';
         const numConstant = +constant;
-        const preserve = preserveStrings && this.namesOfCostumesAndSounds.has(constant);
+        const mustPreserve = () => preserveStrings && this.costumeAndSoundNames.has(constant);
 
         if (!Number.isNaN(numConstant) && (constant.trim() !== '' || constant.includes('\t'))) {
-            if (!preserve && numConstant.toString() === constant) {
+            if (numConstant.toString() === constant && !mustPreserve()) {
                 return new IntermediateInput(InputOpcode.CONSTANT, IntermediateInput.getNumberInputType(numConstant), {value: numConstant});
             }
             return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING_NUM, {value: constant});
         }
 
-        if (!preserve) {
-            if (constant === 'true') {
-                return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING_BOOLEAN, {value: constant});
-            } else if (constant === 'false') {
-                return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING_BOOLEAN, {value: constant});
-            }
+        if ((constant === 'true' || constant === 'false') && !mustPreserve()) {
+            return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING_BOOLEAN, {value: constant});
         }
 
         return new IntermediateInput(InputOpcode.CONSTANT, InputType.STRING_NAN, {value: constant});
@@ -1472,6 +1502,8 @@ class IRGenerator {
         this.procedures = {};
 
         this.analyzedProcedures = new Set();
+
+        this.costumeAndSoundNames = new CostumeAndSoundNames(thread.target.runtime);
     }
 
     addProcedureDependencies (dependencies) {
@@ -1532,7 +1564,10 @@ class IRGenerator {
      * @returns {IntermediateRepresentation} Intermediate representation.
      */
     generate () {
-        const entry = this.generateScriptTree(new ScriptTreeGenerator(this.thread), this.thread.topBlock);
+        const entry = this.generateScriptTree(
+            new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames),
+            this.thread.topBlock
+        );
 
         // Compile any required procedures.
         // As procedures can depend on other procedures, this process may take several iterations.
@@ -1548,7 +1583,7 @@ class IRGenerator {
                     this.addProcedureDependencies(result.dependedProcedures);
                 } else {
                     const isWarp = parseIsWarp(procedureVariant);
-                    const generator = new ScriptTreeGenerator(this.thread);
+                    const generator = new ScriptTreeGenerator(this.thread, this.costumeAndSoundNames);
                     generator.setProcedureVariant(procedureVariant);
                     if (isWarp) generator.enableWarp();
                     const compiledProcedure = this.generateScriptTree(generator, definitionId);

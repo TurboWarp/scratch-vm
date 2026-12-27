@@ -33,6 +33,13 @@ class Blocks {
         this._blocks = Object.create(null);
 
         /**
+         * IDs of all blocks in this._blocks that define custom blocks, in the same order. Sprites can have many thousand
+         * other blocks.
+         * @type {Set.<string>}
+         */
+        this._procedureBlocks = new Set();
+
+        /**
          * All top-level scripts in the workspace.
          * A list of block IDs that represent scripts (i.e., first block in script).
          * @type {Array.<String>}
@@ -289,18 +296,21 @@ class Blocks {
             return cachedNames;
         }
 
-        for (const id in this._blocks) {
-            if (!Object.prototype.hasOwnProperty.call(this._blocks, id)) continue;
-            const block = this._blocks[id];
-            if (block.opcode === 'procedures_prototype' &&
-                block.mutation.proccode === name) {
-                // tw: make sure that populateProcedureCache is kept up to date with this method
-                const names = JSON.parse(block.mutation.argumentnames);
-                const ids = JSON.parse(block.mutation.argumentids);
-                const defaults = JSON.parse(block.mutation.argumentdefaults);
+        // If the cache is complete, this isn't a custom block. Usually it's one of ours, such as "log".
+        if (!this._cache.proceduresPopulated) {
+            for (const id in this._blocks) {
+                if (!Object.prototype.hasOwnProperty.call(this._blocks, id)) continue;
+                const block = this._blocks[id];
+                if (block.opcode === 'procedures_prototype' &&
+                    block.mutation.proccode === name) {
+                    // tw: make sure that populateProcedureCache is kept up to date with this method
+                    const names = JSON.parse(block.mutation.argumentnames);
+                    const ids = JSON.parse(block.mutation.argumentids);
+                    const defaults = JSON.parse(block.mutation.argumentdefaults);
 
-                this._cache.procedureParamNames[name] = [names, ids, defaults];
-                return this._cache.procedureParamNames[name];
+                    this._cache.procedureParamNames[name] = [names, ids, defaults];
+                    return this._cache.procedureParamNames[name];
+                }
             }
         }
 
@@ -322,10 +332,8 @@ class Blocks {
         if (this._cache.proceduresPopulated) {
             return;
         }
-        for (const id in this._blocks) {
-            if (!Object.prototype.hasOwnProperty.call(this._blocks, id)) continue;
+        for (const id of this._procedureBlocks) {
             const block = this._blocks[id];
-
             if (block.opcode === 'procedures_prototype') {
                 const name = block.mutation.proccode;
                 if (!this._cache.procedureParamNames[name]) {
@@ -354,6 +362,7 @@ class Blocks {
     duplicate () {
         const newBlocks = new Blocks(this.runtime, this.forceNoGlow);
         newBlocks._blocks = Object.assign(Object.create(null), Clone.simple(this._blocks));
+        newBlocks._procedureBlocks = new Set(this._procedureBlocks);
         newBlocks._scripts = Clone.simple(this._scripts);
         return newBlocks;
     }
@@ -622,6 +631,9 @@ class Blocks {
         }
         // Create new block.
         this._blocks[block.id] = block;
+        if (block.opcode === 'procedures_prototype' || block.opcode === 'procedures_definition') {
+            this._procedureBlocks.add(block.id);
+        }
         // Push block id to scripts array.
         // Blocks are added as a top-level stack if they are marked as a top-block
         // (if they were top-level XML in the event).
@@ -909,6 +921,7 @@ class Blocks {
 
         // Delete block itself.
         delete this._blocks[blockId];
+        this._procedureBlocks.delete(blockId);
 
         this.resetCache();
         this.emitProjectChanged();
