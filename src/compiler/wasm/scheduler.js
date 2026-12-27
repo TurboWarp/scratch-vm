@@ -215,7 +215,7 @@ class Scheduler {
                 script.settle(store.I32[L.PASS_STATUS >>> 2]);
             }
         } catch (e) {
-            store.getCurrentScript().release();
+            store.getCurrentScript().stopAfterError();
             throw e;
         } finally {
             store.depth = 0;

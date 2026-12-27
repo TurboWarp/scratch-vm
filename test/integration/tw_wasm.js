@@ -127,3 +127,45 @@ test('waiting in the input of a wait block', async () => {
     assert.deepStrictEqual(states[states.length - 1].log, [['command', 'done', void 0]]);
     assert.strictEqual(states[6].log.length, 0);
 });
+
+same('errors in extensions', [{variables: {i: 0, j: 0}}, {
+    scripts: [[
+        flag(),
+        changeVariable('i', 1),
+        block('control_repeat', {TIMES: 3, SUBSTACK: [
+            changeVariable('i', 1),
+            block('test_throws', {A: block('operator_equals', {OPERAND1: variable('i'), OPERAND2: 3})}),
+            block('test_command', {A: variable('i')})
+        ]})
+    ], [
+        flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [changeVariable('j', 1)]})
+    ]]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable i'], 3);
+    assert.deepStrictEqual(state.log, [['command', 2, void 0], ['error', 'from extension']]);
+});
+
+test('endless recursion', async () => {
+    // Stops with an error in every frame in both. How deep it gets is different.
+    const json = project([{variables: {i: 0}}, {
+        scripts: [
+            define('recurse %s', ['n'], [
+                changeVariable('i', 1),
+                block('control_repeat', {TIMES: 2, SUBSTACK: [
+                    call('recurse %s', block('operator_add', {NUM1: argument('n'), NUM2: 1}))
+                ]})
+            ], {warp: true}),
+            [flag(), call('recurse %s', 0)]
+        ]
+    }]);
+    for (const useWasm of [false, true]) {
+        const {states} = await run(json, useWasm, {frames: 3});
+        assert.deepStrictEqual(
+            states[3].log,
+            new Array(3).fill(['error', 'Maximum call stack size exceeded']),
+            useWasm ? 'WebAssembly' : 'JavaScript'
+        );
+        assert.ok(states[3].targets[0]['variable i'] > 3000);
+        assert.strictEqual(states[3].threads.length, 1);
+    }
+});

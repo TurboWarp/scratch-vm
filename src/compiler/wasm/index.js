@@ -158,8 +158,7 @@ class RunningScript {
         try {
             return this.settle(this.enter());
         } catch (e) {
-            // Generators can't be resumed after an error either.
-            this.release();
+            this.stopAfterError();
             throw e;
         } finally {
             store.depth = 0;
@@ -181,7 +180,7 @@ class RunningScript {
         try {
             return this.settle(this.enter());
         } catch (e) {
-            this.release();
+            this.stopAfterError();
             throw e;
         } finally {
             store.depth--;
@@ -277,6 +276,17 @@ class RunningScript {
             this.address = 0;
             this.capacity = 0;
         }
+    }
+
+    /**
+     * In JavaScript, generators can't be resumed after an error, but other functions start again from the beginning.
+     */
+    stopAfterError () {
+        this.release();
+        this.finished = !this.script.startsAgain;
+        this.isInternalPause = false;
+        this.pending = null;
+        this.waitingFor = null;
     }
 
     // Part of the interface of generators
@@ -550,12 +560,14 @@ class WasmScript {
      * @param {Function} func
      * @param {boolean} yields
      * @param {boolean} executableHat
+     * @param {boolean} startsAgain What to do after errors, see RunningScript.stopAfterError()
      */
-    constructor (store, func, yields, executableHat) {
+    constructor (store, func, yields, executableHat, startsAgain) {
         this.store = store;
         this.func = func;
         this.yields = yields;
         this.executableHat = executableHat;
+        this.startsAgain = startsAgain;
         this.tableIndex = -1;
     }
 
@@ -637,7 +649,8 @@ const compileToWasm = (thread, ir) => {
         store,
         /** @type {any} */ (instance.exports[info.func.name]),
         info.exits,
-        ir.entry.executableHat
+        ir.entry.executableHat,
+        !ir.entry.yields
     );
 };
 
