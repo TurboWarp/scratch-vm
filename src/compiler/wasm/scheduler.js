@@ -141,8 +141,8 @@ class Scheduler {
 
         /** @type {number[]} Indexes of the threads in the list */
         this.indexes = [];
-        /** How many threads wait for others. They are not in the list. */
-        this.waiting = 0;
+        /** @type {number[]} Indexes of threads that wait for others. They are not in the list. */
+        this.waiting = [];
 
         /** Don't try in so many of the next passes */
         this.pause = 0;
@@ -163,9 +163,9 @@ class Scheduler {
      * @returns {boolean} false if there is something that can't run in here
      */
     prepare (threads) {
-        const {store, indexes} = this;
+        const {store, indexes, waiting} = this;
         indexes.length = 0;
-        this.waiting = 0;
+        waiting.length = 0;
         if (threads.length > this.capacity) {
             if (this.list !== 0) store.free(this.list);
             this.capacity = threads.length * 2;
@@ -186,7 +186,7 @@ class Scheduler {
             if (script.waitingFor !== null) {
                 // If something about it is going to change, then other scripts could have to know that.
                 if (!script.isWaitingForRunning()) return false;
-                this.waiting++;
+                waiting.push(i);
                 continue;
             }
             I32[(this.list >>> 2) + indexes.length] = script.address;
@@ -238,7 +238,8 @@ class Scheduler {
             } else if (result === RESULT_EVENT) {
                 const index = store.I32[L.PASS_INDEX >>> 2];
                 this.index = this.indexes[index];
-                this.active = index + this.waiting;
+                // The sequencer looks at the ones after it.
+                this.active = index + this.waiting.filter(i => i < this.index).length;
                 if (this.passes === 0) this.pause = 4;
                 store.syncThread();
                 const script = store.getCurrentScript();
