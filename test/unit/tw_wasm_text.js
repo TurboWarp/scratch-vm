@@ -127,7 +127,7 @@ const makeHandle = string => {
 };
 
 const wasm = makeExports([
-    'numberToString', 'parse', 'withoutText', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
+    'numberToString', 'parse', 'withoutText', 'withoutWholeText', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
     'equal', 'less', 'greater', 'equalText', 'equalToText', 'equalToASCII', 'compareText', 'containsText', 'canHaveCase',
     'letter', 'letterCode', 'listFind', 'colorToNumber', 'toColor', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
 ]);
@@ -267,12 +267,13 @@ const checkWithoutText = string => {
     const handle = new Existing(store.string(string));
     wasm.toNumber(handle);
     const result = wasm.withoutText(handle);
+    const whole = wasm.withoutWholeText(handle);
+    assert.ok(Number.isInteger(result) ? whole === result : whole !== whole, string);
     // Text looks like NaN here.
     if (result === result) assert.strictEqual(String(result), string);
     else {
         assert.ok(
-            String(+string) !== string || string.replace(/[-.]/g, '').length > 15 || !/^-?[0-9.]+$/.test(string) ||
-            /\.\d{7}/.test(string),
+            String(+string) !== string || string.replace(/[-.]/g, '').length > 15 || !/^-?[0-9.]+$/.test(string),
             string
         );
     }

@@ -690,7 +690,6 @@ const functions = {
             const code = f.local(I32);
             const point = f.local(I32);
             const digits = f.local(I32);
-            const decimals = f.local(I32);
             const value = f.local(F64);
             const loadCode = [op.get(at), op.i32load16u()];
             const fail = op.return;
@@ -723,14 +722,11 @@ const functions = {
                         op.i32(1), op.set(point)
                     ], [
                         op.get(code), op.i32(CODE_0), op.i32sub, op.i32(10), op.i32geu, op.if(VOID, fail),
-                        increase(digits, 1),
-                        op.get(decimals), op.get(point), op.i32add, op.set(decimals)
+                        increase(digits, 1)
                     ]),
                     increase(at, 2)
                 ),
                 op.get(digits), op.i32(15), op.i32gtu, op.if(VOID, fail),
-                // Monitors only show 6 digits after the point for numbers.
-                op.get(decimals), op.i32(6), op.i32gtu, op.if(VOID, fail),
                 // Not something like 1. or 1.50
                 op.get(point),
                 op.get(code), op.i32(CODE_DOT), op.i32eq, op.get(code), op.i32(CODE_0), op.i32eq, op.i32or, op.i32and,
@@ -767,6 +763,18 @@ const functions = {
                     op.if(VOID, [op.get(entry), op.f64load(L.STRING_NUMBER), op.return])
                 ]),
                 op.get(0)
+            ];
+        }
+    },
+
+    // Same as withoutText, but only for whole numbers
+    withoutWholeText: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const value = f.local(F64);
+            return [
+                op.get(0), op.call(m.use('withoutText')), op.tee(value), op.f64trunc, op.get(value), op.f64eq,
+                op.if(F64, op.get(value), op.get(0))
             ];
         }
     },
