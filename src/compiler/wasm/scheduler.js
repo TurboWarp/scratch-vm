@@ -195,6 +195,8 @@ class Scheduler {
             return true;
         }
 
+        // Frames can be long, and nothing is running here.
+        if (store.shouldCollect()) store.collect();
         store.I32[L.EVENT >>> 2] = 0;
         store.I32[L.PASSES >>> 2] = 0;
         store.depth = 1;

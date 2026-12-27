@@ -168,6 +168,7 @@ const op = {
     i64store: (offset = 0) => [0x37, ...memarg(3, offset)],
     i32load16u: (offset = 0) => [0x2f, ...memarg(1, offset)],
     i32load8u: (offset = 0) => [0x2d, ...memarg(0, offset)],
+    i32store16: (offset = 0) => [0x3b, ...memarg(1, offset)],
     memoryCopy: [0xfc, 0x0a, 0, 0],
 
     /** @param {Label} label */
@@ -209,6 +210,8 @@ const op = {
     i64eqz: [0x50],
     i64eq: [0x51],
     i64ne: [0x52],
+    i64ltu: [0x54],
+    i64geu: [0x5a],
     f64eq: [0x61],
     f64ne: [0x62],
     f64lt: [0x63],
@@ -226,6 +229,9 @@ const op = {
     i32shru: [0x76],
     i64add: [0x7c],
     i64sub: [0x7d],
+    i64mul: [0x7e],
+    i64divu: [0x80],
+    i64remu: [0x82],
     i64and: [0x83],
     i64or: [0x84],
     i64xor: [0x85],
@@ -257,6 +263,7 @@ const op = {
     i64truncs: [0xfc, 0x06],
     f64convertsi64: [0xb9],
     i64rems: [0x81],
+    i32divu: [0x6e],
     i32rems: [0x6f],
     i32remu: [0x70]
 };

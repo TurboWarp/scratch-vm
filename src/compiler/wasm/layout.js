@@ -16,6 +16,8 @@ module.exports = {
     TAG_OBJECT: 0xfffb0000,
 
     // Fixed addresses. All of them are below HEAP.
+    /** i32: another range of unused handles, 0 if there is none. Its first entry has a RANGE_END and RANGE_NEXT. */
+    FREE_RANGE: 4,
     /** i32: iterations until loops call check() */
     BUDGET: 8,
     /** i32: end of the current thread's saved frames */
@@ -24,8 +26,16 @@ module.exports = {
     SP_LIMIT: 16,
     /** i32: address of the string table */
     STRING_TABLE: 20,
+    /** i32: next handle to use */
+    FREE_HANDLE: 24,
+    /** i32: end of the characters written so far, see TextMemory */
+    TEXT_TOP: 28,
     /** f64: value returned by custom blocks and by blocks that may pause */
     RESULT: 32,
+    /** i32: where the space for characters ends */
+    TEXT_END: 56,
+    /** i32: end of the unused handles that start with FREE_HANDLE */
+    FREE_HANDLES_END: 60,
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
@@ -78,32 +88,47 @@ module.exports = {
 
     // String table entries
     STRING_SHIFT: 5,
-    /** f64: Scratch's conversion to number, 0 for text */
+    /** f64: Scratch's conversion to number, 0 for text. Only if STRING_PARSED is set. */
     STRING_NUMBER: 0,
     /** f64: number for comparisons, NaN if it has to be compared as text */
     STRING_COMPARE: 8,
     /** i32: length */
     STRING_LENGTH: 16,
-    /** i32: address of UTF-16 characters or 0 */
+    /** i32: address of UTF-16 characters, or 0 if they are only in JavaScript (store.strings) */
     STRING_CHARS: 20,
-    /** i32: strings with the same number here only differ in case. 0 if not known yet */
-    STRING_FOLD: 24,
+    /** i32: address of the TEXT_BUFFER that the characters are in, or 0 */
+    STRING_BUFFER: 24,
     /** i32 */
     STRING_FLAGS: 28,
     /** STRING_NUMBER and STRING_COMPARE are filled in */
     STRING_PARSED: 1,
     /** JavaScript's conversion to number is NaN */
     STRING_IS_NAN: 2,
-    /** Scratch's conversion to boolean is false */
-    STRING_IS_FALSE: 8,
     /** Never garbage */
     STRING_PINNED: 4,
 
-    // Strings with fixed handles. 0 to 255 are the characters.
+    // The first string table entry of a range of unused handles
+    /** i32 */
+    RANGE_END: 16,
+    /** i32: next range, 0 if there is none */
+    RANGE_NEXT: 20,
+
+    // Space for characters where text can grow without being copied. The characters come after this header.
+    /** i32: end of the characters that some string uses */
+    BUFFER_USED: 0,
+    /** i32: end of the space */
+    BUFFER_LIMIT: 4,
+    BUFFER_CHARS: 8,
+
+    // Strings with fixed handles. 0 to 255 are the characters. The strings that these and HANDLE_EMPTY stand for never
+    // have another handle, so generated code can recognize them without looking at memory.
     HANDLE_EMPTY: 256,
     HANDLE_TRUE: 257,
     HANDLE_FALSE: 258,
-    FIRST_FREE_HANDLE: 260,
+    /** The text of the integer n from 10 to SMALL_INTEGERS - 1 has the handle n + HANDLE_INTEGERS. */
+    HANDLE_INTEGERS: 249,
+    SMALL_INTEGERS: 1024,
+    FIRST_FREE_HANDLE: 249 + 1024,
 
     // List headers
     /** i32: address of the first item */

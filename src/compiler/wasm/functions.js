@@ -1,9 +1,9 @@
 // @ts-check
 
 const {I32, F64, VOID, Label, op} = require('./encoder');
+const {highWord, lowWord, boxString, storeArg, EMPTY} = require('./values');
+const text = require('./text');
 const L = require('./layout');
-
-/** @typedef {import('./encoder').Func} Func */
 
 /**
  * @fileoverview Functions written in WebAssembly that generated scripts use. Each module gets its own copy of the ones
@@ -11,28 +11,6 @@ const L = require('./layout');
  *
  * Every function is called with (m, f): m.use(name) gets another one of these, m.js(name) a function from blocks.js.
  */
-
-const highWord = value => [value, op.i64reinterpret, op.i64(32n), op.i64shru, op.i32wrap];
-const lowWord = value => [value, op.i64reinterpret, op.i32wrap];
-
-/** @param {any} handle code for i32 */
-const boxString = handle => [
-    handle, op.i64extendu, op.i64(BigInt(L.TAG_STRING) << 32n), op.i64or, op.f64reinterpret
-];
-
-/** @param {any} value code for i32 that is 0 or 1 */
-const boxBoolean = value => [
-    value, op.i64extendu, op.i64(BigInt(L.TAG_BOOLEAN) << 32n), op.i64or, op.f64reinterpret
-];
-
-/** @param {any} handle code for i32 */
-const stringEntry = handle => [
-    handle, op.i32(L.STRING_SHIFT), op.i32shl, op.i32(0), op.i32load(L.STRING_TABLE), op.i32add
-];
-
-const storeArg = (index, value) => [op.i32(0), value, op.f64store(L.ARGS + (index * 8))];
-
-const EMPTY = op.f64bits(L.HANDLE_EMPTY, L.TAG_STRING);
 
 /** @param {any} value code for f64 */
 const isEmpty = value => [value, op.i64reinterpret, EMPTY, op.i64reinterpret, op.i64eq];
@@ -119,26 +97,53 @@ const makeTrig = (m, f, isCos) => {
     ];
 };
 
+/** @param {any} value code */
+const isObject = value => [highWord(value), op.i32(L.TAG_OBJECT), op.i32eq];
+
+/**
+ * @param {any} m
+ * @param {import('./encoder').Func} f
+ * @param {number} small Which argument has to be smaller
+ * @param {number} big Which one has to be bigger
+ * @param {any} compareNumbers instruction for f64
+ * @param {any} compareOrder instruction for the result of compareText and 0
+ * @param {string} slowName JavaScript function for values from extensions
+ */
+const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName) => {
+    const a = f.local(F64);
+    const b = f.local(F64);
+    return [
+        op.get(0), op.call(m.use('toComparable')), op.tee(a),
+        op.get(a), op.f64eq,
+        op.get(1), op.call(m.use('toComparable')), op.tee(b),
+        op.get(b), op.f64eq, op.i32and,
+        op.if(VOID, [op.get(a), op.get(b), compareNumbers, op.return]),
+        isObject(op.get(0)), isObject(op.get(1)), op.i32or,
+        op.ifUnlikely(VOID, [
+            storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js(slowName)), op.return
+        ]),
+        // Empty text is less than all other text
+        isEmpty(op.get(small)), op.if(VOID, [isEmpty(op.get(big)), op.i32eqz, op.return]),
+        isEmpty(op.get(big)), op.if(VOID, [op.i32(0), op.return]),
+        op.get(0), op.call(m.use('toString')), op.get(1), op.call(m.use('toString')), op.call(m.use('compareText')),
+        op.i32(0), compareOrder
+    ];
+};
+
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
 const functions = {
+    ...text.functions,
+
     // Scratch's conversion to number. Never returns NaN.
     toNumber: {
         params: [F64], results: [F64],
         make: (m, f) => {
             const tag = f.local(I32);
-            const entry = f.local(I32);
             return [
                 op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
                 highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_STRING), op.i32eq,
                 op.if(VOID, [
-                    stringEntry(lowWord(op.get(0))), op.tee(entry),
-                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and, op.i32eqz,
-                    op.if(VOID, [
-                        lowWord(op.get(0)), op.call(m.js('parse')),
-                        // The table could have moved
-                        stringEntry(lowWord(op.get(0))), op.set(entry)
-                    ]),
-                    op.get(entry), op.f64load(L.STRING_NUMBER), op.return
+                    lowWord(op.get(0)), op.call(m.use('parsedEntry')), op.f64load(L.STRING_NUMBER), op.return
                 ]),
                 op.get(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
                 op.if(VOID, [lowWord(op.get(0)), op.f64convertu, op.return]),
@@ -160,38 +165,34 @@ const functions = {
     // JavaScript's conversion to number
     toNumberOrNaN: {
         params: [F64], results: [F64],
-        make: m => [
-            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
-            storeArg(0, op.get(0)), op.call(m.js('otherToNumber'))
-        ]
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    lowWord(op.get(0)), op.call(m.use('parsedEntry')), op.tee(entry),
+                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and,
+                    op.if(F64, op.f64(NaN), [op.get(entry), op.f64load(L.STRING_NUMBER)]), op.return
+                ]),
+                storeArg(0, op.get(0)), op.call(m.js('otherToNumber'))
+            ];
+        }
     },
 
     toBoolean: {
         params: [F64], results: [I32],
-        make: m => [
-            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.f64(0), op.f64ne, op.return]),
-            highWord(op.get(0)), op.i32(L.TAG_BOOLEAN), op.i32eq,
-            op.if(VOID, [lowWord(op.get(0)), op.return]),
-            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-            op.if(VOID, [
-                stringEntry(lowWord(op.get(0))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and,
-                op.i32eqz, op.if(VOID, [lowWord(op.get(0)), op.call(m.js('parse'))]),
-                stringEntry(lowWord(op.get(0))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_FALSE), op.i32and,
-                op.i32eqz, op.return
-            ]),
-            storeArg(0, op.get(0)), op.call(m.js('otherToBoolean'))
-        ]
-    },
-
-    // Returns a handle
-    toString: {
-        params: [F64], results: [I32],
-        make: m => [
-            op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.call(m.js('numberToString')), op.return]),
-            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-            op.if(VOID, [lowWord(op.get(0)), op.return]),
-            storeArg(0, op.get(0)), op.call(m.js('otherToString'))
-        ]
+        make: (m, f) => {
+            const tag = f.local(I32);
+            return [
+                op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.f64(0), op.f64ne, op.return]),
+                highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
+                op.if(VOID, [lowWord(op.get(0)), op.return]),
+                op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [lowWord(op.get(0)), op.call(m.use('textToBoolean')), op.return]),
+                storeArg(0, op.get(0)), op.call(m.js('otherToBoolean'))
+            ];
+        }
     },
 
     // The number that a value has in a comparison. NaN if it has to be compared as text.
@@ -199,33 +200,15 @@ const functions = {
         params: [F64], results: [F64],
         make: (m, f) => {
             const tag = f.local(I32);
-            const entry = f.local(I32);
             return [
                 op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
                 highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_STRING), op.i32eq,
                 op.if(VOID, [
-                    stringEntry(lowWord(op.get(0))), op.tee(entry),
-                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and, op.i32eqz,
-                    op.if(VOID, [
-                        lowWord(op.get(0)), op.call(m.js('parse')),
-                        stringEntry(lowWord(op.get(0))), op.set(entry)
-                    ]),
-                    op.get(entry), op.f64load(L.STRING_COMPARE), op.return
+                    lowWord(op.get(0)), op.call(m.use('parsedEntry')), op.f64load(L.STRING_COMPARE), op.return
                 ]),
                 op.get(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
                 op.if(VOID, [lowWord(op.get(0)), op.f64convertu, op.return]),
                 op.f64(NaN)
-            ];
-        }
-    },
-
-    fold: {
-        params: [I32], results: [I32],
-        make: (m, f) => {
-            const fold = f.local(I32);
-            return [
-                stringEntry(op.get(0)), op.i32load(L.STRING_FOLD), op.tee(fold),
-                op.if(I32, [op.get(fold)], [op.get(0), op.call(m.js('fold'))])
             ];
         }
     },
@@ -236,96 +219,53 @@ const functions = {
             const a = f.local(F64);
             const b = f.local(F64);
             return [
-                op.get(0), op.get(1), op.f64eq, op.if(VOID, [op.i32(1), op.return]),
+                op.get(0), op.get(1), op.f64eq,
+                op.get(0), op.i64reinterpret, op.get(1), op.i64reinterpret, op.i64eq, op.i32or,
+                op.if(VOID, [op.i32(1), op.return]),
                 op.get(0), op.get(0), op.f64eq, op.get(1), op.get(1), op.f64eq, op.i32and,
                 op.if(VOID, [op.i32(0), op.return]),
+
+                isObject(op.get(0)), isObject(op.get(1)), op.i32or,
+                op.ifUnlikely(VOID, [
+                    storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('equalSlow')), op.return
+                ]),
 
                 op.get(0), op.call(m.use('toComparable')), op.set(a),
                 op.get(1), op.call(m.use('toComparable')), op.set(b),
                 op.get(a), op.get(a), op.f64eq, op.get(b), op.get(b), op.f64eq, op.i32and,
                 op.if(VOID, [op.get(a), op.get(b), op.f64eq, op.return]),
-
-                // A normal number is never equal to text that isn't one. (Infinity can be equal to "infinity")
-                op.get(a), op.get(a), op.f64sub, op.f64(0), op.f64eq,
-                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
-                op.get(b), op.get(b), op.f64sub, op.f64(0), op.f64eq,
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, op.i32and, op.i32or,
-                // Booleans can be equal to "true" and "false"
-                highWord(op.get(0)), op.i32(L.TAG_BOOLEAN), op.i32ne, op.i32and,
-                highWord(op.get(1)), op.i32(L.TAG_BOOLEAN), op.i32ne, op.i32and,
-                op.if(VOID, [op.i32(0), op.return]),
-
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
-                op.if(VOID, [
-                    // Two strings
-                    lowWord(op.get(0)), lowWord(op.get(1)), op.i32eq,
-                    op.if(VOID, [op.i32(1), op.return]),
-                    lowWord(op.get(0)), op.call(m.use('fold')),
-                    lowWord(op.get(1)), op.call(m.use('fold')),
-                    op.i32eq, op.return
-                ]),
-                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('equalSlow'))
+                // Text that isn't a number is not the same as the text of a finite number
+                op.get(0), op.f64abs, op.f64(Infinity), op.f64lt, op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
+                op.i32or, op.if(VOID, [op.i32(0), op.return]),
+                op.get(0), op.call(m.use('toString')), op.get(1), op.call(m.use('toString')),
+                op.call(m.use('equalText'))
             ];
         }
     },
 
-    // Two handles, at least one of which is text that can't be a number
-    equalText: {
-        params: [I32, I32], results: [I32],
-        make: m => [
-            op.get(0), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
-            op.get(0), op.call(m.use('fold')), op.get(1), op.call(m.use('fold')), op.i32eq
-        ]
-    },
-
-    // (value, handle of text that can't be a number)
+    // (value, handle of text that isn't a number)
     equalToText: {
         params: [F64, I32], results: [I32],
         make: m => [
             highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
             op.if(I32,
                 [lowWord(op.get(0)), op.get(1), op.call(m.use('equalText'))],
-                [op.get(0), boxString(op.get(1)), op.call(m.use('equal'))]
+                [
+                    op.get(0), op.f64abs, op.f64(Infinity), op.f64lt,
+                    op.if(I32, op.i32(0), [op.get(0), boxString(op.get(1)), op.call(m.use('equal'))])
+                ]
             )
         ]
     },
 
     less: {
         params: [F64, F64], results: [I32],
-        make: (m, f) => {
-            const a = f.local(F64);
-            const b = f.local(F64);
-            return [
-                op.get(0), op.call(m.use('toComparable')), op.tee(a),
-                op.get(a), op.f64eq,
-                op.get(1), op.call(m.use('toComparable')), op.tee(b),
-                op.get(b), op.f64eq, op.i32and,
-                op.if(VOID, [op.get(a), op.get(b), op.f64lt, op.return]),
-                // Empty text is less than all other text
-                isEmpty(op.get(0)), op.if(VOID, [isEmpty(op.get(1)), op.i32eqz, op.return]),
-                isEmpty(op.get(1)), op.if(VOID, [op.i32(0), op.return]),
-                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('lessSlow'))
-            ];
-        }
+        make: (m, f) => makeInequality(m, f, 0, 1, op.f64lt, op.i32lts, 'lessSlow')
     },
 
     greater: {
         params: [F64, F64], results: [I32],
-        make: (m, f) => {
-            const a = f.local(F64);
-            const b = f.local(F64);
-            return [
-                op.get(0), op.call(m.use('toComparable')), op.tee(a),
-                op.get(a), op.f64eq,
-                op.get(1), op.call(m.use('toComparable')), op.tee(b),
-                op.get(b), op.f64eq, op.i32and,
-                op.if(VOID, [op.get(a), op.get(b), op.f64gt, op.return]),
-                isEmpty(op.get(1)), op.if(VOID, [isEmpty(op.get(0)), op.i32eqz, op.return]),
-                isEmpty(op.get(0)), op.if(VOID, [op.i32(0), op.return]),
-                storeArg(0, op.get(0)), storeArg(1, op.get(1)), op.call(m.js('greaterSlow'))
-            ];
-        }
+        make: (m, f) => makeInequality(m, f, 1, 0, op.f64gt, op.i32gts, 'greaterSlow')
     },
 
     // Remainder with the sign of the divisor
@@ -507,26 +447,6 @@ const functions = {
         }
     },
 
-    // (handle, index starting at 0) -> handle
-    letter: {
-        params: [I32, I32], results: [I32],
-        make: (m, f) => {
-            const entry = f.local(I32);
-            const chars = f.local(I32);
-            const code = f.local(I32);
-            return [
-                op.get(1), stringEntry(op.get(0)), op.tee(entry), op.i32load(L.STRING_LENGTH), op.i32geu,
-                op.if(VOID, [op.i32(L.HANDLE_EMPTY), op.return]),
-                op.get(0), op.i32(256), op.i32ltu, op.if(VOID, [op.get(0), op.return]),
-                op.get(entry), op.i32load(L.STRING_CHARS), op.tee(chars), op.i32eqz,
-                op.if(VOID, [op.get(0), op.get(1), op.call(m.js('letter')), op.return]),
-                op.get(chars), op.get(1), op.i32(1), op.i32shl, op.i32add, op.i32load16u(), op.tee(code),
-                op.i32(256), op.i32ltu,
-                op.if(I32, [op.get(code)], [op.get(code), op.call(m.js('character'))])
-            ];
-        }
-    },
-
     // (list) -> number of items
     listLength: {
         params: [I32], results: [I32],
@@ -554,9 +474,8 @@ const functions = {
                 // Text that is a number
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
                 op.if(VOID, [
-                    op.get(1), op.call(m.use('toNumber')), op.drop,
-                    stringEntry(lowWord(op.get(1))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and,
-                    op.i32eqz,
+                    lowWord(op.get(1)), op.call(m.use('parsedEntry')),
+                    op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and, op.i32eqz,
                     op.if(VOID, [
                         op.get(0), op.get(1), op.call(m.use('toNumber')), op.get(2), op.call(m.use('listIndex')),
                         op.return
@@ -715,12 +634,25 @@ const functions = {
             const done = new Label();
             const found = new Label();
             const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
+            const comparable = f.local(F64);
             return [
                 op.get(0), op.i32load(L.LIST_IN_JS), op.if(VOID, [op.get(0), op.call(m.js('listLoad'))]),
                 op.get(0), op.i32load(L.LIST_DATA), op.tee(at), op.tee(start),
                 op.get(0), op.i32load(L.LIST_LENGTH), op.i32(3), op.i32shl, op.i32add, op.set(end),
                 op.block(done, VOID,
                     op.block(found, VOID,
+                        highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                        op.if(VOID, [
+                            op.get(1), op.call(m.use('toComparable')), op.tee(comparable),
+                            op.get(comparable), op.f64ne,
+                            op.if(VOID, [
+                                op.get(at), op.get(end), op.get(1), op.call(m.use('findText')), op.tee(at),
+                                op.get(end), op.i32eq, op.brIf(done), op.br(found)
+                            ]),
+                            // Finite numbers find the same things as their text. (Infinity can be equal to "infinity")
+                            op.get(comparable), op.f64abs, op.f64(Infinity), op.f64lt,
+                            op.if(VOID, [op.get(comparable), op.set(1)])
+                        ]),
                         op.get(1), op.get(1), op.f64eq,
                         op.if(VOID, [
                             op.loop(number, VOID,
@@ -745,12 +677,4 @@ const functions = {
     }
 };
 
-module.exports = {
-    functions,
-    highWord,
-    lowWord,
-    boxString,
-    boxBoolean,
-    storeArg,
-    EMPTY
-};
+module.exports = {functions};

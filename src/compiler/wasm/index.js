@@ -540,7 +540,7 @@ const createEnvironment = (store, sites) => {
         arg,
         stage: () => runtime.getTargetForStage(),
         target: T => store.targets[store.I32[T >>> 2]].target,
-        string: handle => store.strings[handle],
+        string: handle => store.getString(handle),
         color: packed => [(packed >> 16) & 255, (packed >> 8) & 255, packed & 255],
         site: index => {
             const site = sites[index];

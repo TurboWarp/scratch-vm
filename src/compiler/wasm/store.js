@@ -2,9 +2,9 @@
 
 const Variable = require('../../engine/variable');
 const Trig = require('../../util/tw-trig');
-const Cast = require('../../util/cast');
 const log = require('../../util/log');
 const L = require('./layout');
+const TextMemory = require('./text-memory');
 const {globalState} = require('../jsexecute');
 
 /**
@@ -12,7 +12,13 @@ const {globalState} = require('../jsexecute');
  */
 
 const PAGE = 65536;
-const PINNED_NUMBERS = 1024;
+/** About this many unused handles are given to generated code at once, which is how we know how many it uses. */
+const HANDLE_GROUP = 2048;
+/** Text longer than this doesn't grow in memory. JavaScript's strings are at most eight times as long. */
+const MAX_BUFFER_LENGTH = 2 ** 26;
+/** Small enough that everything about strings which are only used for a short time stays in the CPU's cache */
+const MIN_STRINGS_UNTIL_COLLECTION = 16384;
+const MIN_TEXT_UNTIL_COLLECTION = 2 ** 22;
 
 /**
  * See isNotActuallyZero in jsexecute.
@@ -95,11 +101,14 @@ class WasmList extends Variable {
     }
 
     /**
-     * The items without moving them. For reading only.
+     * The items without moving them. For reading only. Monitors ask for this in every frame and look at whether it is
+     * the same array, so make it behave like a JavaScript list: it is always the same one, with the current items.
      * @returns {any[]}
      */
     peek () {
-        return this._array === null ? this._store.readList(this._address) : this._array;
+        if (this._array !== null) return this._array;
+        if (!this._view) Object.defineProperty(this, '_view', {value: [], writable: true, configurable: true});
+        return this._store.readList(this._address, this._view);
     }
 
     toJSON () {
@@ -172,21 +181,35 @@ class Store {
         /** @type {number[][]} Free blocks by the logarithm of their size */
         this.freeBlocks = Array.from({length: 33}, () => []);
 
-        /** @type {any[]} */
+        this.text = new TextMemory(this);
+        /**
+         * Strings by handle. null if the string is only in memory, see getString(). Also null for unused handles.
+         * @type {any[]}
+         */
         this.strings = [];
-        /** @type {number[]} */
-        this.freeHandles = [];
+        /** @type {number[]} Handles for which there is something in strings */
+        this.handlesInJS = [];
+        /** @type {number[]} Handles that are never garbage */
+        this.pinnedHandles = [];
+        /**
+         * Ranges of unused handles that generated code doesn't have yet: end of the last one, its start, end of the
+         * one before that, ...
+         * @type {number[]}
+         */
+        this.freeRanges = [];
+        this.marks = new Uint8Array(0);
         this.stringCapacity = 0;
         this.stringTable = 0;
         this.growStrings(4096);
         /** @type {Map<string, number>} */
         this.constants = new Map();
-        /** @type {Map<string, number>} */
-        this.folds = new Map();
-        this.nextFold = 1;
         /** About how many strings were made since the last garbage collection */
         this.stringsMade = 0;
-        this.stringsUntilCollection = 100000;
+        this.stringsUntilCollection = MIN_STRINGS_UNTIL_COLLECTION;
+        this.textUntilCollection = MIN_TEXT_UNTIL_COLLECTION;
+        /** Space for characters of strings that are never garbage */
+        this.pinnedTop = 0;
+        this.pinnedEnd = 0;
         this.addFixedStrings();
 
         /** @type {TargetMemory[]} */
@@ -227,7 +250,7 @@ class Store {
         /** Leave and enter functions again whenever check() is called */
         this.restartAlways = false;
         /** Don't collect garbage before this many strings were made */
-        this.minimumGarbage = 100000;
+        this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
     }
 
     refreshViews () {
@@ -285,23 +308,49 @@ class Store {
         if (free.length > 0) {
             return /** @type {number} */ (free.pop());
         }
-        const total = 2 ** size;
         const block = this.top;
-        const end = block + total;
-        if (end > this.F64.byteLength) {
-            const missing = Math.ceil((end - this.F64.byteLength) / PAGE);
-            // Growing is slow, so grow by at least a quarter if possible.
-            const extra = Math.floor(this.F64.byteLength / PAGE / 4);
-            try {
-                this.memory.grow(Math.max(missing, extra));
-            } catch (e) {
-                this.memory.grow(missing);
-            }
-            this.refreshViews();
-        }
+        const end = block + (2 ** size);
+        this.reserve(end);
         this.top = end;
         this.U32[block >>> 2] = size;
         return block + 8;
+    }
+
+    /**
+     * Make the memory bigger if necessary.
+     * @param {number} end First address that is not needed
+     */
+    reserve (end) {
+        if (end <= this.F64.byteLength) return;
+        const missing = Math.ceil((end - this.F64.byteLength) / PAGE);
+        // Growing is slow, so grow by at least a quarter if possible.
+        const extra = Math.floor(this.F64.byteLength / PAGE / 4);
+        try {
+            this.memory.grow(Math.max(missing, extra));
+        } catch (e) {
+            this.memory.grow(missing);
+        }
+        this.refreshViews();
+    }
+
+    /**
+     * Get memory that will never be given to free().
+     * @param {number} bytes
+     * @param {number} alignment Power of 2, at least 32
+     * @returns {number} Address
+     */
+    allocAligned (bytes, alignment) {
+        const address = Math.ceil(this.top / alignment) * alignment;
+        this.reserve(address + bytes);
+        // Make normal blocks of what is in between
+        while (address - this.top >= 32) {
+            const size = 31 - Math.clz32(address - this.top);
+            this.U32[this.top >>> 2] = size;
+            this.freeBlocks[size].push(this.top + 8);
+            this.top += 2 ** size;
+        }
+        this.top = address + bytes;
+        return address;
     }
 
     /** @param {number} address */
@@ -327,7 +376,8 @@ class Store {
         const value = this.F64[address >>> 3];
         if (value === value) return value;
         const tag = this.U32[(address + 4) >>> 2];
-        if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) return this.strings[this.U32[address >>> 2]];
+        if (tag === L.TAG_STRING) return this.getString(this.U32[address >>> 2]);
+        if (tag === L.TAG_OBJECT) return this.strings[this.U32[address >>> 2]];
         if (tag === L.TAG_BOOLEAN) return this.U32[address >>> 2] !== 0;
         return NaN;
     }
@@ -374,53 +424,96 @@ class Store {
     }
 
     addFixedStrings () {
-        for (let i = 0; i < 256; i++) this.newHandle(String.fromCharCode(i), 1);
-        this.newHandle('', 0);
-        this.newHandle('true', 4);
-        this.newHandle('false', 5);
-        this.newHandle('', 0);
-        for (let i = 0; i < L.FIRST_FREE_HANDLE; i++) {
-            this.parse(i);
-            this.fold(i);
-            this.I32[this.flagsOf(i)] |= L.STRING_PINNED;
-        }
-        /** @type {number[]} Handles of the text of small integers */
-        this.integers = [];
-        for (let i = 0; i < PINNED_NUMBERS; i++) this.integers.push(this.constant(String(i)));
+        this.addHandles(L.FIRST_FREE_HANDLE);
+        const add = (handle, string) => {
+            this.setString(handle, string, string.length);
+            this.pin(handle);
+        };
+        for (let i = 0; i < 256; i++) add(i, String.fromCharCode(i));
+        add(L.HANDLE_EMPTY, '');
+        add(L.HANDLE_TRUE, 'true');
+        add(L.HANDLE_FALSE, 'false');
+        for (let i = 10; i < L.SMALL_INTEGERS; i++) add(i + L.HANDLE_INTEGERS, String(i));
     }
 
     /**
-     * @param {number} handle
-     * @returns {number} Index in I32
+     * Make the string table bigger.
+     * @param {number} count
+     * @returns {number} The first new handle
      */
-    flagsOf (handle) {
-        return (this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_FLAGS) >>> 2;
+    addHandles (count) {
+        const first = this.strings.length;
+        const end = first + count;
+        if (end > this.stringCapacity) this.growStrings(Math.max(end, this.stringCapacity * 2));
+        for (let handle = first; handle < end; handle++) this.strings.push(null);
+        return first;
     }
 
     /**
+     * Called when generated code or newHandle() needs a handle and there are none.
+     * @returns {number} FREE_RANGE
+     */
+    refillHandles () {
+        const {freeRanges} = this;
+        if (freeRanges.length === 0) {
+            const first = this.addHandles(HANDLE_GROUP);
+            freeRanges.push(first + HANDLE_GROUP, first);
+        }
+        let next = 0;
+        let count = 0;
+        while (freeRanges.length > 0 && count < HANDLE_GROUP) {
+            const start = /** @type {number} */ (freeRanges.pop());
+            let end = /** @type {number} */ (freeRanges.pop());
+            if (end - start > HANDLE_GROUP) {
+                freeRanges.push(end, start + HANDLE_GROUP);
+                end = start + HANDLE_GROUP;
+            }
+            const entry = this.stringTable + (start << L.STRING_SHIFT);
+            this.U32[(entry + L.RANGE_END) >>> 2] = end;
+            this.U32[(entry + L.RANGE_NEXT) >>> 2] = next;
+            next = start;
+            count += end - start;
+        }
+        this.stringsMade += count;
+        this.U32[L.FREE_RANGE >>> 2] = next;
+        return next;
+    }
+
+    /**
+     * Same as newString in text.js
      * @param {*} value
      * @param {number} length
      * @returns {number}
      */
     newHandle (value, length) {
-        let handle;
-        if (this.freeHandles.length > 0) {
-            handle = /** @type {number} */ (this.freeHandles.pop());
-            this.strings[handle] = value;
-        } else {
-            handle = this.strings.length;
-            if (handle === this.stringCapacity) this.growStrings(this.stringCapacity * 2);
-            this.strings.push(value);
+        let handle = this.U32[L.FREE_HANDLE >>> 2];
+        if (handle === this.U32[L.FREE_HANDLES_END >>> 2]) {
+            handle = this.U32[L.FREE_RANGE >>> 2] || this.refillHandles();
+            const entry = this.stringTable + (handle << L.STRING_SHIFT);
+            this.U32[L.FREE_HANDLES_END >>> 2] = this.U32[(entry + L.RANGE_END) >>> 2];
+            this.U32[L.FREE_RANGE >>> 2] = this.U32[(entry + L.RANGE_NEXT) >>> 2];
         }
+        this.U32[L.FREE_HANDLE >>> 2] = handle + 1;
+        this.setString(handle, value, length);
         // Very long strings count more because they use more memory
-        this.stringsMade += 1 + (length >>> 10);
-        const entry = (this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_LENGTH) >>> 2;
-        const I32 = this.I32;
-        I32[entry] = length;
-        I32[entry + 1] = 0;
-        I32[entry + 2] = 0;
-        I32[entry + 3] = 0;
+        this.stringsMade += length >>> 10;
         return handle;
+    }
+
+    /**
+     * @param {number} handle
+     * @param {*} value
+     * @param {number} length
+     */
+    setString (handle, value, length) {
+        this.strings[handle] = value;
+        this.handlesInJS.push(handle);
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+        const U32 = this.U32;
+        U32[entry + (L.STRING_LENGTH >>> 2)] = length;
+        U32[entry + (L.STRING_CHARS >>> 2)] = 0;
+        U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
+        U32[entry + (L.STRING_FLAGS >>> 2)] = 0;
     }
 
     /**
@@ -438,6 +531,21 @@ class Store {
     }
 
     /**
+     * @param {number} handle
+     * @returns {string}
+     */
+    getString (handle) {
+        const string = this.strings[handle];
+        if (string !== null) return string;
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+        this.handlesInJS.push(handle);
+        return (this.strings[handle] = this.text.read(
+            this.U32[entry + (L.STRING_CHARS >>> 2)],
+            this.U32[entry + (L.STRING_LENGTH >>> 2)]
+        ));
+    }
+
+    /**
      * @param {string} string
      * @returns {number} A handle that stays valid forever
      */
@@ -446,7 +554,34 @@ class Store {
         if (typeof existing === 'number') return existing;
         const handle = this.string(string);
         this.constants.set(string, handle);
-        this.I32[this.flagsOf(handle)] |= L.STRING_PINNED;
+        return this.pin(handle);
+    }
+
+    /**
+     * Make sure that a string is never garbage.
+     * @param {number} handle
+     * @returns {number} handle
+     */
+    pin (handle) {
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+        const string = this.strings[handle];
+        const flags = this.U32[entry + (L.STRING_FLAGS >>> 2)];
+        if (string !== null && string.length <= 256 && (flags & L.STRING_PINNED) === 0) {
+            // Has to be a multiple of 8, with space for reading and writing too much
+            const bytes = 8 + ((string.length + 3) >>> 2 << 3);
+            if (this.pinnedTop + bytes > this.pinnedEnd) {
+                this.pinnedTop = this.alloc(4096 - 8);
+                this.pinnedEnd = this.pinnedTop + 4096 - 8;
+            }
+            const U16 = this.U16;
+            for (let i = 0; i < string.length; i++) U16[(this.pinnedTop >>> 1) + i] = string.charCodeAt(i);
+            this.U32[entry + (L.STRING_CHARS >>> 2)] = this.pinnedTop;
+            this.pinnedTop += bytes;
+        }
+        if ((flags & L.STRING_PINNED) === 0) {
+            this.U32[entry + (L.STRING_FLAGS >>> 2)] |= L.STRING_PINNED;
+            this.pinnedHandles.push(handle);
+        }
         return handle;
     }
 
@@ -455,65 +590,61 @@ class Store {
      * @param {number} handle
      */
     parse (handle) {
-        const string = this.strings[handle];
+        const string = this.getString(handle);
         const number = +string;
         const entry = this.stringTable + (handle << L.STRING_SHIFT);
         const isNaN = number !== number;
         this.F64[(entry + L.STRING_NUMBER) >>> 3] = isNaN ? 0 : number;
         this.F64[(entry + L.STRING_COMPARE) >>> 3] = (
-            isNaN || (number === 0 && typeof string === 'string' && isNotActuallyZero(string)) ? NaN : number
+            isNaN || (number === 0 && isNotActuallyZero(string)) ? NaN : number
         );
-        let flags = L.STRING_PARSED;
-        if (isNaN) flags |= L.STRING_IS_NAN;
-        if (!Cast.toBoolean(string)) flags |= L.STRING_IS_FALSE;
-        this.I32[(entry + L.STRING_FLAGS) >>> 2] |= flags;
-    }
-
-    /**
-     * Fill in the number shared with all strings that are equal to this one if case does not matter.
-     * @param {number} handle
-     * @returns {number}
-     */
-    fold (handle) {
-        const lowercase = this.strings[handle].toLowerCase();
-        let fold = this.folds.get(lowercase);
-        if (typeof fold === 'undefined') {
-            fold = this.nextFold++;
-            this.folds.set(lowercase, fold);
-        }
-        this.I32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_FOLD) >>> 2] = fold;
-        return fold;
+        this.I32[(entry + L.STRING_FLAGS) >>> 2] |= L.STRING_PARSED | (isNaN ? L.STRING_IS_NAN : 0);
     }
 
     /**
      * Copy a string's characters to memory.
      * @param {number} handle
+     * @returns {number} Their address
      */
     flatten (handle) {
-        const string = this.strings[handle];
-        const length = string.length;
-        const address = this.alloc(length * 2);
-        this.I32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_CHARS) >>> 2] = address;
-        const start = address >>> 1;
-        const U16 = this.U16;
-        for (let i = 0; i < length; i++) U16[start + i] = string.charCodeAt(i);
+        const address = this.text.write(this.strings[handle]);
+        this.U32[(this.stringTable + (handle << L.STRING_SHIFT) + L.STRING_CHARS) >>> 2] = address;
+        return address;
+    }
+
+    /**
+     * Move a string to a place where it can grow.
+     * @param {number} handle Its characters are already in memory
+     * @param {number} extra How many characters will be added
+     * @returns {number} Address of the end of the string, 0 if this isn't possible
+     */
+    makeGrowable (handle, extra) {
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+        const length = this.U32[entry + (L.STRING_LENGTH >>> 2)];
+        if (length + extra > MAX_BUFFER_LENGTH) return 0;
+        const buffer = this.text.makeBuffer(this.U32[entry + (L.STRING_CHARS >>> 2)], length, extra * 2);
+        this.U32[entry + (L.STRING_CHARS >>> 2)] = buffer + L.BUFFER_CHARS;
+        this.U32[entry + (L.STRING_BUFFER >>> 2)] = buffer;
+        return buffer + L.BUFFER_CHARS + (length * 2);
     }
 
     // --- Lists ---
 
     /**
      * @param {number} list Address of header
+     * @param {any[]} [result] Array to put the items in
      * @returns {any[]}
      */
-    readList (list) {
+    readList (list, result = []) {
         const data = this.U32[(list + L.LIST_DATA) >>> 2];
         const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
-        const result = [];
         const F64 = this.F64;
         const start = data >>> 3;
+        if (result.length > length) result.length = length;
         for (let i = 0; i < length; i++) {
             const value = F64[start + i];
-            result.push(value === value ? value : this.read(data + (i * 8)));
+            // The array never has holes, because this makes it one longer at most.
+            result[i] = value === value ? value : this.read(data + (i * 8));
         }
         return result;
     }
@@ -867,22 +998,35 @@ class Store {
     // --- Garbage collection of strings ---
 
     shouldCollect () {
-        return this.stringsMade > this.stringsUntilCollection;
+        return (
+            this.stringsMade > this.stringsUntilCollection ||
+            this.text.bytesMade > this.textUntilCollection
+        );
     }
 
+    /**
+     * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
+     * characters move.
+     */
     collect () {
-        const marks = new Uint8Array(this.strings.length);
-        const U32 = this.U32;
+        const count = this.strings.length;
+        if (this.marks.length < count) this.marks = new Uint8Array(this.stringCapacity);
+        const {marks, U32} = this;
+        marks.fill(0, 0, count);
+        for (const handle of this.pinnedHandles) marks[handle] = 1;
+        /** How many values were looked at */
+        let scanned = 0;
         /**
          * @param {number} start
          * @param {number} end
          */
         const markRange = (start, end) => {
+            scanned += (end - start) >>> 3;
             for (let i = (start >>> 2) + 1; i < (end >>> 2); i += 2) {
                 const tag = U32[i];
                 if (tag === L.TAG_STRING || tag === L.TAG_OBJECT) {
                     const handle = U32[i - 1];
-                    if (handle < marks.length) marks[handle] = 1;
+                    if (handle < count) marks[handle] = 1;
                 }
             }
         };
@@ -903,29 +1047,66 @@ class Store {
         }
         markRange(L.RESULT, L.RESULT + 8);
 
-        // Numbers of strings that are gone would never be found again
-        this.folds.clear();
-        const entries = this.stringTable >>> 2;
-        const freeHandles = [];
-        for (let handle = this.strings.length - 1; handle >= 0; handle--) {
-            const entry = entries + (handle << (L.STRING_SHIFT - 2));
-            if (marks[handle] === 0 && (U32[entry + (L.STRING_FLAGS >>> 2)] & L.STRING_PINNED) === 0) {
+        // Forget strings in JavaScript
+        const {text, strings} = this;
+        let inJS = 0;
+        for (const handle of this.handlesInJS) {
+            if (marks[handle] === 0) strings[handle] = null;
+            else this.handlesInJS[inJS++] = handle;
+        }
+        this.handlesInJS.length = inJS;
+
+        // Find out which handles and characters are still used. Garbage takes nearly no time here.
+        text.startCollection();
+        /** @type {number[]} */
+        const ranges = [];
+        const table = this.stringTable >>> 2;
+        let live = 0;
+        // Handles below FIRST_FREE_HANDLE are always in use.
+        for (let handle = count - 1; handle >= L.FIRST_FREE_HANDLE;) {
+            const end = handle + 1;
+            while (marks[handle] === 0) handle--;
+            if (handle + 1 < end) ranges.push(end, handle + 1);
+            for (; handle >= L.FIRST_FREE_HANDLE && marks[handle] === 1; handle--) {
+                live++;
+                const entry = table + (handle << (L.STRING_SHIFT - 2));
                 const characters = U32[entry + (L.STRING_CHARS >>> 2)];
-                if (characters !== 0) {
-                    this.free(characters);
-                    U32[entry + (L.STRING_CHARS >>> 2)] = 0;
-                }
-                this.strings[handle] = null;
-                freeHandles.push(handle);
-            } else {
-                U32[entry + (L.STRING_FOLD >>> 2)] = 0;
+                if (characters !== 0) text.count(characters, U32[entry + (L.STRING_LENGTH >>> 2)]);
             }
         }
-        this.nextFold = 1;
-        this.freeHandles = freeHandles;
+        // Low handles are used first.
+        this.freeRanges = ranges;
+        U32[L.FREE_HANDLE >>> 2] = 0;
+        U32[L.FREE_HANDLES_END >>> 2] = 0;
+        U32[L.FREE_RANGE >>> 2] = 0;
+
+        const sparse = text.findSparse();
+        if (sparse !== null) this.moveCharacters(sparse, marks);
+        text.finishCollection(sparse);
+
+        // The time this takes should be small compared to what was done since the last time.
         this.stringsMade = 0;
-        this.stringsUntilCollection = Math.max(this.minimumGarbage, this.strings.length - freeHandles.length);
-        if (this.runtime.debug) log.info(`wasm: ${freeHandles.length} of ${this.strings.length} strings were garbage`);
+        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, scanned / 4);
+        this.textUntilCollection = Math.max(MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, scanned * 8);
+        if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
+    }
+
+    /**
+     * Move the characters of all strings that are in some blocks.
+     * @param {Uint8Array} sparse
+     * @param {Uint8Array} marks
+     */
+    moveCharacters (sparse, marks) {
+        const {text} = this;
+        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
+            if (marks[handle] === 0) continue;
+            const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+            const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
+            if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;
+            const moved = text.move(characters, this.U32[entry + (L.STRING_LENGTH >>> 2)]);
+            this.U32[entry + (L.STRING_CHARS >>> 2)] = moved;
+            this.U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
+        }
     }
 }
 

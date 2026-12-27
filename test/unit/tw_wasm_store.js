@@ -297,7 +297,6 @@ test('garbage collection', () => {
         const garbage = [];
         for (let i = 0; i < 1000; i++) garbage.push(store.string(`garbage ${i}`));
         store.flatten(garbage[5]);
-        store.fold(garbage[6]);
         store.parse(garbage[7]);
         const {top} = store;
         const count = store.strings.length;
@@ -311,34 +310,53 @@ test('garbage collection', () => {
         const entry = (store.stringTable + (again << L.STRING_SHIFT)) >>> 2;
         assert.strictEqual(store.I32[entry + (L.STRING_LENGTH >>> 2)], 2);
         assert.strictEqual(store.I32[entry + (L.STRING_CHARS >>> 2)], 0);
-        assert.strictEqual(store.I32[entry + (L.STRING_FOLD >>> 2)], 0);
+        assert.strictEqual(store.I32[entry + (L.STRING_BUFFER >>> 2)], 0);
         assert.strictEqual(store.I32[entry + (L.STRING_FLAGS >>> 2)], 0);
 
         assert.strictEqual(text.value, 'a scalar');
         assert.deepStrictEqual(list.peek(), ['in memory', 5, true]);
         assert.strictEqual(list._array, null);
         assert.deepStrictEqual(js.value, ['in an array']);
-        assert.strictEqual(store.strings[constant], 'a constant');
+        assert.strictEqual(store.getString(constant), 'a constant');
         assert.strictEqual(store.constant('a constant'), constant);
         assert.strictEqual(store.read(buffer + L.SCRIPT_HEADER + 16), 'paused');
         assert.strictEqual(store.read(L.RESULT), 'returned');
         for (let i = 0; i < 100; i++) assert.strictEqual(target.variables[`later${i}`].value, `late text ${i}`);
-        for (let i = 0; i < 1000; i++) assert.strictEqual(store.strings[store.integers[i]], String(i));
+        for (let i = 10; i < L.SMALL_INTEGERS; i++) {
+            assert.strictEqual(store.getString(i + L.HANDLE_INTEGERS), String(i));
+        }
     }
 });
 
-test('strings are only equal after garbage collection if they were before', () => {
+test('characters are moved and their memory is used again', () => {
     const store = makeStore();
-    const target = makeTarget({list: ['Apple', 'apple', 'APPLE', 'pear', 'PEAR']});
+    const COUNT = 10000;
+    const target = makeTarget({list: Array.from({length: COUNT}, (_, i) => `this is item ${i}`)});
     store.getTarget(target);
-    store.moveListToWasm(target.variables.list._address);
-    const data = store.U32[target.variables.list._address >>> 2];
-    const folds = () => [0, 1, 2, 3, 4].map(i => store.fold(store.U32[(data + (i * 8)) >>> 2]));
-    const check = ([a, b, c, d, e]) => {
-        assert.ok(a === b && b === c && d === e && a !== d);
+    const {list} = target.variables;
+    store.moveListToWasm(list._address);
+    const data = store.U32[(list._address + L.LIST_DATA) >>> 2];
+    // Strings that are only in memory
+    const onlyInMemory = () => {
+        for (let i = 0; i < list.peek().length; i++) {
+            const handle = store.U32[(data + (i * 8)) >>> 2];
+            const entry = (store.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+            if (store.U32[entry + (L.STRING_CHARS >>> 2)] === 0) store.flatten(handle);
+            store.strings[handle] = null;
+        }
     };
-    check(folds());
-    for (let i = 0; i < 10; i++) store.fold(store.string(`other ${i}`));
+    onlyInMemory();
+    const used = store.text.bytesUsed;
+    for (let i = 0; i < COUNT; i++) if (i % 20 !== 0) store.write(data + (i * 8), i);
     store.collect();
-    check(folds());
+    assert.ok(store.text.bytesUsed < used / 4, `${store.text.bytesUsed} of ${used}`);
+    onlyInMemory();
+    list.peek().forEach((value, i) => assert.strictEqual(value, i % 20 === 0 ? `this is item ${i}` : i));
+
+    const {top} = store;
+    for (let round = 0; round < 5; round++) {
+        for (let i = 0; i < 5000; i++) store.flatten(store.string(`something else ${i}`));
+        store.collect();
+    }
+    assert.ok(store.top - top < 1000000);
 });
