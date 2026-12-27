@@ -392,34 +392,32 @@ const functions = {
         make: (m, f) => {
             const handle = f.local(I32);
             const chars = f.local(I32);
-            const length = f.local(I32);
+            const end = f.local(I32);
+            const hash = f.local(I32);
             const entry = f.local(I32);
+            const start = new Label();
+            const done = new Label();
             return [
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
                 op.if(VOID, [
-                    stringEntry([lowWord(op.get(1)), op.tee(handle)]), op.i32load(L.STRING_LENGTH), op.set(length),
-                    op.get(length), op.if(VOID, [
-                        op.get(handle), op.call(m.use('chars')), op.set(chars),
+                    lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.tee(chars),
+                    stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                    op.block(done, VOID, op.loop(start, VOID,
+                        op.get(chars), op.get(end), op.i32geu, op.brIf(done),
+                        op.get(hash), op.i32(31), op.i32mul, op.get(chars), op.i32load16u(), op.i32add, op.set(hash),
+                        op.get(chars), op.i32(2), op.i32add, op.set(chars),
+                        op.br(start)
+                    )),
+                    self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES),
+                    op.get(hash), op.get(hash), op.i32(16), op.i32shru, op.i32xor,
+                    self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES_MASK), op.i32and,
+                    op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
 
-                        // The place for the name depends on its length and its last two characters.
-                        self, op.i32load(L.TARGET_COSTUMES), op.i32(L.COSTUMES_NAMES), op.i32add,
-                        op.get(chars), op.get(length), op.i32(1), op.i32sub, op.i32(1), op.i32shl, op.i32add,
-                        op.i32load16u(),
-                        op.get(chars),
-                        op.get(length), op.i32(2), op.i32sub, op.get(length), op.i32(2), op.i32ltu, op.i32add,
-                        op.i32(1), op.i32shl, op.i32add, op.i32load16u(),
-                        op.i32(10), op.i32mul, op.i32add,
-                        op.get(length), op.i32(7), op.i32mul, op.i32add,
-                        op.i32(L.COSTUME_NAMES - 1), op.i32and,
-                        op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
-
-                        op.i32load(), op.if(VOID, [
-                            op.get(entry), op.i32load(), op.get(handle), op.get(chars), op.get(length),
-                            op.call(m.use('isSameName')),
-                            op.if(VOID, [
-                                self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
-                            ])
+                    op.i32load(), op.if(VOID, [
+                        op.get(entry), op.i32load(), op.get(handle), op.call(m.use('isSameName')),
+                        op.if(VOID, [
+                            self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
                         ])
                     ])
                 ]),
@@ -430,24 +428,27 @@ const functions = {
         }
     },
 
-    // (handle of a name that is remembered, handle, its characters, its length that is not 0) -> are they identical?
+    // (handle, handle) -> are they identical? Unlike equalText, this cares about upper case.
     isSameName: {
-        params: [I32, I32, I32, I32], results: [I32],
+        params: [I32, I32], results: [I32],
         make: (m, f) => {
-            const chars = f.local(I32);
+            const a = f.local(I32);
+            const b = f.local(I32);
             const end = f.local(I32);
             const next = new Label();
+            const length = handle => [stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH)];
             return [
                 op.get(0), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
-                stringEntry(op.get(0)), op.i32load(L.STRING_LENGTH), op.get(3), op.i32ne,
-                op.if(VOID, [op.i32(0), op.return]),
-                op.get(0), op.call(m.use('chars')), op.set(chars),
-                op.get(2), op.get(3), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                length(0), length(1), op.i32ne, op.if(VOID, [op.i32(0), op.return]),
+                length(0), op.i32eqz, op.if(VOID, [op.i32(1), op.return]),
+                op.get(1), op.call(m.use('chars')), op.set(b),
+                op.get(0), op.call(m.use('chars')), op.tee(a),
+                length(0), op.i32(1), op.i32shl, op.i32add, op.set(end),
                 op.loop(next, VOID,
-                    op.get(chars), op.i32load16u(), op.get(2), op.i32load16u(), op.i32ne,
+                    op.get(a), op.i32load16u(), op.get(b), op.i32load16u(), op.i32ne,
                     op.if(VOID, [op.i32(0), op.return]),
-                    op.get(chars), op.i32(2), op.i32add, op.set(chars),
-                    op.get(2), op.i32(2), op.i32add, op.tee(2), op.get(end), op.i32ltu, op.brIf(next)
+                    op.get(b), op.i32(2), op.i32add, op.set(b),
+                    op.get(a), op.i32(2), op.i32add, op.tee(a), op.get(end), op.i32ltu, op.brIf(next)
                 ),
                 op.i32(1)
             ];
