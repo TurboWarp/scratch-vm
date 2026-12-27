@@ -2926,11 +2926,16 @@ class FunctionGenerator {
         }
         case StackOpcode.LIST_INSERT: {
             const {pointer} = this.list(inputs.list);
-            if (this.analysis.canExit(inputs.item)) {
+            if (this.analysis.effectsOf(inputs.item).changes) {
+                // The index has to be converted at the end, because that can depend on what the item did: the list could
+                // have a different length, and "random" uses the next random number.
                 const [index, item] = this.operands([[inputs.index, 'v'], [inputs.item, 'v']]);
+                const indexLocal = this.temporary(F64);
+                const itemLocal = this.temporary(F64);
                 return [
-                    pointer, pointer, index, op.i32(1), op.call(generator.use('listIndex')),
-                    item, op.call(generator.use('listInsert')), this.updateList(inputs.list)
+                    index, op.set(indexLocal), item, op.set(itemLocal),
+                    pointer, pointer, op.get(indexLocal), op.i32(1), op.call(generator.use('listIndex')),
+                    op.get(itemLocal), op.call(generator.use('listInsert')), this.updateList(inputs.list)
                 ];
             }
             return [
