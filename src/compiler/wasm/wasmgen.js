@@ -1501,7 +1501,7 @@ class FunctionGenerator {
         });
         code.push(extraArgs, setLocals);
 
-        const outer = {script: this.script, argumentCode: this.argumentCode};
+        const outer = {script: this.script, argumentCode: this.argumentCode, usedModulo: this.usedModulo};
         const block = {variant, label: new Label(), result: isInput ? this.temporary(F64) : -1, exits: []};
         this.script = procedure;
         this.argumentCode = argumentCode;
@@ -1511,6 +1511,8 @@ class FunctionGenerator {
         this.inlining.pop();
         this.script = outer.script;
         this.argumentCode = outer.argumentCode;
+        // Only matters for blocks that are in the same script as the one that moves the sprite
+        this.usedModulo = outer.usedModulo;
 
         // All places where the custom block ends come together here.
         const [first, ...others] = block.exits;
@@ -1704,21 +1706,18 @@ class FunctionGenerator {
             return [];
 
         case StackOpcode.VAR_SET: {
-            const value = this.value(inputs.value);
-            let compare = [];
+            const old = this.canBeIdle ? this.temporary(F64) : -1;
             if (this.canBeIdle) {
-                const old = this.temporary(F64);
-                compare = [
-                    this.readVariable(inputs.variable), op.set(old),
-                    [], // value goes here
+                // Has to be compiled and run before the new value, which can use the same local variable.
+                this.before.push(this.atom([this.readVariable(inputs.variable), op.set(old)]));
+            }
+            const value = this.value(inputs.value);
+            const code = [this.writeVariable(inputs.variable, value)];
+            if (this.canBeIdle) {
+                code.push(
                     op.get(this.slot(inputs.variable).local), op.i64reinterpret,
                     op.get(old), op.i64reinterpret, op.i64ne, op.get(this.busy), op.i32or, op.set(this.busy)
-                ];
-            }
-            let code = this.writeVariable(inputs.variable, value);
-            if (compare.length) {
-                compare[2] = code;
-                code = compare;
+                );
             }
             if (inputs.variable.isCloud) {
                 return [
