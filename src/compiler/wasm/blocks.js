@@ -209,7 +209,10 @@ const showMonitor = (element, value) => ({
         if (block && block.isMonitored === value) {
             // Some projects do this in each frame. Then changeBlock() only makes sure that targetId is right.
             const field = block.fields.VARIABLE || block.fields.LIST;
-            if (field && (stage().variables[field.id] ? block.targetId === null : block.targetId)) return;
+            if (field && (stage().variables[field.id] ? block.targetId === null : block.targetId)) {
+                runtime.monitorBlocks.emitProjectChanged();
+                return;
+            }
         }
         runtime.monitorBlocks.changeBlock({id, element: 'checkbox', value}, runtime);
     }
