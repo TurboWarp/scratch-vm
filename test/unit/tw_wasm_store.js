@@ -470,6 +470,12 @@ test('variables that are replaced', () => {
     store.depth = 0;
     assert.strictEqual(store.addVariable(one, 'a'), slot);
 
+    // Now everybody has a new one
+    for (const target of [original, clone]) target.variables.a = Variable.create('a', 'a', '', false);
+    const newSlot = store.addVariable(one, 'a');
+    assert.notStrictEqual(newSlot, slot);
+    assert.strictEqual(store.addVariable(two, 'a'), newSlot);
+
     // Deleted, and then there is another one with the same ID but another type
     delete original.variables.a;
     delete clone.variables.a;
