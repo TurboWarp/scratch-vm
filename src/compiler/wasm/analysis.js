@@ -165,10 +165,12 @@ class Analysis {
      * @param {any[]} scripts IntermediateScripts
      * @param {Record<string, any>} procedures IntermediateScripts by variant
      * @param {(input: any) => any} ofVariable Find the variable of a SENSING_OF_VAR
+     * @param {boolean} hasForeignCode Moving a sprite can change variables. See hasForeignCode in wasmgen.js
      */
-    constructor (scripts, procedures, ofVariable) {
+    constructor (scripts, procedures, ofVariable, hasForeignCode) {
         this.procedures = procedures;
         this.ofVariable = ofVariable;
+        this.hasForeignCode = hasForeignCode;
         /** @type {Map<any, Effects>} */
         this.effects = new Map();
         /** @type {Map<any, ScriptInfo>} */
@@ -299,6 +301,10 @@ class Analysis {
         if (definition && definition.touches) {
             result.readsAll = true;
             if (definition.touches === 'write') result.writesAll = true;
+        }
+        if (this.hasForeignCode && definition && definition.moves) {
+            result.readsAll = true;
+            result.writesAll = true;
         }
         return result;
     }

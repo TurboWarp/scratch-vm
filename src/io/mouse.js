@@ -79,6 +79,7 @@ class Mouse {
                 (this.runtime.stageHeight / 2)
             );
         }
+        if (this.runtime.wasmStore) this.runtime.wasmStore.updateInput();
         if (typeof data.isDown !== 'undefined') {
             // If no button specified, default to left button for compatibility
             const button = typeof data.button === 'undefined' ? 0 : data.button;

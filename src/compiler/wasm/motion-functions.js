@@ -475,6 +475,10 @@ const functions = {
     moveSteps: {
         params: [I32, F64], results: [],
         make: m => [
+            self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
+            op.ifUnlikely(VOID, [
+                self, op.get(1), op.call(m.js('moveStepsSlow')), op.i32eqz, op.if(VOID, op.return)
+            ]),
             self, op.f64load(L.TARGET_TURNED), self, op.f64load(L.TARGET_DIRECTION), op.f64ne,
             op.if(VOID, [self, op.call(m.js('turned'))]),
             self,
@@ -693,7 +697,7 @@ const functions = {
         ])
     },
 
-    // WasmPenState._calculate
+    // calculatePenColor in target.js
     penCalculate: {
         params: [I32], results: [],
         make: m => [
