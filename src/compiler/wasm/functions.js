@@ -642,6 +642,25 @@ const functions = {
         }
     },
 
+    // (list, index in any form, item with this index) -> the item as a number. If the item is the text of a number, it is
+    // replaced with that number, so that this is only slow once. Not for lists that have to keep text, see text-uses.js.
+    itemToNumber: {
+        params: [I32, F64, F64], results: [F64],
+        make: (m, f) => {
+            const number = f.local(F64);
+            return [
+                op.get(2), op.call(m.use('toNumber')), op.set(number),
+                // An index like "random" could be another item now.
+                highWord(op.get(2)), op.i32(L.TAG_STRING), op.i32eq, op.get(1), op.get(1), op.f64eq, op.i32and,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(2))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and,
+                    op.if(VOID, [op.get(0), op.get(1), op.get(number), op.call(m.use('listReplace'))])
+                ]),
+                op.get(number)
+            ];
+        }
+    },
+
     // (list, index in any form, value)
     listReplace: {
         params: [I32, F64, F64], results: [],

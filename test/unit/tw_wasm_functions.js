@@ -198,6 +198,32 @@ test('listFind', () => {
     find([], 'a');
 });
 
+test('itemToNumber', () => {
+    const itemToNumber = getFunction('itemToNumber');
+    const listLength = getFunction('listLength');
+    const items = [
+        '5', '-1.5', '05', '1.0', '', ' 1', '-0', '1e21', '1E+21', '1e-7', '0.000001', '0.1234567', 'Infinity', '0x10', 'a', 7,
+        true, '0', '123456789012', '9007199254740993'
+    ];
+    const expected = items.map(item => (
+        typeof item === 'string' && /^-?\d+(\.\d{1,6})?$/.test(item) && `${+item}` === item ? +item : item
+    ));
+    list.value = items.slice();
+    listLength(header);
+    for (let round = 0; round < 2; round++) {
+        items.forEach((item, i) => {
+            assert.strictEqual(itemToNumber(header, i + 1, list.value[i]), Cast.toNumber(item), `${item}`);
+        });
+        assert.deepStrictEqual(list.value, expected);
+    }
+    // This could be another item
+    list.value = ['5', '6'];
+    listLength(header);
+    assert.strictEqual(itemToNumber(header, 'random', '5'), 5);
+    assert.strictEqual(itemToNumber(header, 'last', '5'), 5);
+    assert.deepStrictEqual(list.value, ['5', '6']);
+});
+
 test('lists do the same as arrays', () => {
     const names = [
         'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind', 'listInsertDelete',

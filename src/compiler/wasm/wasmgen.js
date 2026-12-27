@@ -502,6 +502,21 @@ const quickText = value => {
  */
 const useOf = variable => (variable.isCloud ? null : variableUse(variable.name));
 
+/** Blocks that always have the same result if their inputs, variables and lists are the same. Not complete. */
+const REPEATABLE = new Set([
+    ...ARITHMETIC, InputOpcode.CONSTANT, InputOpcode.VAR_GET, InputOpcode.PROCEDURE_ARGUMENT, InputOpcode.CAST_NUMBER,
+    InputOpcode.CAST_NUMBER_OR_NAN, InputOpcode.CAST_NUMBER_INDEX, InputOpcode.LIST_LENGTH
+]);
+
+/**
+ * @param {IntermediateInput} input
+ * @returns {boolean} true if this can be calculated again
+ */
+const isRepeatable = ({opcode, inputs}) => (
+    REPEATABLE.has(opcode) &&
+    ['target', 'value', 'left', 'right'].every(name => !(inputs[name] && inputs[name].opcode) || isRepeatable(inputs[name]))
+);
+
 const NO_FACTS = new Map();
 const NOTHING = new Set();
 const READ_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: false};
@@ -1538,6 +1553,24 @@ class FunctionGenerator {
     }
 
     /**
+     * Convert something that often is a number, but not this time.
+     * @param {IntermediateInput} input
+     * @param {any} value code that leaves its value
+     * @returns {any} code that leaves f64
+     */
+    toNumber (input, value) {
+        const {inputs} = input;
+        if (
+            input.opcode === InputOpcode.LIST_GET && isRepeatable(inputs.index) &&
+            !this.generator.textUses.has(listUse(inputs.list.name))
+        ) {
+            const index = this.isolated(() => this.value(this.withoutIndexCast(inputs.index)));
+            return [this.list(inputs.list).pointer, index, value, op.call(this.generator.use('itemToNumber'))];
+        }
+        return [value, op.call(this.generator.use('toNumber'))];
+    }
+
+    /**
      * Calculate something as if everything was a number. As values that are not numbers are NaN, the result is NaN if
      * that was wrong. Then do it again with conversions.
      * @param {IntermediateInput} input
@@ -1601,7 +1634,7 @@ class FunctionGenerator {
                 }
                 const known = this.knownNumber(target);
                 if (known) return known;
-                return [exact(target), op.call(this.generator.use('toNumber'))];
+                return this.toNumber(target, exact(target));
             }
             // Variables were already loaded.
             return this.value(node);
@@ -1770,7 +1803,7 @@ class FunctionGenerator {
             return [
                 code, op.tee(temporary),
                 op.get(temporary), op.f64eq,
-                op.ifLikely(F64, op.get(temporary), [op.get(temporary), op.call(generator.use('toNumber'))])
+                op.ifLikely(F64, op.get(temporary), this.toNumber(target, op.get(temporary)))
             ];
         }
         case InputOpcode.CAST_NUMBER_OR_NAN: {
