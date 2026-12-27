@@ -19,6 +19,9 @@ const pick = list => list[int(list.length)];
 const codeOf = color => ((color >> 19) << 9) | (((color >> 11) & 31) << 4) | ((color >> 4) & 15);
 const COLORS = [0xffffff, 0x000000, 0xff0000, 0x123456, 0x00ff80];
 
+/** What TestRenderer has outside of the stage */
+const OFFSCREEN_CODE = codeOf(0x123456) + 1;
+
 const WIDTH = 41;
 const HEIGHT = 31;
 
@@ -31,7 +34,8 @@ class TestRenderer {
         this._xRight = 20;
         this._yBottom = -15;
         this._yTop = 15;
-        this.scene = {width: WIDTH, left: -20, bottom: -15, codes: null};
+        this.scene = {width: WIDTH, height: HEIGHT, left: -20, bottom: -15, codes: null};
+        this.isClamped = true;
         this.questions = 0;
     }
 
@@ -91,7 +95,7 @@ class TestRenderer {
 
     getTouchingState () {
         this.scene.codes = this.allocate(WIDTH * HEIGHT);
-        return {shape: this.shape, scene: this.scene, maxArea: this.maxArea};
+        return {shape: this.shape, scene: this.scene, maxArea: this.maxArea, isClamped: this.isClamped};
     }
 
     /**
@@ -103,7 +107,7 @@ class TestRenderer {
     isTouching (x, y, code) {
         const {shape, silhouette} = this;
         const round = shape.hasHull ? Math.fround : value => value;
-        const clamp = (value, edge) => Math.max(-edge, Math.min(edge, value));
+        const clamp = (value, edge) => (this.isClamped ? Math.max(-edge, Math.min(edge, value)) : value);
         const m12 = Math.fround(shape.offsetX + x);
         const m13 = Math.fround(shape.offsetY + y);
         const left = Math.floor(clamp(round(shape.minX + m12), 20));
@@ -120,7 +124,9 @@ class TestRenderer {
         const withoutError = value => (Math.abs(value) < 1e-6 ? 0 : value);
         for (let row = bottom; row <= top; row++) {
             for (let column = left; column <= right; column++) {
-                if (this.colors[((row + 15) * WIDTH) + column + 20] !== code + 1) continue;
+                const isOnStage = Math.abs(column) <= 20 && Math.abs(row) <= 15;
+                const actual = isOnStage ? this.colors[((row + 15) * WIDTH) + column + 20] : OFFSCREEN_CODE;
+                if (actual !== code + 1) continue;
                 const u = withoutError(Math.fround(0.5 - ((column * shape.i0) + (row * shape.i4) + i12)));
                 const v = withoutError(Math.fround(((column * shape.i1) + (row * shape.i5) + i13) + 0.5));
                 const a = Math.floor(u * (shape.width - 1));
@@ -233,6 +239,27 @@ test('touching color while moving', () => {
     assert.ok(trueCount > 1000 && trueCount < count - 1000, `${trueCount} of ${count} are true`);
     // JavaScript only answers after changes.
     assert.ok(renderer.questions <= 301, `${renderer.questions} questions`);
+});
+
+test('touching color without clamping to the stage', () => {
+    const {renderer, ask, move} = setup();
+    renderer.isClamped = false;
+    let onStage = 0;
+    let count = 0;
+    for (let i = 0; i < 300; i++) {
+        renderer.change();
+        for (let j = 0; j < 30; j++) {
+            const x = int(70) - 35;
+            const y = int(60) - 30;
+            move(x, y);
+            const color = pick(COLORS);
+            const before = renderer.questions;
+            assert.strictEqual(ask(color), renderer.isTouching(x, y, codeOf(color)));
+            if (renderer.questions === before) onStage++;
+            count++;
+        }
+    }
+    assert.ok(onStage > count / 10 && onStage < count * 0.9, `${onStage} of ${count}`);
 });
 
 test('JavaScript is asked when something could be different', () => {

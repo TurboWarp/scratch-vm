@@ -121,13 +121,13 @@ module.exports = {
     TOUCHING_HULL: 2452,
     /** i32: how many pixels WebAssembly is allowed to look at */
     TOUCHING_MAX_AREA: 2456,
-    /** f64[25] */
+    /** f64[29] */
     TOUCHING_NUMBERS: 2464,
     /** i32: address of the first TOUCHING_LAYER, top first, and the end. 0 if WebAssembly can't find out colors. */
-    TOUCHING_LAYERS: 2664,
-    TOUCHING_LAYERS_END: 2668,
+    TOUCHING_LAYERS: 2704,
+    TOUCHING_LAYERS_END: 2708,
     /** i32: code of the color where nothing is */
-    TOUCHING_BACKGROUND: 2672,
+    TOUCHING_BACKGROUND: 2712,
     /** f64[3]: for legacy pen blocks */
     HSV: 2224,
     /** f64[3]: result of hsvFactors for hsvToColor */
