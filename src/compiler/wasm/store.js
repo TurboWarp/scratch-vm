@@ -1266,6 +1266,7 @@ class Store {
         for (const handle of this.pinnedHandles) marks[handle] = 1;
 
         this.motion.forgetCostumeNames();
+        this.U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
 
         // Forget strings in JavaScript
         const {text, strings} = this;

@@ -139,7 +139,13 @@ module.exports = {
     SIN_CACHE: 4096 + (1280 * 8) + (72 * 8),
     COS_CACHE: 4096 + (1280 * 8) + (72 * 8) + 1024,
     TRIG_CACHE_BITS: 6,
-    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048,
+    /**
+     * {f64 number, i32 handle, unused}[KNOWN_NUMBERS_COUNT]: text of numbers that was made since the last garbage
+     * collection. The number is 0 if there is none.
+     */
+    KNOWN_NUMBERS: 4096 + (1280 * 8) + (72 * 8) + 2048,
+    KNOWN_NUMBERS_COUNT: 256,
+    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096,
 
     // Paused scripts. What the functions of the script saved comes after this header.
     /** i32: index in Store.table */

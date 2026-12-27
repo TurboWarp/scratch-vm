@@ -289,6 +289,22 @@ test('text of numbers', () => {
     }
 });
 
+test('text of the same numbers again', () => {
+    const numbers = [1234, 1024, -0, NaN, 0.5, -1, 1e21, 123456789, 100000001, 2 ** 53, -Infinity];
+    for (let i = 0; i < 2000; i++) numbers.push(i * 1000, i / 7);
+    for (let round = 0; round < 3; round++) {
+        for (const number of numbers) {
+            const first = wasm.numberToString(number);
+            const second = wasm.numberToString(number);
+            assert.strictEqual(first, second);
+            assert.strictEqual(store.getString(first), String(number));
+        }
+        // All handles can be used for something else now
+        store.collect();
+        for (let i = 0; i < 5000; i++) store.string(`something else ${i}`);
+    }
+});
+
 test('text to numbers', () => {
     for (let i = 0; i < ROUNDS * 5; i++) {
         const string = randomNumericText();
