@@ -110,6 +110,25 @@ class LoopAnalysis {
         this.usages = new Map();
         /** @type {Set<string>|null} */
         this.assigned = null;
+        /** @type {Map<string, number>|null} How often each custom block is used in the others */
+        this.callCounts = null;
+    }
+
+    /**
+     * @param {string} variant
+     * @returns {boolean} true if custom blocks use this custom block in exactly one place
+     */
+    isCalledOnce (variant) {
+        if (this.callCounts === null) {
+            this.callCounts = new Map();
+            for (const {stack} of Object.values(this.procedures)) {
+                if (!stack) continue;
+                for (const call of this.usageOf(stack).calls) {
+                    this.callCounts.set(call.variant, (this.callCounts.get(call.variant) || 0) + 1);
+                }
+            }
+        }
+        return this.callCounts.get(variant) === 1;
     }
 
     /**

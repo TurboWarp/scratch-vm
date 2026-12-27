@@ -18,7 +18,7 @@ const MAX_TIME = 2;
 /** For clocks that stand still, like in tests */
 const MAX_PASSES = 1 << 16;
 /** Look at the time at least once in this many passes. A power of 2 */
-const MAX_UNCHECKED = 8;
+const MAX_UNCHECKED = 32;
 /** If a pass takes more milliseconds than this, look at the time after each one, as some can take much longer. */
 const SLOW_PASS = 0.05;
 
