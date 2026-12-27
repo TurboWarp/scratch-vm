@@ -369,6 +369,7 @@ const readTarget = target => {
 /**
  * @typedef Options
  * @property {number} [frames]
+ * @property {number} [passes] How many times per frame each script runs until it pauses. Fewer if the screen changes.
  * @property {boolean} [warpTimer] Scripts that are stuck pause.
  * @property {number} [stuckBudget] How often they look at the time.
  * @property {(store: any) => void} [prepareStore] Change something before the first script gets compiled
@@ -384,7 +385,7 @@ const readTarget = target => {
  */
 const run = async (json, useWasm, options = {}) => {
     const {
-        frames = 20, warpTimer = false, prepareStore, beforeFrame, maximumListLength = 5000
+        frames = 20, passes = 1, warpTimer = false, prepareStore, beforeFrame, maximumListLength = 5000
     } = options;
     stuckBudget = options.stuckBudget || 100;
 
@@ -405,16 +406,25 @@ const run = async (json, useWasm, options = {}) => {
         seed = (seed * 16807) % 2147483647;
         return seed / 2147483647;
     };
-    // Every frame runs all threads once. If scripts ask, a lot of time has passed.
-    let isStart = false;
-    runtime.sequencer.timer = {
+    // Every frame runs all threads the same number of times. If scripts ask, a lot of time has passed.
+    let passesLeft = 0;
+    let isInScript = false;
+    const {sequencer} = runtime;
+    sequencer.timer = {
         start () {
-            isStart = true;
+            passesLeft = passes;
         },
         timeElapsed () {
-            const result = isStart ? 0 : 1000;
-            isStart = false;
-            return result;
+            return !isInScript && passesLeft-- > 0 ? 0 : 1000;
+        }
+    };
+    const {stepThread} = sequencer;
+    sequencer.stepThread = function (thread) {
+        isInScript = true;
+        try {
+            stepThread.call(this, thread);
+        } finally {
+            isInScript = false;
         }
     };
     let compileErrors = 0;

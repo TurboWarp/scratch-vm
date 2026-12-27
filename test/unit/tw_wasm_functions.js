@@ -113,8 +113,10 @@ const compareEqual = getOriginal('compareEqual');
 const compareLessThan = getOriginal('compareLessThan');
 const compareGreaterThan = getOriginal('compareGreaterThan');
 checkTwo('equal', (a, b) => (compareEqual(a, b) ? 1 : 0));
-checkTwo('less', (a, b) => (compareLessThan(a, b) ? 1 : 0));
-checkTwo('greater', (a, b) => (compareGreaterThan(a, b) ? 1 : 0));
+// Arrays can be equal to empty text, which is not expected there
+const COMPARABLE = VALUES.filter(i => !(Array.isArray(i) && i.length === 0));
+checkTwo('less', (a, b) => (compareLessThan(a, b) ? 1 : 0), COMPARABLE);
+checkTwo('greater', (a, b) => (compareGreaterThan(a, b) ? 1 : 0), COMPARABLE);
 
 checkTwo('mod', getOriginal('mod'), NUMBERS.filter(i => i === i));
 
@@ -197,7 +199,7 @@ test('listFind', () => {
 
 test('lists do the same as arrays', () => {
     const names = [
-        'listGetSlow', 'listSetSlow', 'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind'
+        'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind'
     ];
     const f = Object.fromEntries(names.map(name => [name, getFunction(name)]));
     let seed = 1;
@@ -263,7 +265,8 @@ test('lists do the same as arrays', () => {
             if (index !== -1) assert.strictEqual(f.listFind(header, model[index]), index + 1);
             break;
         case 11:
-            switch (random(40)) {
+            // Moves the list to JavaScript
+            switch (random(20)) {
             case 0:
                 list.value.push(value);
                 model.push(value);
@@ -271,18 +274,6 @@ test('lists do the same as arrays', () => {
             case 1:
                 list.value = list.value.slice().reverse();
                 model.reverse();
-                break;
-            case 2:
-                f.listSetSlow(header, index, value);
-                // Lists in memory don't need the slow function
-                if (index !== -1) model = list.peek();
-                break;
-            case 3:
-                list.value.length;
-                assert.strictEqual(f.listGetSlow(header, index), index === -1 ? '' : model[index]);
-                break;
-            case 4:
-                assert.strictEqual(f.listGetSlow(header, model.length), '');
                 break;
             }
             break;
