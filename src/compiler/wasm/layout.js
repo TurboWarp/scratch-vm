@@ -94,6 +94,10 @@ module.exports = {
     MAX_HEIGHT: 2280,
     /** i32: a new number each time any skin changes */
     SKIN_VERSION: 2288,
+    /** f64: runtime.currentMSecs when the project timer was 0 */
+    TIMER_START: 2400,
+    /** i32: 1 if the project timer is paused */
+    TIMER_PAUSED: 2408,
     /** f64[3]: result of colorToHsv */
     HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */

@@ -708,6 +708,22 @@ const functions = {
         }
     },
 
+    // (value) -> 0xRRGGBB, same as Cast.toRgbColorList
+    toColor: {
+        params: [F64], results: [I32],
+        make: (m, f) => {
+            const number = f.local(F64);
+            return [
+                op.get(0), op.call(m.use('colorToNumber')), op.tee(number), op.f64abs, op.f64(2 ** 53), op.f64lt,
+                op.ifLikely(
+                    I32, [op.get(number), op.i64truncs, op.i32wrap],
+                    [storeArg(0, op.get(number)), op.call(m.js('toColor'))]
+                ),
+                op.i32(0xffffff), op.i32and
+            ];
+        }
+    },
+
     // --- Joining ---
 
     // (value) -> how many characters it has at most, or NOT_IN_MEMORY

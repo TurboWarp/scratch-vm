@@ -1587,6 +1587,15 @@ class FunctionGenerator {
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.f64load(L.MOUSE_Y)];
 
+        case InputOpcode.SENSING_TIMER_GET:
+            return [
+                op.i32(0), op.i32load(L.TIMER_PAUSED),
+                op.ifUnlikely(
+                    F64, this.jsInput(input),
+                    [op.i32(0), op.f64load(L.NOW), op.i32(0), op.f64load(L.TIMER_START), op.f64sub, op.f64(1000), op.f64div]
+                )
+            ];
+
         case InputOpcode.OP_LENGTH: {
             // No need to make a string only to get its length
             const parts = this.joinedParts(inputs.string);
@@ -2040,7 +2049,7 @@ class FunctionGenerator {
             return op.i32((r << 16) | (g << 8) | b);
         }
         if (input.opcode !== InputOpcode.CAST_COLOR) throw new UnsupportedError('color');
-        return [storeArg(0, this.value(input.inputs.target)), op.call(this.generator.js('toColor'))];
+        return [this.value(input.inputs.target), op.call(this.generator.use('toColor'))];
     }
 
     /**
@@ -2830,6 +2839,9 @@ class FunctionGenerator {
                 op.get(0), op.call(generator.js('deleteClone')),
                 op.if(VOID, this.retire())
             ];
+
+        case StackOpcode.SENSING_TIMER_RESET:
+            return [op.i32(0), op.i32(0), op.f64load(L.NOW), op.f64store(L.TIMER_START)];
 
         case StackOpcode.CONTROL_WAIT: {
             const now = [op.i32(0), op.f64load(L.NOW)];

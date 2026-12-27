@@ -83,6 +83,50 @@ test('loading another project makes new memory', async () => {
     assert.strictEqual(old.value, 1);
 });
 
+test('project timer', async () => {
+    const readTimer = () => block('data_setvariableto', {VALUE: block('sensing_timer')}, {VARIABLE: 'time'});
+    const targets = [{variables: {time: 0}}, {
+        scripts: [
+            [flag(), readTimer()],
+            [block('event_whenbroadcastreceived', {}, {BROADCAST_OPTION: 'reset'}), block('sensing_resettimer'), readTimer()]
+        ]
+    }];
+    const {vm, runtime} = await load(targets);
+    const {clock} = runtime.ioDevices;
+    const run = (time, start = () => vm.greenFlag()) => {
+        // Replaces runtime.updateCurrentMSecs()
+        const {now} = Date;
+        Date.now = () => time;
+        try {
+            runtime.updateCurrentMSecs();
+            start();
+            runtime._step();
+            const {value} = runtime.getTargetForStage().variables.time;
+            assert.strictEqual(value, clock.projectTimer());
+            return value;
+        } finally {
+            Date.now = now;
+        }
+    };
+    const readAgain = () => runtime.startHats('event_whenflagclicked');
+    assert.strictEqual(run(5000), 0);
+    assert.strictEqual(run(6234, readAgain), 1.234);
+    clock.pause();
+    assert.strictEqual(run(9000, readAgain), 1.234);
+    clock._pausedTime += 100;
+    assert.strictEqual(run(9500, readAgain), 1.334);
+    clock.resume();
+    assert.strictEqual(run(9600, readAgain), 1.434);
+    assert.strictEqual(run(9700, () => runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: 'reset'})), 0);
+    assert.strictEqual(clock._projectTimer.startTime, 9700);
+    assert.strictEqual(run(9750, readAgain), 0.05);
+
+    // Another project gets another store
+    await vm.loadProject(project(targets));
+    assert.strictEqual(run(20000), 0);
+    assert.strictEqual(run(20500, readAgain), 0.5);
+});
+
 // ---- Without a project ----
 
 const makeTarget = (variables, sprite = {}) => {
