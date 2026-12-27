@@ -1663,7 +1663,8 @@ class FunctionGenerator {
         case StackOpcode.CONTROL_STOP_SCRIPT:
             return this.return(null);
         case StackOpcode.PROCEDURE_RETURN:
-            return this.return(this.value(inputs.value));
+            // The value isn't evaluated if nobody is going to use it.
+            return this.return(this.script.isProcedure ? this.value(inputs.value) : null);
         case StackOpcode.CONTROL_STOP_ALL: {
             const code = [this.flush(), op.call(generator.js('stopAll')), this.retire()];
             this.state.unreachable = true;
@@ -1942,7 +1943,6 @@ class FunctionGenerator {
             if (this.exits) code.push(op.i32(0), op.get(local), op.f64store(L.RESULT), op.i32(0));
             else code.push(op.get(local));
         } else {
-            if (value) code.push(value, op.drop);
             code.push(this.flush());
             if (this.exits) code.push(op.i32(0));
         }
