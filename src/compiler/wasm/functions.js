@@ -70,14 +70,16 @@ const makeTrig = (m, f, isCos) => {
     const x2 = f.local(F64);
     const scaled = f.local(F64);
     const rounded = f.local(F64);
+    const zero = op.f64(0);
     const sinEntry = [op.get(entry), op.f64load(L.SIN_TABLE)];
     const cosEntry = [op.get(entry), op.f64load(L.SIN_TABLE + (256 * 8))];
     return [
         op.get(0), op.f64abs, op.tee(size), op.f64(2 ** 20), op.f64lt,
         op.if(VOID, [
-            op.get(0), op.f64(1024 / 360), op.f64mul, op.f64(ROUND), op.f64add, op.f64(ROUND), op.f64sub, op.tee(step),
-            op.i32truncs, op.i32(1023), op.i32and, op.i32(3), op.i32shl, op.set(entry),
-            op.get(0), op.get(step), op.f64(360 / 1024), op.f64mul, op.f64sub, op.tee(x),
+            // Adding ROUND moves the step to the lower bits, which is faster than converting it.
+            op.get(0), op.f64(1024 / 360), op.f64mul, op.f64(ROUND), op.f64add, op.tee(step),
+            op.i64reinterpret, op.i32wrap, op.i32(1023), op.i32and, op.i32(3), op.i32shl, op.set(entry),
+            op.get(0), op.get(step), op.f64(ROUND), op.f64sub, op.f64(360 / 1024), op.f64mul, op.f64sub, op.tee(x),
             op.get(x), op.f64mul, op.set(x2),
             // (a * (1 - x2 * (COS_2 - x2 * COS_4))) +- (b * x * (SIN_1 - x2 * SIN_3))
             isCos ? cosEntry : sinEntry,
@@ -93,6 +95,16 @@ const makeTrig = (m, f, isCos) => {
             op.f64(0.4998), op.get(size), op.f64(5e-8), op.f64mul, op.f64sub, op.f64lt, op.i32and,
             op.if(VOID, [op.get(rounded), op.f64(1e10), op.f64div, op.return])
         ]),
+        // The sign of 0 depends on how the angle was rounded when it was converted to radians.
+        op.get(0), op.get(0), op.f64ne, op.if(VOID, [op.f64(NaN), op.return]),
+        isCos ? [
+            op.get(size), op.f64(90), op.f64eq, op.if(VOID, [zero, op.return]),
+            op.get(size), op.f64(270), op.f64eq, op.if(VOID, [op.f64(-0), op.return])
+        ] : [
+            op.get(0), zero, op.f64eq, op.if(VOID, [zero, op.return]),
+            op.get(size), op.f64(180), op.f64eq, op.if(VOID, [zero, op.get(0), op.f64copysign, op.return]),
+            op.get(size), op.f64(360), op.f64eq, op.if(VOID, [zero, op.get(0), op.f64neg, op.f64copysign, op.return])
+        ],
         op.get(0), op.call(m.js(isCos ? 'cos' : 'sin'))
     ];
 };

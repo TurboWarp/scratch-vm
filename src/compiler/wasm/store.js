@@ -1099,8 +1099,8 @@ class Store {
 
         // The time this takes should be small compared to what was done since the last time.
         this.stringsMade = 0;
-        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, scanned / 4);
-        this.textUntilCollection = Math.max(MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, scanned * 8);
+        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, scanned / 2);
+        this.textUntilCollection = Math.max(MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, scanned * 16);
         if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
     }
 
