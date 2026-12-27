@@ -157,7 +157,7 @@ const NO_EFFECTS = new Effects();
  * @property {Set<string>} writes
  * @property {boolean} readsAll
  * @property {boolean} writesAll
- * @property {import('./encoder').Func|null} func
+ * @property {import('./encoder').Callable|null} func
  */
 
 class Analysis {
@@ -241,6 +241,7 @@ class Analysis {
         case StackOpcode.LIST_INSERT:
         case StackOpcode.LIST_DELETE:
         case StackOpcode.LIST_DELETE_ALL:
+            result.use(listKey(inputs.list), {...inputs.list, isList: true});
             result.resize(listKey(inputs.list));
             break;
         case InputOpcode.VAR_GET:

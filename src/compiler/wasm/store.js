@@ -1082,6 +1082,8 @@ class Store {
         }
         markRange(L.RESULT, L.RESULT + 8);
 
+        this.motion.forgetCostumeNames();
+
         // Forget strings in JavaScript
         const {text, strings} = this;
         let inJS = 0;
@@ -1122,9 +1124,9 @@ class Store {
         // The time this takes should be small compared to what was done since the last time.
         this.stringsMade = 0;
         // But with a list of 50 million items, that must not mean that a GB of garbage is allowed.
-        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, Math.min(scanned / 4, 500000), scanned / 32);
+        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, Math.min(scanned / 2, 500000), scanned / 32);
         this.textUntilCollection = Math.max(
-            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, Math.min(scanned * 8, 2 ** 25), scanned
+            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, Math.min(scanned * 16, 2 ** 25), scanned
         );
         if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
     }

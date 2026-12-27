@@ -68,7 +68,7 @@ class Sprite {
      */
     set costumes (costumes) {
         this.costumes_ = [];
-        this.costumeIndex_ = null;
+        this.onCostumesChanged();
         for (const costume of costumes) {
             this.addCostumeAt(costume, this.costumes_.length);
         }
@@ -96,7 +96,17 @@ class Sprite {
         const usedNames = this.costumes_.map(costume => costume.name);
         costumeObject.name = StringUtil.unusedName(costumeObject.name, usedNames);
         this.costumes_.splice(index, 0, costumeObject);
+        this.onCostumesChanged();
+    }
+
+    /**
+     * Has to be called when costumes were added, removed, or renamed.
+     */
+    onCostumesChanged () {
         this.costumeIndex_ = null;
+        if (this.runtime && this.runtime.wasmStore) {
+            this.runtime.wasmStore.motion.forgetCostumes(this);
+        }
     }
 
     /**
@@ -105,8 +115,9 @@ class Sprite {
      * @returns {object|null} The deleted costume, if any
      */
     deleteCostumeAt (index) {
-        this.costumeIndex_ = null;
-        return this.costumes.splice(index, 1)[0];
+        const deletedCostume = this.costumes.splice(index, 1)[0];
+        this.onCostumesChanged();
+        return deletedCostume;
     }
 
     _buildCostumeIndex () {

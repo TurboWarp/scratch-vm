@@ -87,6 +87,13 @@ module.exports = {
     STAGE_TOP: 2256,
     /** i32: 1 if the renderer doesn't round positions */
     HIGH_QUALITY: 2264,
+    /** i32: runtimeOptions.fencing */
+    FENCING: 2268,
+    /** f64: limits for the size of sprites */
+    MAX_WIDTH: 2272,
+    MAX_HEIGHT: 2280,
+    /** i32: a new number each time any skin changes */
+    SKIN_VERSION: 2288,
     /** f64[3]: result of colorToHsv */
     HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */
@@ -231,15 +238,60 @@ module.exports = {
     FENCE_Y: 224,
     /** i32: 1 if these are valid and the Drawable is where x and y say. Then TARGET_REACH_X isn't -Infinity. */
     FENCE_READY: 232,
-    TARGET_PROPERTIES_END: 240,
+    /**
+     * i32: 1 if WebAssembly can change this target by itself: nobody but the pen has to know about each change, and no
+     * extension replaced something.
+     */
+    TARGET_SIMPLE: 236,
+    /** i32: address of the sprite's costumes. 0 if not known or if the Drawable has another skin than the costume. */
+    TARGET_COSTUMES: 240,
+    /** i32: 1 if the Drawable is where x and y say, apart from what flush() still has to do */
+    TARGET_IN_PLACE: 244,
+    /** i32: ROTATION_* */
+    TARGET_ROTATION_STYLE: 248,
+    /** Direction that the next two are for */
+    TARGET_ROTATED: 256,
+    /** f32: parts of the Drawable's rotation matrix */
+    ROTATION_COS: 264,
+    ROTATION_SIN: 268,
+    /** f64[7]: in the order of EFFECTS in motion.js. Only valid if TARGET_DIRTY has the bit for it. */
+    TARGET_EFFECTS: 272,
+    TARGET_PROPERTIES_END: 328,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
-    TARGET_CHUNK_POINTERS: 256,
+    TARGET_CHUNK_POINTERS: 352,
     TARGET_CHUNKS: 16,
     /** Variables start here */
-    TARGET_VARIABLES: 320,
+    TARGET_VARIABLES: 416,
 
     DIRTY_POSITION: 1,
+    /** Direction or size */
     DIRTY_DIRECTION: 2,
+    DIRTY_COSTUME: 4,
+    /** The bits for the other effects follow */
+    DIRTY_EFFECT: 16,
+
+    ROTATION_ALL_AROUND: 0,
+    ROTATION_NONE: 1,
+    ROTATION_LEFT_RIGHT: 2,
+
+    // The costumes of a sprite
+    /** i32 */
+    COSTUMES_COUNT: 0,
+    /** {i32 handle, f64 index}[COSTUME_NAMES]: which costume a text switches to. The handle is 0 if there is nothing. */
+    COSTUMES_NAMES: 8,
+    COSTUME_NAMES: 64,
+    COSTUME_NAME_SIZE: 16,
+    /** The costumes start here */
+    COSTUMES_FIRST: 8 + (64 * 16),
+    COSTUME_SIZE: 40,
+    /** f64: size of the skin */
+    COSTUME_WIDTH: 0,
+    COSTUME_HEIGHT: 8,
+    /** f64: from the middle of the skin to the rotation center */
+    COSTUME_X: 16,
+    COSTUME_Y: 24,
+    /** i32: value of SKIN_VERSION when this was written. 0 if it never was. */
+    COSTUME_VERSION: 32,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

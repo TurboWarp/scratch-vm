@@ -1,10 +1,10 @@
 // @ts-check
 
 const RenderedTarget = require('../../sprites/rendered-target');
+const Scratch3LooksBlocks = require('../../blocks/scratch3_looks');
 const Scratch3MotionBlocks = require('../../blocks/scratch3_motion');
 const Scratch3PenBlocks = require('../../extensions/scratch3_pen');
 const Cast = require('../../util/cast');
-const Color = require('../../util/color');
 const {WasmRenderedTarget, WasmPenState} = require('./target');
 const L = require('./layout');
 
@@ -45,9 +45,14 @@ const isPatched = (object, functions) => {
 const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, [
     'setXY',
     'setDirection',
+    'setSize',
+    'setCostume',
+    'setEffect',
     'emitVisualChange',
     '_getRenderedDirectionAndScale'
 ]);
+
+const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, ['_setCostume', 'clampEffect']);
 
 const MOTION_FUNCTIONS = originals(Scratch3MotionBlocks.prototype, ['_moveSteps']);
 
@@ -70,6 +75,9 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
 
+/** The bit of an effect in TARGET_DIRTY is DIRTY_EFFECT << its index */
+const EFFECTS = ['color', 'fisheye', 'whirl', 'pixelate', 'mosaic', 'brightness', 'ghost'];
+
 class Motion {
     /**
      * @param {import('./store').Store} store
@@ -85,6 +93,10 @@ class Motion {
         /** WebAssembly can fence sprites. */
         this.canFence = false;
         this.fenceShape = new Float64Array(4);
+        /** flush() is telling the renderer about changes that are already in memory. */
+        this.isFlushing = false;
+        /** @type {Set<any>} Sprites whose costumes are in memory, as _wasmCostumes */
+        this.sprites = new Set();
 
         // Settings that the values in memory were made for
         this.renderer = null;
@@ -95,6 +107,9 @@ class Motion {
         this.highQuality = false;
         this.right = 0;
         this.top = 0;
+        this.stageWidth = 0;
+        this.stageHeight = 0;
+        this.skinVersion = 0;
         this.penQuality = 1;
         this.interpolation = false;
 
@@ -124,9 +139,11 @@ class Motion {
         const renderer = runtime.renderer || null;
         const pen = runtime.ext_pen || null;
         const motion = runtime.ext_scratch3_motion;
-        const canMove = !!renderer && !!motion &&
+        const looks = runtime.ext_scratch3_looks;
+        const canMove = !!renderer && !!motion && !!looks &&
             !isPatched(RenderedTarget.prototype, TARGET_FUNCTIONS) &&
             !isPatched(WasmRenderedTarget.prototype, TARGET_FUNCTIONS) &&
+            !isPatched(looks, LOOKS_FUNCTIONS) &&
             !isPatched(motion, MOTION_FUNCTIONS);
         this.canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
         const canUsePen = canMove && pen !== null &&
@@ -161,9 +178,15 @@ class Motion {
                 renderer._xRight !== this.right ||
                 renderer._yTop !== this.top
             )) ||
+            runtime.stageWidth !== this.stageWidth ||
+            runtime.stageHeight !== this.stageHeight ||
             (this.penSkin !== null && this.penSkin.renderQuality !== this.penQuality)
         ) {
             this.updateSettings();
+        }
+        if (renderer !== null && renderer.skinVersion !== this.skinVersion) {
+            this.skinVersion = renderer.skinVersion;
+            this.store.I32[L.SKIN_VERSION >>> 2] = this.skinVersion;
         }
     }
 
@@ -186,6 +209,12 @@ class Motion {
         store.F64[L.STAGE_RIGHT >>> 3] = this.right;
         store.F64[L.STAGE_TOP >>> 3] = this.top;
         store.I32[L.HIGH_QUALITY >>> 2] = this.highQuality ? 1 : 0;
+        store.I32[L.FENCING >>> 2] = this.fencing ? 1 : 0;
+        this.stageWidth = runtime.stageWidth;
+        this.stageHeight = runtime.stageHeight;
+        // See RenderedTarget.setSize
+        store.F64[L.MAX_WIDTH >>> 3] = 1.5 * this.stageWidth;
+        store.F64[L.MAX_HEIGHT >>> 3] = 1.5 * this.stageHeight;
         store.F64[L.PEN_QUALITY >>> 3] = this.penQuality;
         // Same as _clampPenSize in the pen extension
         const isLimited = !this.highQuality && this.miscLimits;
@@ -214,24 +243,13 @@ class Motion {
         // The pen extension does nothing if it gets the same color as the last time.
         if ((pending & L.PENDING_PEN_COLOR) !== 0) runtime.ext_pen._lastColorPenState = null;
 
-        let address = store.I32[L.DIRTY_TARGETS >>> 2];
+        const first = store.I32[L.DIRTY_TARGETS >>> 2];
         store.I32[L.DIRTY_TARGETS >>> 2] = 0;
-        while (address !== 0) {
-            const dirty = store.I32[(address + L.TARGET_DIRTY) >>> 2];
-            const next = store.I32[(address + L.TARGET_NEXT_DIRTY) >>> 2];
-            store.I32[(address + L.TARGET_DIRTY) >>> 2] = 0;
-            const {target} = store.targets[store.I32[(address + L.TARGET_INDEX) >>> 2]];
-            const drawable = target._drawable;
-            if (drawable) {
-                if ((dirty & L.DIRTY_POSITION) !== 0) drawable.setPosition(target.x, target.y);
-                if ((dirty & L.DIRTY_DIRECTION) !== 0) {
-                    const {direction, scale} = target._getRenderedDirectionAndScale();
-                    runtime.renderer.updateDrawableDirectionScale(target.drawableID, direction, scale);
-                }
-                if (target.visible) runtime.requestRedraw();
-            }
-            runtime.requestTargetsUpdate(target);
-            address = next;
+        this.isFlushing = true;
+        try {
+            this.flushTargets(first);
+        } finally {
+            this.isFlushing = false;
         }
 
         const end = store.I32[L.PEN_NEXT >>> 2];
@@ -239,8 +257,176 @@ class Motion {
             store.I32[L.PEN_NEXT >>> 2] = this.penLines;
             const skinId = runtime.ext_pen._getPenLayerID();
             runtime.renderer.penLines(skinId, store.F32, this.penLines >>> 2, end >>> 2);
-            runtime.requestRedraw();
         }
+        if (store.I32[L.REDRAW >>> 2] !== 0) runtime.requestRedraw();
+    }
+
+    /**
+     * @param {number} address First one in the list of targets that changed
+     */
+    flushTargets (address) {
+        const {store, runtime} = this;
+        const {renderer} = runtime;
+        while (address !== 0) {
+            const dirty = store.I32[(address + L.TARGET_DIRTY) >>> 2];
+            const next = store.I32[(address + L.TARGET_NEXT_DIRTY) >>> 2];
+            store.I32[(address + L.TARGET_DIRTY) >>> 2] = 0;
+            const {target} = store.targets[store.I32[(address + L.TARGET_INDEX) >>> 2]];
+            const drawable = target._drawable;
+            if (drawable) {
+                if ((dirty & L.DIRTY_COSTUME) !== 0) {
+                    renderer.updateDrawableSkinId(
+                        target.drawableID,
+                        target.sprite.costumes[target.currentCostume].skinId
+                    );
+                }
+                if ((dirty & L.DIRTY_POSITION) !== 0) drawable.setPosition(target.x, target.y);
+                if ((dirty & L.DIRTY_DIRECTION) !== 0) {
+                    const {direction, scale} = target._getRenderedDirectionAndScale();
+                    renderer.updateDrawableDirectionScale(target.drawableID, direction, scale);
+                }
+                if (dirty >= L.DIRTY_EFFECT) this.flushEffects(target, address, dirty);
+            }
+            // Effects don't do this.
+            if ((dirty & (L.DIRTY_EFFECT - 1)) !== 0) runtime.requestTargetsUpdate(target);
+            address = next;
+        }
+    }
+
+    /**
+     * @param {any} target
+     * @param {number} address
+     * @param {number} dirty
+     */
+    flushEffects (target, address, dirty) {
+        for (let i = 0; i < EFFECTS.length; i++) {
+            if ((dirty & (L.DIRTY_EFFECT << i)) === 0) continue;
+            const value = this.store.F64[((address + L.TARGET_EFFECTS) >>> 3) + i];
+            target.effects[EFFECTS[i]] = value;
+            this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
+        }
+    }
+
+    // --- Costumes ---
+
+    /**
+     * @param {any} sprite
+     * @returns {number} Address of the sprite's costumes, see COSTUMES_* in layout.js
+     */
+    getCostumes (sprite) {
+        if (sprite._wasmCostumes) return sprite._wasmCostumes;
+        const {store} = this;
+        const count = sprite.costumes.length;
+        const size = L.COSTUMES_FIRST + (count * L.COSTUME_SIZE);
+        const address = store.alloc(size);
+        store.I32.fill(0, address >>> 2, (address + size) >>> 2);
+        store.I32[(address + L.COSTUMES_COUNT) >>> 2] = count;
+        Object.defineProperty(sprite, '_wasmCostumes', {value: address, writable: true, configurable: true});
+        this.sprites.add(sprite);
+        return address;
+    }
+
+    /**
+     * The list of costumes has changed.
+     * @param {any} sprite
+     */
+    forgetCostumes (sprite) {
+        if (!sprite._wasmCostumes) return;
+        this.flush();
+        this.store.free(sprite._wasmCostumes);
+        sprite._wasmCostumes = 0;
+        this.sprites.delete(sprite);
+        for (const clone of sprite.clones) {
+            if (clone instanceof WasmRenderedTarget) clone.forgetReach();
+        }
+    }
+
+    /** Handles of strings are about to be used for other strings. */
+    forgetCostumeNames () {
+        const {I32} = this.store;
+        for (const sprite of this.sprites) {
+            const start = (sprite._wasmCostumes + L.COSTUMES_NAMES) >>> 2;
+            I32.fill(0, start, start + ((L.COSTUME_NAMES * L.COSTUME_NAME_SIZE) >>> 2));
+        }
+    }
+
+    /**
+     * Write the size of a target's costume to memory.
+     * @param {any} target
+     */
+    loadCostume (target) {
+        const {sprite, currentCostume} = target;
+        const skin = this.renderer._allSkins[sprite.costumes[currentCostume].skinId];
+        const address = sprite._wasmCostumes + L.COSTUMES_FIRST + (currentCostume * L.COSTUME_SIZE);
+        const {F64, I32} = this.store;
+        const {size, rotationCenter} = skin;
+        F64[(address + L.COSTUME_WIDTH) >>> 3] = size[0];
+        F64[(address + L.COSTUME_HEIGHT) >>> 3] = size[1];
+        F64[(address + L.COSTUME_X) >>> 3] = rotationCenter[0] - (size[0] / 2);
+        F64[(address + L.COSTUME_Y) >>> 3] = rotationCenter[1] - (size[1] / 2);
+        I32[(address + L.COSTUME_VERSION) >>> 2] = this.skinVersion;
+    }
+
+    /**
+     * The part of _setCostume in the looks blocks that finds out which costume a text means.
+     * @param {any} target
+     * @param {string} text
+     * @returns {number} Argument for setCostume. NaN if nothing should happen.
+     */
+    findCostume (target, text) {
+        const index = target.getCostumeIndexByName(text);
+        if (index !== -1) return index;
+        if (Number.isNaN(Number(text)) || Cast.isWhiteSpace(text)) return NaN;
+        return Number(text) - 1;
+    }
+
+    /**
+     * Find out whether WebAssembly can change a target by itself.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareSimple (target, address) {
+        const {I32} = this.store;
+        if (I32[(address + L.TARGET_SIMPLE) >>> 2] !== 0) return true;
+        const drawable = target._drawable;
+        if (
+            !this.canMove ||
+            target.isStage ||
+            target.dragging ||
+            target.onTargetVisualChange ||
+            // This finds functions that were replaced for this target only.
+            isPatched(target, TARGET_FUNCTIONS) ||
+            !drawable ||
+            typeof drawable.getFenceReach !== 'function'
+        ) {
+            return false;
+        }
+        if (target.onTargetMoved && !this.preparePen(target, address)) return false;
+
+        drawable.fenceReachListener = target;
+        I32[(address + L.TARGET_SIMPLE) >>> 2] = 1;
+
+        // Extensions can show something else instead of the costume.
+        const costume = target.sprite.costumes[target.currentCostume];
+        const skin = costume && this.renderer._allSkins[costume.skinId];
+        if (this.canFence && skin && drawable._skin === skin && !this.hasUnusualSkins(target.sprite)) {
+            I32[(address + L.TARGET_COSTUMES) >>> 2] = this.getCostumes(target.sprite);
+        }
+        return true;
+    }
+
+    /**
+     * @param {any} sprite
+     * @returns {boolean} true if a costume can't be handled in WebAssembly
+     */
+    hasUnusualSkins (sprite) {
+        if (sprite._wasmCostumes) return false;
+        for (const {skinId} of sprite.costumes) {
+            const skin = this.renderer._allSkins[skinId];
+            if (!skin || !this.renderer.hasNormalFenceBounds(skin)) return true;
+        }
+        return false;
     }
 
     /**
@@ -277,25 +463,10 @@ class Motion {
      * @returns {boolean} false if it can't
      */
     prepareReach (target, address) {
+        if (!this.prepareSimple(target, address)) return false;
         const {F64} = this.store;
         if (F64[(address + L.TARGET_REACH_X) >>> 3] !== -Infinity) return true;
-        const drawable = target._drawable;
-        if (
-            !this.canMove ||
-            target.isStage ||
-            target.dragging ||
-            target.onTargetVisualChange ||
-            // This finds functions that were replaced for this target only.
-            target.setXY !== RenderedTarget.prototype.setXY ||
-            !drawable ||
-            typeof drawable.getFenceReach !== 'function'
-        ) {
-            return false;
-        }
-        if (target.onTargetMoved && !this.preparePen(target, address)) return false;
-
-        drawable.fenceReachListener = target;
-        const reach = this.fencing ? drawable.getFenceReach() : Infinity;
+        const reach = this.fencing ? target._drawable.getFenceReach() : Infinity;
         F64[(address + L.TARGET_REACH_X) >>> 3] = this.right + reach;
         F64[(address + L.TARGET_REACH_Y) >>> 3] = this.top + reach;
         return reach !== -Infinity;
@@ -308,21 +479,33 @@ class Motion {
      * @returns {boolean} false if it can't
      */
     prepareFence (target, address) {
+        if (!this.checkPlace(target, address) || !target._drawable.getFenceShape(this.fenceShape)) return false;
+        const {F64, I32} = this.store;
+        for (let i = 0; i < 4; i++) F64[((address + L.FENCE_WIDTH) >>> 3) + i] = this.fenceShape[i];
+        I32[(address + L.FENCE_READY) >>> 2] = 1;
+        return true;
+    }
+
+    /**
+     * Fencing starts from where the Drawable is. Something could have moved it without changing the target.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} true if the Drawable is where it should be. Remembered in TARGET_IN_PLACE.
+     */
+    checkPlace (target, address) {
+        const {I32} = this.store;
+        if (I32[(address + L.TARGET_IN_PLACE) >>> 2] !== 0) return true;
         const drawable = target._drawable;
         if (!this.canFence || drawable._highQuality !== this.highQuality) return false;
-        // Fencing starts from where the Drawable is. Something could have moved it without changing the target.
         const position = drawable._position;
         const round = this.highQuality ? Math.fround : Math.round;
         if (
             position[0] !== Math.fround(round(target.x)) ||
-            position[1] !== Math.fround(round(target.y)) ||
-            !drawable.getFenceShape(this.fenceShape)
+            position[1] !== Math.fround(round(target.y))
         ) {
             return false;
         }
-        const {F64, I32} = this.store;
-        for (let i = 0; i < 4; i++) F64[((address + L.FENCE_WIDTH) >>> 3) + i] = this.fenceShape[i];
-        I32[(address + L.FENCE_READY) >>> 2] = 1;
+        I32[(address + L.TARGET_IN_PLACE) >>> 2] = 1;
         return true;
     }
 
@@ -387,6 +570,7 @@ const helpers = {
             motion.flush();
             const self = target(T);
             if (motion.prepareReach(self, T)) {
+                motion.checkPlace(self, T);
                 if (
                     Math.abs(x) <= store.F64[(T + L.TARGET_REACH_X) >>> 3] &&
                     Math.abs(y) <= store.F64[(T + L.TARGET_REACH_Y) >>> 3]
@@ -406,7 +590,7 @@ const helpers = {
             const {motion} = store;
             motion.flush();
             const self = target(T);
-            if (motion.prepareReach(self, T)) return 1;
+            if (motion.prepareSimple(self, T)) return 1;
             self.setDirection(direction);
             return 0;
         }
@@ -421,6 +605,86 @@ const helpers = {
             F64[(T + L.TARGET_TURNED) >>> 3] = direction;
             F64[(T + L.TARGET_COS) >>> 3] = Math.cos(radians);
             F64[(T + L.TARGET_SIN) >>> 3] = Math.sin(radians);
+        }
+    },
+
+    // Same. Only returns 1 if the costumes are in memory as well.
+    setCostumeSlow: {
+        params: 'if', result: 'i',
+        make: ({store, target}) => (T, index) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T) && store.I32[(T + L.TARGET_COSTUMES) >>> 2] !== 0) return 1;
+            self.setCostume(index);
+            return 0;
+        }
+    },
+    setSizeSlow: {
+        params: 'if', result: 'i',
+        make: ({store, target}) => (T, size) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T) && store.I32[(T + L.TARGET_COSTUMES) >>> 2] !== 0) return 1;
+            self.setSize(size);
+            return 0;
+        }
+    },
+    setEffectSlow: {
+        params: 'iif', result: 'i',
+        make: ({store, target}) => (T, effect, value) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T)) return 1;
+            self.setEffect(EFFECTS[effect], value);
+            return 0;
+        }
+    },
+    // The value of an effect that WebAssembly didn't change since the last flush()
+    getEffect: {
+        params: 'ii', result: 'f',
+        make: ({target}) => (T, effect) => target(T).effects[EFFECTS[effect]]
+    },
+    loadCostume: {
+        params: 'i', result: '',
+        make: ({store, target}) => T => store.motion.loadCostume(target(T))
+    },
+    // Switch to a costume that is not a number. Returns 0 if it was done, 1 if RESULT is the argument for setCostume.
+    // place is where the name can be remembered, or 0.
+    costumeByName: {
+        params: 'ii', result: 'i',
+        make: ({store, target, runtime, arg}) => (T, place) => {
+            const {motion, I32, F64} = store;
+            const self = target(T);
+            const costume = arg(0);
+            const isText = store.U32[(L.ARGS + 4) >>> 2] === L.TAG_STRING;
+            if (isText && motion.canMove) {
+                const index = motion.findCostume(self, costume);
+                if (index === index) {
+                    F64[L.RESULT >>> 3] = index;
+                    if (place !== 0) {
+                        I32[place >>> 2] = I32[L.ARGS >>> 2];
+                        F64[(place + 8) >>> 3] = index;
+                    }
+                    return 1;
+                }
+            }
+            motion.flush();
+            runtime.ext_scratch3_looks._setCostume(self, costume);
+            return 0;
+        }
+    },
+    // Calculate a part of the Drawable's rotation matrix
+    rotated: {
+        params: 'if', result: '',
+        make: ({store}) => (T, direction) => {
+            // See Drawable._calculateTransform
+            const rotation = (270 - direction) * Math.PI / 180;
+            store.F64[(T + L.TARGET_ROTATED) >>> 3] = direction;
+            store.F32[(T + L.ROTATION_COS) >>> 2] = Math.cos(rotation);
+            store.F32[(T + L.ROTATION_SIN) >>> 2] = Math.sin(rotation);
         }
     },
 
@@ -442,18 +706,6 @@ const helpers = {
             pen._setPenColorToColor(color, target);
         })
     },
-    // For colors that are not numbers. Same as in _setPenColorToColor.
-    penColorToNumber: {
-        params: '', result: 'f',
-        make: ({arg}) => () => {
-            const color = arg(0);
-            if (typeof color === 'string' && color.charCodeAt(0) === 35 /* # */) {
-                const rgb = Color.hexToRgb(color);
-                return rgb ? Color.rgbToDecimal(rgb) : 0;
-            }
-            return Cast.toNumber(color);
-        }
-    },
     penSetParamSlow: {
         params: 'ifii', result: '',
         make: ({store}) => (T, value, isChange, param) => store.motion.runPen(T, (pen, target) => {
@@ -472,5 +724,6 @@ const helpers = {
 module.exports = {
     Motion,
     PEN_PARAMS,
+    EFFECTS,
     helpers
 };
