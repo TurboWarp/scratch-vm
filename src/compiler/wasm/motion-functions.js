@@ -2,7 +2,7 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const {I32, F64, VOID, op} = require('./encoder');
-const {storeArg} = require('./functions');
+const {storeArg} = require('./values');
 const {PEN_PARAMS} = require('./motion');
 const L = require('./layout');
 

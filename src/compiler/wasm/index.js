@@ -676,7 +676,9 @@ const compileToWasm = (thread, ir) => {
             log.info(`wasm: compiling to JavaScript instead because of ${e.message}`);
             return null;
         }
-        throw e;
+        // A mistake in here. The script can still run as JavaScript.
+        log.error('wasm: compiling to JavaScript instead because of an error', e);
+        return null;
     }
 
     const {sites} = generator;
