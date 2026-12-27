@@ -397,6 +397,12 @@ const functions = {
             const entry = f.local(I32);
             const start = new Label();
             const done = new Label();
+            const lookUp = [
+                op.get(entry), op.i32load(), op.get(handle), op.call(m.use('isSameName')),
+                op.if(VOID, [
+                    self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
+                ])
+            ];
             return [
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
@@ -412,13 +418,14 @@ const functions = {
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES),
                     op.get(hash), op.get(hash), op.i32(16), op.i32shru, op.i32xor,
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES_MASK), op.i32and,
-                    op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.tee(entry),
+                    op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.set(entry),
 
-                    op.i32load(), op.if(VOID, [
-                        op.get(entry), op.i32load(), op.get(handle), op.call(m.use('isSameName')),
-                        op.if(VOID, [
-                            self, op.get(entry), op.f64load(8), op.call(m.use('setCostume')), op.return
-                        ])
+                    // Each name has two places. Sprites often switch between two costumes again and again.
+                    op.get(entry), op.i32load(),
+                    op.if(VOID, [
+                        lookUp,
+                        op.get(entry), op.i32(L.COSTUME_NAME_SIZE), op.i32add, op.tee(entry), op.i32load(),
+                        op.if(VOID, lookUp)
                     ])
                 ]),
                 storeArg(0, op.get(1)),

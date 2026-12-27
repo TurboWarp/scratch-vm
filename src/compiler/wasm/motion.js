@@ -412,7 +412,8 @@ class Motion {
         const names = L.COSTUMES_FIRST + (count * L.COSTUME_SIZE);
         // A power of 2 with a lot of space left
         const nameCount = 1 << Math.max(4, Math.min(12, 33 - Math.clz32(count)));
-        const size = names + (nameCount * L.COSTUME_NAME_SIZE);
+        // The last name also needs a second place
+        const size = names + ((nameCount + 1) * L.COSTUME_NAME_SIZE);
         const address = store.alloc(size);
         store.I32.fill(0, address >>> 2, (address + size) >>> 2);
         store.I32[(address + L.COSTUMES_COUNT) >>> 2] = count;
@@ -473,7 +474,7 @@ class Motion {
         const {I32} = this.store;
         for (const sprite of this.sprites) {
             const start = I32[(sprite._wasmCostumes + L.COSTUMES_NAMES) >>> 2] >>> 2;
-            const nameCount = I32[(sprite._wasmCostumes + L.COSTUMES_NAMES_MASK) >>> 2] + 1;
+            const nameCount = I32[(sprite._wasmCostumes + L.COSTUMES_NAMES_MASK) >>> 2] + 2;
             I32.fill(0, start, start + (nameCount * (L.COSTUME_NAME_SIZE >>> 2)));
             const count = I32[(sprite._wasmCostumes + L.COSTUMES_COUNT) >>> 2];
             const first = sprite._wasmCostumes + L.COSTUMES_FIRST + L.COSTUME_NAME;
