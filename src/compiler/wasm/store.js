@@ -51,16 +51,29 @@ const createMemory = () => {
 const chunkSize = index => L.CHUNK_SIZE * (2 ** index);
 
 /**
- * Replaces Variable for scalars that WebAssembly uses. The value is in the store's memory.
+ * @param {any} variable
+ * @returns {any} The properties that a normal variable has
+ */
+const variableToJSON = variable => {
+    const {id, name, type, isCloud} = variable;
+    return {id, name, type, isCloud, value: variable.peek()};
+};
+
+/**
+ * Replaces Variable for scalars that WebAssembly uses. The value is in the store's memory while there is an address.
  */
 class WasmScalar extends Variable {
     // @ts-ignore
     get value () {
-        return this._address === 0 ? this._value : this._store.read(this._address);
+        return this._address ? this._store.read(this._address) : this._value;
     }
     set value (value) {
-        if (this._address === 0) this._value = value;
-        else this._store.write(this._address, value);
+        if (this._address) this._store.write(this._address, value);
+        else this._value = value;
+    }
+
+    toJSON () {
+        return variableToJSON(this);
     }
 }
 
@@ -69,6 +82,8 @@ class WasmScalar extends Variable {
  * Reading .value moves them to an array. The next WebAssembly that needs an item moves them back.
  */
 class WasmList extends Variable {
+    // _array is null while the items are in the store's memory.
+
     // @ts-ignore
     get value () {
         if (this._array === null) this._store.moveListToJS(this);
@@ -86,12 +101,11 @@ class WasmList extends Variable {
     peek () {
         return this._array === null ? this._store.readList(this._address) : this._array;
     }
-}
 
-class PlainVariable extends Variable {}
-// Variable.createSibling() uses the constructor
-Object.defineProperty(WasmScalar.prototype, 'constructor', {value: PlainVariable, configurable: true});
-Object.defineProperty(WasmList.prototype, 'constructor', {value: PlainVariable, configurable: true});
+    toJSON () {
+        return variableToJSON(this);
+    }
+}
 
 /**
  * Where a sprite's variables are, relative to each of its targets.
@@ -594,15 +608,17 @@ class Store {
      */
     attachVariable (variable, address) {
         const value = variable.value;
-        // Take away its own .value so that the one from the class gets used
-        delete variable.value;
         const isList = variable.type === Variable.LIST_TYPE;
-        Object.setPrototypeOf(variable, isList ? WasmList.prototype : WasmScalar.prototype);
-        Object.defineProperties(variable, {
-            _store: {value: this, writable: true, configurable: true},
-            _address: {value: address, writable: true, configurable: true},
-            [isList ? '_array' : '_value']: {value: null, writable: true, configurable: true}
-        });
+        const newClass = isList ? WasmList : WasmScalar;
+        if (!(variable instanceof newClass)) {
+            // Variables of clones already are, because they use the class of the variable that they are a copy of. That
+            // matters because this is slow.
+            // Take away its own .value so that the one from the class gets used.
+            delete variable.value;
+            Object.setPrototypeOf(variable, newClass.prototype);
+        }
+        variable._store = this;
+        variable._address = address;
         if (isList) {
             const owner = this.freeLists.length > 0 ? /** @type {number} */ (this.freeLists.pop()) : this.lists.length;
             this.lists[owner] = variable;
@@ -665,10 +681,12 @@ class Store {
         this.I32[(address + L.TARGET_INDEX) >>> 2] = index;
         Object.defineProperty(target, '_wasmMemory', {value: memory, writable: true, configurable: true});
 
-        for (const id of Object.keys(target.variables)) {
-            if (target.variables[id].type !== Variable.BROADCAST_MESSAGE_TYPE) this.addVariable(memory, id);
-        }
         for (const slot of layout.slots.values()) this.attachSlot(memory, slot);
+        for (const id of Object.keys(target.variables)) {
+            if (!memory.variables.has(id) && target.variables[id].type !== Variable.BROADCAST_MESSAGE_TYPE) {
+                this.addVariable(memory, id);
+            }
+        }
         return memory;
     }
 

@@ -218,6 +218,24 @@ test('variables of clones', () => {
     assert.strictEqual(original.variables.a.value, 1);
 });
 
+test('copies of variables', () => {
+    const store = makeStore();
+    const target = makeTarget({a: 'text', list: [1, 'b']});
+    store.getTarget(target);
+    store.moveListToWasm(target.variables.list._address);
+    for (const [id, value] of [['a', 'text'], ['list', [1, 'b']]]) {
+        const original = target.variables[id];
+        const copy = Variable.createSibling(original, id, id, original.type, false);
+        assert.deepStrictEqual(copy.value, id === 'a' ? 0 : []);
+        copy.value = 'something else';
+        assert.strictEqual(copy.value, 'something else');
+        assert.deepStrictEqual(original.value, value);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(original)), {
+            id, name: id, type: original.type, isCloud: false, value
+        });
+    }
+});
+
 test('variables that are replaced', () => {
     const store = makeStore();
     const sprite = {};
