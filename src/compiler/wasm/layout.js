@@ -124,8 +124,13 @@ module.exports = {
     TOUCHING_HULL: 2452,
     /** i32: how many pixels WebAssembly is allowed to look at */
     TOUCHING_MAX_AREA: 2456,
-    /** f64[21] */
+    /** f64[25] */
     TOUCHING_NUMBERS: 2464,
+    /** i32: address of the first TOUCHING_LAYER, top first, and the end. 0 if WebAssembly can't find out colors. */
+    TOUCHING_LAYERS: 2664,
+    TOUCHING_LAYERS_END: 2668,
+    /** i32: code of the color where nothing is */
+    TOUCHING_BACKGROUND: 2672,
     /** f64[3]: for legacy pen blocks */
     HSV: 2224,
     /** f64[3]: result of hsvFactors for hsvToColor */
@@ -140,6 +145,25 @@ module.exports = {
     COS_CACHE: 4096 + (1280 * 8) + (72 * 8) + 1024,
     TRIG_CACHE_BITS: 6,
     HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048,
+
+    // Something that a sprite can touch
+    /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */
+    LAYER_OUTER: 0,
+    /** f64[4]: the bounds that blocks use, which can be a bit too small */
+    LAYER_BOUNDS: 32,
+    /** f64[6]: inverse matrix */
+    LAYER_MATRIX: 64,
+    /** f64: what the ghost effect multiplies colors with */
+    LAYER_GHOST: 112,
+    /** i32: address of the colors, four bytes per pixel */
+    LAYER_DATA: 120,
+    LAYER_COLUMNS: 124,
+    LAYER_ROWS: 128,
+    /** i32: 0 or 1 */
+    LAYER_KNOWN: 132,
+    LAYER_HAS_GHOST: 136,
+    LAYER_PREMULTIPLIED: 140,
+    LAYER_SIZE: 144,
 
     // Paused scripts. What the functions of the script saved comes after this header.
     /** i32: index in Store.table */
