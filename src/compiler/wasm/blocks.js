@@ -38,6 +38,7 @@ const MAX_EAGER_LENGTH = 2000;
  * @property {boolean} [notStage] Does nothing in the stage
  * @property {boolean} [ignoresMotion] Doesn't use Drawables, the pen layer, or runtime.redrawRequested, so it can run
  *   without Motion.flush()
+ * @property {boolean} [moves] Changes sprites or the pen, which can run code from extensions that listen for that
  * @property {(env: any) => Function} make The function gets the target's address and then the arguments
  */
 
@@ -698,6 +699,10 @@ for (const [opcode, definition] of Object.entries(inputs)) {
         opcode !== InputOpcode.SENSING_TOUCHING_COLOR &&
         opcode !== InputOpcode.SENSING_COLOR_TOUCHING_COLOR
     );
+}
+
+for (const [opcode, definition] of Object.entries(stacked)) {
+    definition.moves = /^(motion|looks|pen)[._]/.test(opcode);
 }
 
 Object.assign(helpers, motion.helpers, sensing.helpers);

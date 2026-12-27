@@ -62,6 +62,19 @@ const MOVED_PROPERTIES = [
     'onTargetVisualChange'
 ];
 
+/** What WebAssembly does by itself instead of calling these */
+const MOVING_FUNCTIONS = [
+    'setXY',
+    'setDirection',
+    'setSize',
+    'setCostume',
+    'setEffect',
+    'clearEffects',
+    'setVisible',
+    'emitVisualChange',
+    '_getRenderedDirectionAndScale'
+];
+
 class WasmRenderedTarget extends RenderedTarget {
     /**
      * @override
@@ -87,6 +100,13 @@ class WasmRenderedTarget extends RenderedTarget {
         this._movedListener = null;
         /** @type {Function|null} */
         this._visualListener = null;
+        /**
+         * Parts of the pen state if it is in memory, see attachPenState
+         * @type {any}
+         */
+        this._penAttributes = null;
+        /** @type {any} */
+        this._penColor = null;
         this._rotationStyle = '';
     }
 
@@ -136,6 +156,13 @@ class WasmRenderedTarget extends RenderedTarget {
         I32[(this._address + L.TARGET_SIMPLE) >>> 2] = 0;
         I32[(this._address + L.TARGET_COSTUMES) >>> 2] = 0;
         I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
+        I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
+    }
+
+    noteForeignCode () {
+        const {runtime} = this;
+        if (runtime.wasmStore) runtime.wasmStore.motion.noteForeignCode();
+        else runtime.wasmHasForeignCode = true;
     }
 
     /** The next position that might have to be fenced needs Drawable.getFenceShape() again. */
@@ -154,7 +181,24 @@ class WasmRenderedTarget extends RenderedTarget {
      * Called by scratch-render's Drawable
      */
     onDirectionChanged () {
-        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetFence();
+        // Extensions can do this without changing the direction of the target.
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetReach();
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onPositionChanged () {
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetPlace();
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onStampChanged () {
+        if (!this.runtime.wasmStore.motion.isFlushing) {
+            this._memory.I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
+        }
     }
 
     /** The Drawable might be somewhere else now. */
@@ -246,6 +290,8 @@ class WasmRenderedTarget extends RenderedTarget {
     set onTargetMoved (listener) {
         this._memory.I32[(this._address + L.TARGET_LISTENER) >>> 2] = listener ? 1 : 0;
         if (listener && listener !== this._movedListener) {
+            const pen = this.runtime.ext_pen;
+            if (!pen || listener !== pen._originalOnTargetMoved) this.noteForeignCode();
             this._movedListener = listener;
             this._memory.I32[(this._address + L.PEN_READY) >>> 2] = 0;
         }
@@ -258,6 +304,10 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set onTargetVisualChange (listener) {
         this._visualListener = listener;
+        if (listener) {
+            const looks = this.runtime.ext_scratch3_looks;
+            if (!looks || listener !== looks._onTargetChanged) this.noteForeignCode();
+        }
         this.forgetReach();
     }
 
@@ -292,170 +342,210 @@ class WasmRenderedTarget extends RenderedTarget {
         if (stateId === 'Scratch.pen') {
             this._memory.I32[(this._address + L.PEN_READY) >>> 2] = 0;
             if (this.onTargetMoved) this.forgetReach();
+            const old = this.getCustomState(stateId);
+            if (old && old !== newValue && isPenStateAttached(this, old)) detachPenState(old);
         }
         if (stateId === 'Scratch.looks') this.forgetBubble();
         super.setCustomState(stateId, newValue);
     }
 }
 
-/**
- * Same interface as the penAttributes of a normal pen state.
- */
-class WasmPenAttributes {
-    /** @param {WasmRenderedTarget} target */
-    constructor (target) {
-        this._target = target;
-        /** @type {Float64Array|null} */
-        this._color4f = null;
-    }
-
-    get diameter () {
-        const {_memory, _address} = this._target;
-        return _memory.F64[(_address + L.PEN_DIAMETER) >>> 3];
-    }
-    set diameter (value) {
-        const {_memory, _address} = this._target;
-        _memory.F64[(_address + L.PEN_DIAMETER) >>> 3] = value;
-    }
-
-    // Extensions can also write to items of this.
-    get color4f () {
-        const {_memory, _address} = this._target;
-        const {buffer} = _memory.F64;
-        const start = _address + L.PEN_COLOR4F;
-        const old = this._color4f;
-        if (old !== null && old.buffer === buffer && old.byteOffset === start) return old;
-        this._color4f = new Float64Array(buffer, start, 4);
-        return this._color4f;
-    }
-    set color4f (values) {
-        this.color4f.set(values);
-    }
-
-    toJSON () {
-        return {
-            color4f: Array.from(this.color4f),
-            diameter: this.diameter
-        };
-    }
+// Extensions replace these functions for all targets or for a single one, at any time. This finds out right away if it's
+// a single one. motion.js looks for the others.
+for (const name of MOVING_FUNCTIONS) {
+    Object.defineProperty(WasmRenderedTarget.prototype, name, {
+        get: () => /** @type {any} */ (RenderedTarget.prototype)[name],
+        set (value) {
+            Object.defineProperty(this, name, {value, writable: true, enumerable: true, configurable: true});
+            if (this === WasmRenderedTarget.prototype) return;
+            this.forgetReach();
+            this.noteForeignCode();
+        },
+        configurable: true
+    });
 }
 
+/** The target that a pen state, its penAttributes, or its color4f is attached to */
+const OWNER = Symbol('wasm.owner');
+
 /**
- * Replaces the pen state from the pen extension. The state itself is in the memory of its target.
+ * Calculate what "set pen color to" left out. Same as cacheColor() in the pen extension.
+ * @param {WasmRenderedTarget} target
  */
-class WasmPenState {
-    /**
-     * @param {WasmRenderedTarget} target
-     * @param {any} state Copied to the target's memory
-     */
-    constructor (target, state) {
-        this._target = target;
-        this.penAttributes = new WasmPenAttributes(target);
-        target._memory.I32[(target._address + L.PEN_IS_LAZY) >>> 2] = 0;
-        this.penDown = state.penDown;
-        this.color = state.color;
-        this.saturation = state.saturation;
-        this.brightness = state.brightness;
-        this.transparency = state.transparency;
-        this._shade = state._shade;
-        this.penAttributes.color4f = state.penAttributes.color4f;
-        this.penAttributes.diameter = state.penAttributes.diameter;
-    }
+const calculatePenColor = ({_memory: {F64, I32}, _address: address}) => {
+    if (I32[(address + L.PEN_IS_LAZY) >>> 2] === 0) return;
+    const source = I32[(address + L.PEN_SOURCE) >>> 2];
+    const {h, s, v} = Color.rgbToHsv({r: (source >> 16) & 255, g: (source >> 8) & 255, b: source & 255});
+    I32[(address + L.PEN_IS_LAZY) >>> 2] = 0;
+    F64[(address + L.PEN_COLOR) >>> 3] = (h / 360) * 100;
+    F64[(address + L.PEN_SATURATION) >>> 3] = s * 100;
+    F64[(address + L.PEN_BRIGHTNESS) >>> 3] = v * 100;
+    F64[(address + L.PEN_SHADE) >>> 3] = v * 100 / 2;
+};
 
-    /**
-     * @param {number} property Offset
-     * @returns {number}
-     */
-    _read (property) {
-        const {_memory, _address} = this._target;
-        if (_memory.I32[(_address + L.PEN_IS_LAZY) >>> 2] !== 0) this._calculate();
-        return _memory.F64[(_address + property) >>> 3];
-    }
+/**
+ * @param {number} offset
+ * @param {boolean} canBeLazy true for what "set pen color to" changes. It does nothing if PEN_IS_LAZY is set and the color
+ * is the same as before.
+ * @returns {PropertyDescriptor}
+ */
+const penNumber = (offset, canBeLazy) => ({
+    get () {
+        /** @type {WasmRenderedTarget} */
+        const target = this[OWNER];
+        if (canBeLazy) calculatePenColor(target);
+        return target._memory.F64[(target._address + offset) >>> 3];
+    },
+    set (value) {
+        /** @type {WasmRenderedTarget} */
+        const target = this[OWNER];
+        if (canBeLazy) calculatePenColor(target);
+        target._memory.F64[(target._address + offset) >>> 3] = value;
+    },
+    enumerable: true,
+    configurable: true
+});
 
-    /**
-     * @param {number} property Offset
-     * @param {number} value
-     */
-    _write (property, value) {
-        const {_memory, _address} = this._target;
-        if (_memory.I32[(_address + L.PEN_IS_LAZY) >>> 2] !== 0) this._calculate();
-        _memory.F64[(_address + property) >>> 3] = value;
-    }
+/** Items of color4f. This is still the same array. */
+const COLOR_PROPERTIES = Object.fromEntries([0, 1, 2, 3].map(i => [i, penNumber(L.PEN_COLOR4F + (i * 8), false)]));
 
-    /**
-     * Calculate what "set pen color to" left out. Same as cacheColor() in the pen extension.
-     */
-    _calculate () {
-        const {_memory, _address} = this._target;
-        const source = _memory.I32[(_address + L.PEN_SOURCE) >>> 2];
-        const {h, s, v} = Color.rgbToHsv({r: (source >> 16) & 255, g: (source >> 8) & 255, b: source & 255});
-        _memory.I32[(_address + L.PEN_IS_LAZY) >>> 2] = 0;
-        const {F64} = _memory;
-        F64[(_address + L.PEN_COLOR) >>> 3] = (h / 360) * 100;
-        F64[(_address + L.PEN_SATURATION) >>> 3] = s * 100;
-        F64[(_address + L.PEN_BRIGHTNESS) >>> 3] = v * 100;
-        F64[(_address + L.PEN_SHADE) >>> 3] = v * 100 / 2;
-    }
+/** @type {Record<string, PropertyDescriptor>} */
+const ATTRIBUTE_PROPERTIES = {
+    color4f: {
+        get () {
+            return this[OWNER]._penColor;
+        },
+        set (value) {
+            /** @type {WasmRenderedTarget} */
+            const target = this[OWNER];
+            if (value === target._penColor) return;
+            detach(target._penColor, COLOR_PROPERTIES);
+            target._penColor = value;
+            attach(target, value, COLOR_PROPERTIES);
+        },
+        enumerable: true,
+        configurable: true
+    },
+    diameter: penNumber(L.PEN_DIAMETER, false)
+};
 
-    get penDown () {
-        const {_memory, _address} = this._target;
-        return _memory.I32[(_address + L.PEN_DOWN) >>> 2] !== 0;
+/** @type {Record<string, PropertyDescriptor>} */
+const PEN_PROPERTIES = {
+    penDown: {
+        get () {
+            const {_memory, _address} = this[OWNER];
+            return _memory.I32[(_address + L.PEN_DOWN) >>> 2] !== 0;
+        },
+        set (value) {
+            const {_memory, _address} = this[OWNER];
+            _memory.I32[(_address + L.PEN_DOWN) >>> 2] = value ? 1 : 0;
+        },
+        enumerable: true,
+        configurable: true
+    },
+    color: penNumber(L.PEN_COLOR, true),
+    saturation: penNumber(L.PEN_SATURATION, true),
+    brightness: penNumber(L.PEN_BRIGHTNESS, true),
+    transparency: penNumber(L.PEN_TRANSPARENCY, true),
+    _shade: penNumber(L.PEN_SHADE, true),
+    penAttributes: {
+        get () {
+            return this[OWNER]._penAttributes;
+        },
+        set (value) {
+            /** @type {WasmRenderedTarget} */
+            const target = this[OWNER];
+            if (value === target._penAttributes) return;
+            detachAttributes(target);
+            attachAttributes(target, value);
+        },
+        enumerable: true,
+        configurable: true
     }
-    set penDown (value) {
-        const {_memory, _address} = this._target;
-        _memory.I32[(_address + L.PEN_DOWN) >>> 2] = value ? 1 : 0;
-    }
+};
 
-    get color () {
-        return this._read(L.PEN_COLOR);
+/**
+ * Replace properties of an object with accessors that use the memory of a target. The object stays the same, because
+ * extensions can keep it or add something to it.
+ * @param {WasmRenderedTarget} target
+ * @param {any} object
+ * @param {Record<string, PropertyDescriptor>} properties
+ */
+const attach = (target, object, properties) => {
+    const old = {...object};
+    Object.defineProperty(object, OWNER, {value: target, configurable: true});
+    for (const name in properties) {
+        Object.defineProperty(object, name, properties[name]);
+        object[name] = old[name];
     }
-    set color (value) {
-        this._write(L.PEN_COLOR, value);
-    }
+};
 
-    get saturation () {
-        return this._read(L.PEN_SATURATION);
+/**
+ * Make normal properties out of them again.
+ * @param {any} object
+ * @param {Record<string, PropertyDescriptor>} properties
+ */
+const detach = (object, properties) => {
+    for (const name of Object.keys(properties)) {
+        Object.defineProperty(object, name, {
+            value: object[name],
+            writable: true,
+            enumerable: true,
+            configurable: true
+        });
     }
-    set saturation (value) {
-        this._write(L.PEN_SATURATION, value);
-    }
+    delete object[OWNER];
+};
 
-    get brightness () {
-        return this._read(L.PEN_BRIGHTNESS);
-    }
-    set brightness (value) {
-        this._write(L.PEN_BRIGHTNESS, value);
-    }
+/**
+ * @param {WasmRenderedTarget} target
+ * @param {any} attributes
+ */
+const attachAttributes = (target, attributes) => {
+    target._penAttributes = attributes;
+    target._penColor = attributes.color4f;
+    attach(target, attributes.color4f, COLOR_PROPERTIES);
+    attach(target, attributes, ATTRIBUTE_PROPERTIES);
+};
 
-    get transparency () {
-        return this._read(L.PEN_TRANSPARENCY);
-    }
-    set transparency (value) {
-        this._write(L.PEN_TRANSPARENCY, value);
-    }
+/** @param {WasmRenderedTarget} target */
+const detachAttributes = target => {
+    const attributes = target._penAttributes;
+    detach(target._penColor, COLOR_PROPERTIES);
+    detach(attributes, ATTRIBUTE_PROPERTIES);
+};
 
-    get _shade () {
-        return this._read(L.PEN_SHADE);
-    }
-    set _shade (value) {
-        this._write(L.PEN_SHADE, value);
-    }
+/**
+ * Move a pen state from the pen extension to the memory of its target.
+ * @param {WasmRenderedTarget} target
+ * @param {any} state
+ */
+const attachPenState = (target, state) => {
+    if (state[OWNER] === target) return;
+    // Somebody gave the state of another target to this one.
+    if (state[OWNER]) detachPenState(state);
+    target._memory.I32[(target._address + L.PEN_IS_LAZY) >>> 2] = 0;
+    attachAttributes(target, state.penAttributes);
+    attach(target, state, PEN_PROPERTIES);
+};
 
-    // The pen extension clones states with this.
-    toJSON () {
-        return {
-            penDown: this.penDown,
-            color: this.color,
-            saturation: this.saturation,
-            brightness: this.brightness,
-            transparency: this.transparency,
-            _shade: this._shade,
-            penAttributes: this.penAttributes
-        };
-    }
-}
+/** @param {any} state */
+const detachPenState = state => {
+    const target = state[OWNER];
+    detachAttributes(target);
+    detach(state, PEN_PROPERTIES);
+};
+
+/**
+ * @param {any} target
+ * @param {any} state
+ * @returns {boolean} true if this pen state is in the memory of this target
+ */
+const isPenStateAttached = (target, state) => state[OWNER] === target;
 
 module.exports = {
     WasmRenderedTarget,
-    WasmPenState
+    MOVING_FUNCTIONS,
+    attachPenState,
+    isPenStateAttached
 };

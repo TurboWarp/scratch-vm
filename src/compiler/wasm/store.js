@@ -199,6 +199,8 @@ class Store {
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
+        // The entry for 0 looks as if it was already used. That is only wrong for cos.
+        this.F64[(L.COS_CACHE >>> 3) + 1] = 1;
         this.allocator = new Allocator(this);
         /** @type {any[]} Every list that is attached, by the number in LIST_OWNER */
         this.lists = [];
@@ -213,6 +215,8 @@ class Store {
         this.handlesInJS = [];
         /** @type {number[]} Handles that are never garbage */
         this.pinnedHandles = [];
+        /** @type {string|null} See updateNames() */
+        this.numericNames = null;
         /**
          * Ranges of unused handles that generated code doesn't have yet: end of the last one, its start, end of the
          * one before that, ...
@@ -281,8 +285,8 @@ class Store {
         this.restartAlways = false;
         /** Don't collect garbage before this many strings were made */
         this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
-        this.motion = new Motion(this);
         this.touching = new Touching(this);
+        this.motion = new Motion(this);
     }
 
     refreshViews () {
@@ -567,6 +571,47 @@ class Store {
             if (code < 256) return code;
         }
         return this.newHandle(string, length);
+    }
+
+    /**
+     * Find out which numbers are names of costumes or sounds. Blocks treat a number and its text differently if that text
+     * is a name. See STRING_IS_NUMBER in layout.js
+     */
+    updateNames () {
+        const names = [];
+        const add = ({name}) => {
+            const first = String(name).charCodeAt(0);
+            // - or 0 to 9
+            if ((first === 45 || (first >= 48 && first <= 57)) && String(+name) === name) names.push(name);
+        };
+        for (const target of this.runtime.targets) {
+            if (!target.isOriginal) continue;
+            target.sprite.costumes.forEach(add);
+            target.sprite.sounds.forEach(add);
+        }
+        const key = names.join();
+        if (key === this.numericNames) return;
+        this.numericNames = key;
+
+        const flags = (this.stringTable + L.STRING_FLAGS) >>> 2;
+        const step = 1 << (L.STRING_SHIFT - 2);
+        for (let handle = L.FIRST_FREE_HANDLE; handle < this.strings.length; handle++) {
+            this.U32[flags + (handle * step)] &= ~L.STRING_IS_NUMBER;
+        }
+        const taken = new Set(names);
+        for (let i = 0; i < L.SMALL_INTEGERS; i++) {
+            const at = flags + ((i < 10 ? i + 48 : i + L.HANDLE_INTEGERS) * step);
+            if (taken.delete(String(i))) {
+                this.U32[at] &= ~L.STRING_IS_NUMBER;
+            } else {
+                // Nothing looks at STRING_PARSED if it is a number.
+                const entry = (at << 2) - L.STRING_FLAGS;
+                this.F64[(entry + L.STRING_NUMBER) >>> 3] = i;
+                this.F64[(entry + L.STRING_COMPARE) >>> 3] = i;
+                this.U32[at] |= L.STRING_IS_NUMBER | L.STRING_PARSED;
+            }
+        }
+        this.I32[L.HAS_NUMERIC_NAMES >>> 2] = taken.size === 0 ? 0 : 1;
     }
 
     /**
@@ -980,23 +1025,28 @@ class Store {
      * Call this when no scripts are running.
      */
     cleanUp () {
-        this.motion.checkFunctions();
+        this.motion.beforeFrame();
         if (this.depth !== 0) return;
         if (this.targetsToFree.length > 0) {
             for (const memory of this.targetsToFree) {
                 if (memory.target._wasmMemory !== memory) continue;
-                // Running scripts of other sprites could still read the variables of a sprite that was deleted.
-                if (memory.target.isOriginal) continue;
+                if (memory.keep) {
+                    // Scripts of other sprites can still read everything except for lists.
+                    for (const [id, variable] of memory.variables) {
+                        if (variable.type !== Variable.LIST_TYPE) continue;
+                        this.detachVariable(variable);
+                        memory.variables.delete(id);
+                    }
+                    continue;
+                }
                 const index = this.I32[(memory.address + L.TARGET_INDEX) >>> 2];
                 // @ts-ignore
                 this.targets[index] = null;
                 this.freeTargets.push(index);
                 memory.target.detach();
                 for (const variable of memory.variables.values()) this.detachVariable(variable);
-                if (!memory.keep) {
-                    for (const chunk of memory.chunks) this.free(chunk);
-                    this.free(memory.address);
-                }
+                for (const chunk of memory.chunks) this.free(chunk);
+                this.free(memory.address);
                 memory.target._wasmMemory = null;
             }
             this.targetsToFree = [];
@@ -1130,6 +1180,21 @@ class Store {
     }
 
     /**
+     * Same as the function from mark.js, but doesn't need space in the memory.
+     * @param {number} start
+     * @param {number} end
+     * @param {Uint8Array} marks
+     */
+    markSlowly (start, end, marks) {
+        const {U32} = this;
+        const count = this.strings.length;
+        for (let i = start >>> 2; i < end >>> 2; i += 2) {
+            const tag = U32[i + 1];
+            if ((tag === L.TAG_STRING || tag === L.TAG_OBJECT) && U32[i] < count) marks[U32[i]] = 1;
+        }
+    }
+
+    /**
      * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
      * characters move.
      */
@@ -1140,11 +1205,18 @@ class Store {
         const {marks, mark} = this;
         // Second half: marks that will be added to stableMarks
         const half = (count + 7) & ~7;
-        const marksInMemory = this.alloc(half * 2);
+        let marksInMemory = 0;
+        try {
+            marksInMemory = this.alloc(half * 2);
+        } catch (e) {
+            // The memory is full. This is when garbage collection is needed the most, so do it slowly.
+            log.warn('wasm: no space for finding garbage', e);
+        }
         let hasNewStable = false;
         // Not earlier, because the memory could have grown.
         const {U8, U32} = this;
-        U8.fill(0, marksInMemory, marksInMemory + count);
+        if (marksInMemory === 0) marks.fill(0);
+        else U8.fill(0, marksInMemory, marksInMemory + count);
         /** How many values were looked at */
         let scanned = 0;
         /**
@@ -1154,6 +1226,10 @@ class Store {
          */
         const markRange = (start, end, isStable = false) => {
             scanned += (end - start) >>> 3;
+            if (marksInMemory === 0) {
+                this.markSlowly(start, end, isStable ? this.stableMarks : marks);
+                return;
+            }
             if (isStable && !hasNewStable) {
                 hasNewStable = true;
                 U8.fill(0, marksInMemory + half, marksInMemory + (half * 2));
@@ -1173,13 +1249,13 @@ class Store {
         }
         markRange(L.RESULT, L.RESULT + 8);
         // What follows can make the memory grow.
-        marks.set(U8.subarray(marksInMemory, marksInMemory + count));
+        if (marksInMemory !== 0) marks.set(U8.subarray(marksInMemory, marksInMemory + count));
         if (hasNewStable) {
             const {stableMarks} = this;
             const from = marksInMemory + half;
             for (let i = 0; i < count; i++) stableMarks[i] |= U8[from + i];
         }
-        this.free(marksInMemory);
+        if (marksInMemory !== 0) this.free(marksInMemory);
         if (hasStableLists) {
             // Four at once
             const from = new Uint32Array(this.stableMarks.buffer, 0, marks.length >>> 2);
@@ -1205,19 +1281,20 @@ class Store {
         /** @type {number[]} */
         const ranges = [];
         const table = this.stringTable >>> 2;
-        const marks32 = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
-        let live = 0;
+        /** @type {number[]} */
+        const liveHandles = [];
+        const groups = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
         // Handles below FIRST_FREE_HANDLE are always in use.
         for (let handle = count - 1; handle >= L.FIRST_FREE_HANDLE;) {
             const end = handle + 1;
             while (marks[handle] === 0) {
-                // Four at once
-                if ((handle & 3) === 3 && marks32[handle >>> 2] === 0) handle -= 4;
+                // Most of them often are garbage. Handles below FIRST_FREE_HANDLE stop this.
+                if ((handle & 3) === 3 && groups[handle >>> 2] === 0) handle -= 4;
                 else handle--;
             }
             if (handle + 1 < end) ranges.push(end, handle + 1);
             for (; handle >= L.FIRST_FREE_HANDLE && marks[handle] === 1; handle--) {
-                live++;
+                liveHandles.push(handle);
                 const entry = table + (handle << (L.STRING_SHIFT - 2));
                 const characters = U32[entry + (L.STRING_CHARS >>> 2)];
                 if (characters !== 0) text.count(characters, U32[entry + (L.STRING_LENGTH >>> 2)]);
@@ -1230,7 +1307,8 @@ class Store {
         U32[L.FREE_RANGE >>> 2] = 0;
 
         const sparse = text.findSparse();
-        if (sparse !== null) this.moveCharacters(sparse);
+        if (sparse !== null) this.moveCharacters(sparse, liveHandles);
+        const live = liveHandles.length;
         text.finishCollection(sparse);
 
         // The time this takes should be small compared to what was done since the last time.
@@ -1246,22 +1324,17 @@ class Store {
     /**
      * Move the characters of all strings that are in some blocks.
      * @param {Uint8Array} sparse
+     * @param {number[]} handles
      */
-    moveCharacters (sparse) {
-        const {text, freeRanges} = this;
-        // Often most handles are not used, so go from one range of unused handles to the next one.
-        let end = this.strings.length;
-        for (let i = 0; i <= freeRanges.length; i += 2) {
-            const start = i < freeRanges.length ? freeRanges[i] : L.FIRST_FREE_HANDLE;
-            for (let handle = start; handle < end; handle++) {
-                const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
-                const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
-                if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;
-                const moved = text.move(characters, this.U32[entry + (L.STRING_LENGTH >>> 2)]);
-                this.U32[entry + (L.STRING_CHARS >>> 2)] = moved;
-                this.U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
-            }
-            end = freeRanges[i + 1];
+    moveCharacters (sparse, handles) {
+        const {text} = this;
+        for (const handle of handles) {
+            const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+            const characters = this.U32[entry + (L.STRING_CHARS >>> 2)];
+            if (characters === 0 || sparse[text.blockOf[characters >>> TextMemory.GRANULE_SHIFT]] === 0) continue;
+            const moved = text.move(characters, this.U32[entry + (L.STRING_LENGTH >>> 2)]);
+            this.U32[entry + (L.STRING_CHARS >>> 2)] = moved;
+            this.U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
         }
     }
 }

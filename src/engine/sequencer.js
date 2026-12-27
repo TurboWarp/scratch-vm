@@ -86,6 +86,7 @@ class Sequencer {
         // on the Runtime once per step (see Interpreter.as in Scratch 2
         // for original use of `currentMSecs`)
         this.runtime.updateCurrentMSecs();
+        if (this.runtime.wasmStore) this.runtime.wasmStore.updateInput();
         // Start counting toward WORK_TIME.
         this.timer.start();
         // Count of active threads.
@@ -115,13 +116,11 @@ class Sequencer {
             // Usually something requested a redraw already. If not, a lot of passes can follow.
             if (ranFirstTick && this._canUseScheduler()) {
                 const {scheduler} = this.runtime.wasmStore;
-                const time = this.timer.timeElapsed();
                 if (scheduler.run(threads, this.passLimit - passes, !this.runtime.turboMode)) {
                     passes += scheduler.passes;
                     if (scheduler.isIdle) break;
                     if (scheduler.index === -1) {
                         this.activeThread = null;
-                        scheduler.adjust(this.timer.timeElapsed() - time);
                         numActiveThreads = Infinity;
                         continue;
                     }

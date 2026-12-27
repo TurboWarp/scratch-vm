@@ -3,9 +3,14 @@ const assert = require('node:assert');
 const VM = require('../../src/index');
 const Sprite = require('../../src/sprites/sprite');
 const RenderedTarget = require('../../src/sprites/rendered-target');
-const {WasmRenderedTarget, WasmPenState} = require('../../src/compiler/wasm/target');
+const {WasmRenderedTarget, isPenStateAttached} = require('../../src/compiler/wasm/target');
 const {getStore} = require('../../src/compiler/wasm');
+const Mouse = require('../../src/io/mouse');
+const {block, variable, setVariable, flag, project} = require('../fixtures/wasm-compare');
 const L = require('../../src/compiler/wasm/layout');
+
+// runtime._step() uses this if there is a renderer.
+global.document = global.document || {hidden: false};
 
 /** Just enough of a renderer for moving and drawing lines */
 class TestRenderer {
@@ -13,6 +18,7 @@ class TestRenderer {
         this._xRight = 240;
         this._yTop = 180;
         this.useHighQualityRender = false;
+        this.skinVersion = 1;
         this._allDrawables = [];
         this._allSkins = [{renderQuality: 1}];
         this.lines = [];
@@ -23,11 +29,24 @@ class TestRenderer {
     createDrawable () {
         const drawable = {
             position: [0, 0],
+            _position: [0, 0],
+            _direction: 90,
+            _scale: [100, 100],
+            _skin: null,
+            enabledEffects: 0,
+            _uniforms: {},
+            _highQuality: false,
             reach: 10,
             getFenceReach: () => drawable.reach,
             isProvablyUnfenced: (x, y) => Math.abs(x) <= 240 + drawable.reach && Math.abs(y) <= 180 + drawable.reach,
             setPosition: (x, y) => {
-                drawable.position = [x, y];
+                drawable.position = drawable._position = [x, y];
+            },
+            setConvexHullDirty: () => {},
+            // Like a square with a side of 20
+            getFenceShape: shape => {
+                shape.set([drawable._scale[0] / 10, drawable._scale[1] / 10, 0, 0]);
+                return true;
             }
         };
         this._allDrawables.push(drawable);
@@ -36,12 +55,29 @@ class TestRenderer {
     createPenSkin () {
         return 0;
     }
-    updateDrawableSkinId () {}
+    updateDrawableSkinId (id, skinId) {
+        this._allDrawables[id]._skin = this._allSkins[skinId];
+    }
+    hasNormalFencing () {
+        return this.getFencedPositionOfDrawable === TestRenderer.prototype.getFencedPositionOfDrawable;
+    }
+    hasNormalFenceBounds () {
+        return true;
+    }
     updateDrawablePosition () {}
+    penClear () {}
+    draw () {}
+    updateDrawableDragging () {}
+    destroyDrawable () {}
+    destroySkin () {}
+    getCurrentSkinSize () {
+        return [40, 40];
+    }
     updateDrawableVisible () {}
     updateDrawableEffect () {}
-    updateDrawableDirectionScale (id, direction) {
-        this._allDrawables[id].direction = direction;
+    updateDrawableDirectionScale (id, direction, scale) {
+        this._allDrawables[id]._direction = direction;
+        this._allDrawables[id]._scale = scale;
     }
     getFencedPositionOfDrawable () {
         return [1, 2];
@@ -124,9 +160,11 @@ test('pen state', () => {
     const {address} = store.getTarget(target);
     pen._setPenColorToColor('#ff8000', target);
     const before = JSON.stringify(pen._getPenState(target));
+    assert.ok(!store.motion.preparePen(target, address), 'the quality of the pen layer is not known yet');
+    pen._getPenLayerID();
     assert.ok(store.motion.preparePen(target, address));
     const state = pen._getPenState(target);
-    assert.ok(state instanceof WasmPenState);
+    assert.ok(isPenStateAttached(target, state));
     assert.strictEqual(JSON.stringify(state), before);
     state.penAttributes.color4f[0] = 0.25;
     assert.strictEqual(state.penAttributes.color4f[0], 0.25);
@@ -134,7 +172,9 @@ test('pen state', () => {
 
     // An extension replaces it
     target.setCustomState('Scratch.pen', JSON.parse(before));
-    assert.ok(!(pen._getPenState(target) instanceof WasmPenState));
+    assert.ok(!isPenStateAttached(target, pen._getPenState(target)));
+    assert.ok(!isPenStateAttached(target, state));
+    assert.strictEqual(state.penAttributes.color4f[0], 0.25);
     assert.ok(store.motion.preparePen(target, address));
     assert.strictEqual(JSON.stringify(pen._getPenState(target)), before);
 
@@ -150,6 +190,8 @@ test('things that WebAssembly must not do by itself', () => {
     const store = getStore(runtime);
     const {address} = store.getTarget(target);
     const setXY = helper(runtime, 'setXYSlow');
+    renderer.hasNormalFencing = () => false;
+    store.motion.checkFunctions();
     assert.strictEqual(setXY(address, 5, 6), 1);
     assert.strictEqual(target.x, 0, 'left to WebAssembly');
 
@@ -268,4 +310,278 @@ test('names of costumes', () => {
     assert.strictEqual(remembered(), 0);
     load(address);
     assert.strictEqual(store.read(L.RESULT), 'other');
+});
+
+test('quality of the pen layer', () => {
+    const {runtime, renderer, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    renderer._allSkins.push({renderQuality: 2});
+    renderer.createPenSkin = () => 1;
+    helper(runtime, 'penSetSizeSlow')(address, 4, 0);
+    assert.strictEqual(store.I32[(address + L.PEN_READY) >>> 2], 0);
+    helper(runtime, 'penDownSlow')(address);
+    assert.strictEqual(store.I32[(address + L.PEN_READY) >>> 2], 1);
+    assert.strictEqual(store.F64[L.PEN_QUALITY >>> 3], 2);
+    assert.strictEqual(target.getCustomState('Scratch.pen').penAttributes.diameter, 4);
+});
+
+test('extensions can keep the pen state', () => {
+    const {runtime, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    const pen = runtime.ext_pen;
+    pen._getPenLayerID();
+    const state = pen._getPenState(target);
+    const {penAttributes} = state;
+    const {color4f} = penAttributes;
+    state.added = 42;
+    const before = JSON.stringify(state);
+    assert.ok(store.motion.preparePen(target, address));
+    assert.strictEqual(pen._getPenState(target), state);
+    assert.strictEqual(state.penAttributes, penAttributes);
+    assert.strictEqual(penAttributes.color4f, color4f);
+    assert.ok(Array.isArray(color4f));
+    assert.strictEqual(JSON.stringify(state), before);
+    assert.strictEqual(JSON.stringify({...state}), before);
+
+    store.alloc(store.memory.buffer.byteLength);
+    color4f[1] = 0.75;
+    assert.strictEqual(store.F64[(address + L.PEN_COLOR4F + 8) >>> 3], 0.75);
+    store.F64[(address + L.PEN_COLOR4F + 8) >>> 3] = 0.5;
+    assert.deepStrictEqual([...color4f], [0, 0.5, 1, 1]);
+    assert.strictEqual(color4f.length, 4);
+
+    const newColor = [1, 0, 0, 1];
+    penAttributes.color4f = newColor;
+    assert.strictEqual(penAttributes.color4f, newColor);
+    assert.strictEqual(store.F64[(address + L.PEN_COLOR4F) >>> 3], 1);
+    state.penAttributes = {color4f: [0, 0.25, 0, 1], diameter: 9};
+    assert.strictEqual(store.F64[(address + L.PEN_DIAMETER) >>> 3], 9);
+    assert.strictEqual(store.F64[(address + L.PEN_COLOR4F + 8) >>> 3], 0.25);
+    assert.deepStrictEqual(penAttributes, {color4f: [1, 0, 0, 1], diameter: 1});
+});
+
+test('functions that are replaced after sprites have moved', () => {
+    const {runtime, renderer, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    const setXY = helper(runtime, 'setXYSlow');
+    const reach = () => store.F64[(address + L.TARGET_REACH_X) >>> 3];
+    assert.strictEqual(setXY(address, 5, 6), 1);
+    assert.strictEqual(setXY(address, 1000, 6), 2);
+    assert.strictEqual(store.I32[(address + L.FENCE_READY) >>> 2], 1);
+
+    // For all sprites
+    renderer.getFencedPositionOfDrawable = () => [27, 0];
+    store.motion.checkFunctions();
+    assert.strictEqual(store.I32[(address + L.FENCE_READY) >>> 2], 0);
+    assert.strictEqual(setXY(address, 1000, 6), 0);
+    assert.strictEqual(target.x, 27);
+    assert.strictEqual(setXY(address, 5, 6), 1);
+    assert.notStrictEqual(reach(), -Infinity);
+    assert.ok(!runtime.wasmHasForeignCode);
+
+    // For one sprite. This is noticed right away.
+    target.setXY = function (x, y) {
+        this.x = x + 1;
+        this.y = y;
+    };
+    assert.ok(runtime.wasmHasForeignCode);
+    assert.strictEqual(reach(), -Infinity);
+    assert.strictEqual(setXY(address, 5, 6), 0);
+    assert.strictEqual(target.x, 6);
+    delete target.setXY;
+    assert.strictEqual(target.setXY, RenderedTarget.prototype.setXY);
+    assert.strictEqual(setXY(address, 5, 6), 1);
+});
+
+test('costumes that are replaced without telling the sprite', () => {
+    const {runtime, renderer, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    const {costumes} = target.sprite;
+    renderer._allSkins.push({renderQuality: 1}, {renderQuality: 1});
+    target.sprite.addCostumeAt({name: 'second', skinId: 1}, 1);
+    const inMemory = () => store.I32[(address + L.TARGET_COSTUMES) >>> 2] !== 0;
+    const prepare = () => store.motion.prepareSimple(target, address) && inMemory();
+    target.updateAllDrawableProperties();
+    assert.ok(prepare());
+    costumes[1].skinId = 2;
+    assert.ok(!inMemory());
+    assert.strictEqual(costumes[1].skinId, 2);
+    assert.ok(prepare());
+    costumes[1].name = 'new name';
+    assert.ok(!inMemory());
+    assert.strictEqual(target.getCostumeIndexByName('new name'), 1);
+    assert.strictEqual(JSON.stringify(costumes[1]), '{"name":"new name","skinId":2}');
+
+    assert.ok(prepare());
+    costumes.pop();
+    store.motion.beforeFrame();
+    assert.ok(!inMemory());
+});
+
+test('drawables that are stretched', () => {
+    const {runtime, renderer, target} = setup(true);
+    const store = getStore(runtime);
+    const {address} = store.getTarget(target);
+    target.updateAllDrawableProperties();
+    const drawable = renderer._allDrawables[target.drawableID];
+    const inMemory = () => {
+        target.forgetReach();
+        assert.ok(store.motion.prepareSimple(target, address));
+        return store.I32[(address + L.TARGET_COSTUMES) >>> 2] !== 0;
+    };
+    assert.ok(inMemory());
+    drawable._scale = [200, 100];
+    assert.ok(!inMemory());
+    drawable._scale = [100, 100];
+    drawable._direction = 45;
+    assert.ok(!inMemory());
+    drawable._direction = 90;
+    assert.ok(inMemory());
+    drawable.fenceReachListener.onDirectionChanged();
+    assert.strictEqual(store.I32[(address + L.TARGET_COSTUMES) >>> 2], 0);
+});
+
+test('mouse that is moved right before scripts run', () => {
+    const {runtime} = setup(true);
+    const store = getStore(runtime);
+    store.usesMouse = true;
+    const mouse = runtime.ioDevices.mouse;
+    assert.ok(mouse instanceof Mouse);
+    mouse.postData({x: 340, canvasWidth: 480});
+    assert.strictEqual(store.F64[L.MOUSE_X >>> 3], 100);
+    runtime.on('BEFORE_EXECUTE', () => {
+        mouse._scratchX = 7;
+    });
+    runtime._step();
+    assert.strictEqual(store.F64[L.MOUSE_X >>> 3], 7);
+});
+
+/**
+ * Run a project with both compilers.
+ * @param {any[]} blocks After the green flag
+ * @param {(context: {vm: any, runtime: any, target: any, log: any[]}) => void} change What an extension does
+ * @returns {Promise<any[]>} Values of variables before and after the change, and what was logged
+ */
+const runBoth = async (blocks, change) => {
+    const results = [];
+    for (const wasm of [false, true]) {
+        const vm = new VM();
+        const {runtime} = vm;
+        vm.attachRenderer(new TestRenderer());
+        vm.setCompilerOptions({wasm});
+        vm.extensionManager.loadExtensionIdSync('pen');
+        await vm.loadProject(project([
+            {variables: {a: 0, b: 0, c: 0}},
+            {scripts: [[flag(), ...blocks]]}
+        ]));
+        const [stage, target] = runtime.targets;
+        const log = [];
+        const run = () => {
+            vm.greenFlag();
+            runtime._step();
+            log.push(...['a', 'b', 'c'].map(name => stage.variables[name].value), target.x, target.y);
+        };
+        run();
+        change({vm, runtime, target, log});
+        run();
+        run();
+        assert.strictEqual(!!runtime.wasmStore, wasm);
+        results.push(log);
+    }
+    assert.deepStrictEqual(results[1], results[0]);
+    return results[0];
+};
+const setX = x => block('motion_setx', {X: x});
+
+test('listeners can use variables', async () => {
+    const log = await runBoth([
+        setVariable('a', 5),
+        setX(20),
+        setVariable('b', variable('a')),
+        block('control_repeat', {TIMES: 3, SUBSTACK: [
+            block('motion_changexby', {DX: 1}),
+            block('data_changevariableby', {VALUE: 1}, {VARIABLE: 'c'})
+        ]})
+    ], ({runtime, target, log: values}) => {
+        const {a, c} = runtime.targets[0].variables;
+        target.onTargetMoved = () => {
+            values.push(`${a.value} ${c.value}`);
+            a.value = 'text';
+            c.value *= 2;
+        };
+    });
+    assert.ok(log.includes('5 1'));
+    assert.ok(log.includes('text'));
+});
+
+test('functions of blocks that are replaced', async () => {
+    await runBoth([
+        setX(20),
+        block('motion_movesteps', {STEPS: 10}),
+        block('looks_changeeffectby', {CHANGE: 300}, {EFFECT: 'GHOST'}),
+        block('looks_switchcostumeto', {COSTUME: 2}),
+        block('pen_setPenColorToColor', {COLOR: variable('a')}),
+        setVariable('a', '#ff00ff')
+    ], ({runtime, target, log}) => {
+        runtime.ext_scratch3_motion._moveSteps = (steps, self) => self.setXY(self.x, steps * 2);
+        runtime.ext_scratch3_looks.clampEffect = (effect, value) => {
+            log.push(effect, value);
+            return value;
+        };
+        runtime.ext_scratch3_looks._setCostume = (self, costume) => log.push(self === target, costume);
+        runtime.ext_pen._setPenColorToColor = color => log.push(color);
+    });
+});
+
+test('stamps', async () => {
+    const results = [];
+    for (const wasm of [false, true]) {
+        const vm = new VM();
+        const {runtime} = vm;
+        const renderer = new TestRenderer();
+        const stamps = [];
+        let slowStamps = 0;
+        renderer.canAddStamps = () => true;
+        renderer.getStampRange = () => [40, 60];
+        renderer.penStamp = (skinId, id) => {
+            slowStamps++;
+            const {_position: position, _direction, _scale: scale} = renderer._allDrawables[id];
+            stamps.push([...position.map(Math.round), _direction, ...scale]);
+        };
+        renderer.penLinesAndStamps = (skinId, lines, start, end, records, first, count) => {
+            const {F32, F64} = runtime.wasmStore;
+            for (let word = first; count > 0; word += L.STAMP_SIZE >>> 2, count--) {
+                const at = word << 2;
+                stamps.push([
+                    F32[(at + L.STAMP_X) >>> 2], F32[(at + L.STAMP_Y) >>> 2], F64[(at + L.STAMP_DIRECTION) >>> 3],
+                    F32[(at + L.STAMP_SCALE_X) >>> 2], F32[(at + L.STAMP_SCALE_Y) >>> 2]
+                ]);
+            }
+        };
+        vm.attachRenderer(renderer);
+        vm.setCompilerOptions({wasm});
+        vm.extensionManager.loadExtensionIdSync('pen');
+        const stamp = () => block('pen_stamp');
+        await vm.loadProject(project([{}, {scripts: [[
+            flag(), block('looks_setsizeto', {SIZE: 50}), setX(3.7), stamp(), setX(-20), stamp(),
+            block('motion_pointindirection', {DIRECTION: -30}), stamp(),
+            block('motion_setrotationstyle', {}, {STYLE: 'left-right'}), stamp(),
+            // Outside of the range
+            block('looks_setsizeto', {SIZE: 70}), stamp(), block('looks_setsizeto', {SIZE: 50}), stamp(), stamp()
+        ]]}]));
+        renderer._allSkins = [{renderQuality: 1, size: [40, 40], rotationCenter: [20, 20]}];
+        const target = runtime.targets[1];
+        for (const costume of target.sprite.costumes) costume.skinId = 0;
+        target.updateAllDrawableProperties();
+        vm.greenFlag();
+        runtime._step();
+        assert.strictEqual(stamps.length, 7);
+        if (wasm) assert.ok(slowStamps < 4, `${slowStamps}`);
+        results.push(stamps);
+    }
+    assert.deepStrictEqual(results[1], results[0]);
 });

@@ -122,6 +122,66 @@ same('calculating with positions that are NaN', [{variables: {far: 'Infinity', a
     assert.strictEqual(state.targets[0]['variable c'], 1);
 });
 
+same('booleans in variables as numbers', [{
+    variables: {a: 0, b: 0, x: 1, i: 0}, lists: {list: ['p', 'q', 'r'], log: []}
+}, {
+    scripts: [define('add %s %s', ['p', 'q'], [
+        addToList('log', block('data_itemoflist', {
+            INDEX: block('operator_add', {NUM1: argument('p'), NUM2: 2})
+        }, {LIST: 'list'})),
+        addToList('log', block('operator_add', {NUM1: argument('p'), NUM2: argument('q')}))
+    ]), define('work', [], [
+        call('add %s %s', block('operator_gt', {OPERAND1: variable('x'), OPERAND2: 0}), variable('x')),
+        block('control_repeat', {TIMES: 2, SUBSTACK: [
+            changeVariable('i', 1),
+            setVariable('a', block('operator_gt', {OPERAND1: variable('i'), OPERAND2: 0})),
+            addToList('log', block('data_itemoflist', {
+                INDEX: block('operator_add', {NUM1: variable('a'), NUM2: 1})
+            }, {LIST: 'list'})),
+            addToList('log', block('data_itemoflist', {INDEX: variable('a')}, {LIST: 'list'})),
+            setVariable('b', block('operator_multiply', {
+                NUM1: block('operator_subtract', {NUM1: variable('x'), NUM2: variable('a')}), NUM2: 5
+            })),
+            addToList('log', variable('b')),
+            changeVariable('x', variable('a'))
+        ]})
+    ]), [flag(), call('work')]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list log'], ['r', 2, 'q', 'p', 0, 'q', 'p', 5]);
+});
+
+same('letters as numbers', [{
+    variables: {text: '7 a\u0663-0\u00b2\ud83d\ude00e9', i: 0, sum: 0}, lists: {list: ['p', 'q', 'r'], log: []}
+}, {
+    scripts: [define('work', [], [
+        block('control_repeat', {TIMES: 13, SUBSTACK: [
+            changeVariable('i', 1),
+            addToList('log', block('operator_multiply', {
+                NUM1: block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')}), NUM2: 1.5
+            })),
+            changeVariable('sum', block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')})),
+            addToList('log', block('data_itemoflist', {
+                INDEX: block('operator_subtract', {
+                    NUM1: block('operator_letter_of', {LETTER: variable('i'), STRING: variable('text')}), NUM2: 5
+                })
+            }, {LIST: 'list'}))
+        ]})
+    ]), [flag(), call('work')]]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable sum'], 16);
+});
+
+test('text of small numbers becomes a number when it is stored', async () => {
+    const {states} = await run(project([{variables: {b: '', text: 'x7y'}, lists: {list: []}}, {
+        scripts: [define('copy', [], [
+            addToList('list', block('operator_letter_of', {LETTER: 2, STRING: variable('text')})),
+            setVariable('b', block('data_itemoflist', {INDEX: 1}, {LIST: 'list'}))
+        ]), [flag(), call('copy')]]
+    }]), true);
+    const {targets} = states[states.length - 2];
+    assert.equal(targets[0]['variable b'], '7');
+});
+
 const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
 
 same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {
@@ -382,4 +442,121 @@ for (const passes of [1, 2, 3, 5]) {
         assert.strictEqual(state.log.length, 1);
         assert.strictEqual(state.targets[0]['variable i'], 111);
     }, {frames: 12, passes});
+}
+
+const listBlock = (opcode, inputs) => block(opcode, inputs, {LIST: 'list'});
+const findInList = value => listBlock('data_itemnumoflist', {ITEM: value});
+
+for (const [name, index, expected] of [
+    ['item #', findInList('a'), ['b', 'c']],
+    ['contains', block('operator_add', {NUM1: listBlock('data_listcontainsitem', {ITEM: 'a'}), NUM2: 0}), ['a', 'c']]
+]) {
+    same(`deleting items again and again with an index that depends on the list: ${name}`, [{
+        lists: {list: ['a', 'b', 'a', 'c']}
+    }, {
+        scripts: [
+            define('delete', [], [
+                block('control_repeat', {TIMES: 2, SUBSTACK: [listBlock('data_deleteoflist', {INDEX: index})]})
+            ], {warp: true}),
+            [flag(), call('delete')]
+        ]
+    }], state => {
+        assert.deepStrictEqual(state.targets[0]['list list'], expected);
+    });
+}
+
+same('deleting an item after inserting one, with an index that depends on the list', [{
+    lists: {list: ['a', 'b', 'a', 'c']}
+}, {
+    scripts: [[
+        flag(),
+        listBlock('data_insertatlist', {INDEX: 1, ITEM: 'z'}),
+        listBlock('data_deleteoflist', {INDEX: findInList('a')})
+    ]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list list'], ['z', 'b', 'a', 'c']);
+});
+
+same('random numbers in an index that does not exist are only calculated once', [{
+    variables: {x: 0, y: 0},
+    lists: {list: ['a']}
+}, {
+    scripts: [
+        define('count', [], [block('control_repeat', {TIMES: 2000, SUBSTACK: [
+            block('control_if', {
+                CONDITION: block('operator_equals', {
+                    OPERAND1: listBlock('data_itemoflist', {INDEX: block('operator_add', {
+                        NUM1: variable('y'),
+                        NUM2: block('operator_equals', {
+                            OPERAND1: block('operator_random', {FROM: 1, TO: 2}),
+                            OPERAND2: 1
+                        })
+                    })}),
+                    OPERAND2: 'a'
+                }),
+                SUBSTACK: [changeVariable('x', 1)]
+            })
+        ]})], {warp: true}),
+        [flag(), call('count')]
+    ]
+}], state => {
+    const x = state.targets[0]['variable x'];
+    assert.ok(x > 800 && x < 1200, `${x}`);
+});
+
+test('addons can move the start of "wait"', async () => {
+    const results = [];
+    const targets = [{variables: {done: 0}}, {
+        scripts: [[flag(), block('control_wait', {DURATION: 1}), setVariable('done', 1)]]
+    }];
+    for (const useWasm of [false, true]) {
+        const done = [];
+        // Done by the test's clock
+        await run(project(targets), useWasm, {
+            frames: 80,
+            beforeFrame: (vm, i) => {
+                const [thread] = vm.runtime.threads;
+                if (i === 10) {
+                    assert.strictEqual(typeof thread.timer.startTime, 'number');
+                    thread.timer.startTime += 500;
+                }
+                done.push(vm.runtime.getTargetForStage().variables.done.value);
+            }
+        });
+        results.push(done.indexOf(1));
+    }
+    assert.ok(results[0] > 10);
+    assert.strictEqual(results[1], results[0]);
+});
+
+// Numbers and their text are different if that text is the name of a costume.
+for (const names of [['a', '10', 'b', '2.5'], ['a', 'b', 'c', 'd']]) {
+    same(`text of numbers that are names: ${names.join()}`, [{
+        variables: {x: 0, big: 0, sum: 0}
+    }, {
+        costumes: names,
+        variables: {text: '10', other: '2.5'},
+        lists: {list: ['10', '2.5'], used: []},
+        scripts: [[
+            flag(),
+            setVariable('x', block('operator_join', {STRING1: '1', STRING2: '0'})),
+            block('control_repeat', {TIMES: 3, SUBSTACK: [
+                changeVariable('sum', block('operator_add', {NUM1: variable('x'), NUM2: variable('text')})),
+                setVariable('big', variable('x')),
+                block('looks_switchcostumeto', {COSTUME: variable('big')}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: variable('text')}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: listBlock('data_itemoflist', {INDEX: 2})}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'number'})),
+                block('looks_switchcostumeto', {COSTUME: 1})
+            ]})
+        ]]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable sum'], 60);
+        const used = state.targets[1]['list used'];
+        // Without a name, the number is used: costume 10 is the same as costume 2, and 2.5 is rounded.
+        const expected = names.includes('10') ? [2, 2, 4] : [2, 2, 3];
+        assert.deepStrictEqual(used.map(Number), [...expected, ...expected, ...expected]);
+    });
 }

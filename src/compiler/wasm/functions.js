@@ -1,7 +1,7 @@
 // @ts-check
 
-const {I32, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, noteListItem, EMPTY} = require('./values');
+const {I32, I64, F64, VOID, Label, op} = require('./encoder');
+const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, EMPTY} = require('./values');
 const text = require('./text');
 const L = require('./layout');
 
@@ -60,7 +60,7 @@ const moveItems = (f, to, from, count) => {
  * @param {import('./encoder').Func} f
  * @param {boolean} isCos
  */
-const makeTrig = (m, f, isCos) => {
+const calculateTrig = (m, f, isCos) => {
     const RADIANS = Math.PI / 180;
     const ROUND = 6755399441055744;
     const size = f.local(F64);
@@ -106,6 +106,28 @@ const makeTrig = (m, f, isCos) => {
             op.get(size), op.f64(360), op.f64eq, op.if(VOID, [zero, op.get(0), op.f64neg, op.f64copysign, op.return])
         ],
         op.get(0), op.call(m.js(isCos ? 'cos' : 'sin'))
+    ];
+};
+
+/**
+ * Projects often calculate with the same few angles again and again, so remember some results.
+ * @param {any} m
+ * @param {import('./encoder').Func} f
+ * @param {boolean} isCos
+ */
+const makeTrig = (m, f, isCos) => {
+    const entry = f.local(I32);
+    const result = f.local(F64);
+    const address = isCos ? L.COS_CACHE : L.SIN_CACHE;
+    return [
+        op.get(0), op.i64reinterpret, op.i64(-0x61c8864680b583ebn), op.i64mul,
+        op.i64(BigInt(64 - L.TRIG_CACHE_BITS)), op.i64shru, op.i32wrap, op.i32(4), op.i32shl, op.tee(entry), op.i64load(address),
+        op.get(0), op.i64reinterpret, op.i64eq,
+        op.if(VOID, [op.get(entry), op.f64load(address + 8), op.return]),
+        op.get(0), op.call(m.use(isCos ? 'calculateCos' : 'calculateSin')), op.set(result),
+        op.get(entry), op.get(0), op.f64store(address),
+        op.get(entry), op.get(result), op.f64store(address + 8),
+        op.get(result)
     ];
 };
 
@@ -265,6 +287,36 @@ const functions = {
         }
     },
 
+    // (value, handle of ASCII text that isn't a number, length of that text, bits that turn its first 4 characters into
+    // lower case, those characters in lower case but moved to the end of 64 bits)
+    equalToASCII: {
+        params: [F64, I32, I32, I64, I64], results: [I32],
+        make: (m, f) => {
+            const string = f.local(I32);
+            const start = f.local(I64);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32ne,
+                op.if(VOID, [op.get(0), op.get(1), op.call(m.use('equalToText')), op.return]),
+                // Changing the case of other letters never makes ASCII text with a different length.
+                stringEntry([lowWord(op.get(0)), op.tee(string)]), op.i32load(L.STRING_LENGTH), op.get(2), op.i32ne,
+                op.if(VOID, [op.i32(0), op.return]),
+                // There is always something readable after the last character.
+                op.get(string), op.call(m.use('chars')), op.i64load(), op.set(start),
+                op.get(2), op.i32(4), op.i32ltu,
+                op.if(I32, [
+                    op.get(start), op.get(3), op.i64or, op.i32(4), op.get(2), op.i32sub, op.i32(4), op.i32shl, op.i64extendu,
+                    op.i64shl, op.get(4), op.i64eq
+                ], [
+                    op.get(start), op.get(3), op.i64or, op.get(4), op.i64eq,
+                    op.if(I32, [
+                        op.get(2), op.i32(4), op.i32eq,
+                        op.if(I32, op.i32(1), [op.get(string), op.get(1), op.call(m.use('equalText'))])
+                    ], op.i32(0))
+                ])
+            ];
+        }
+    },
+
     // (value, handle of text that isn't a number)
     equalToText: {
         params: [F64, I32], results: [I32],
@@ -306,25 +358,50 @@ const functions = {
             const result = f.local(F64);
             const quotient = f.local(F64);
             const size = f.local(F64);
+            const divisor = f.local(F64);
+            const high = f.local(F64);
+            const isSmall = value => [value, op.f64abs, op.f64(2 ** 26), op.f64lt];
             return [
-                // Often there is nothing or little to do. The difference of similar numbers is exact.
+                // Often there is nothing to do.
                 op.get(0), op.f64(0), op.f64ge, op.get(0), op.get(1), op.f64lt, op.i32and,
                 op.if(VOID, [op.get(0), op.return]),
-                op.get(0), op.get(1), op.f64sub, op.tee(result), op.f64(0), op.f64ge,
-                op.get(result), op.get(1), op.f64lt, op.i32and,
-                op.if(VOID, [op.get(result), op.return]),
                 // If the divisor is a whole number and both it and the quotient have at most 26 bits, their product is
-                // exact, and so is the difference to it.
-                op.get(1), op.f64trunc, op.get(1), op.f64eq,
-                op.get(1), op.f64abs, op.tee(size), op.f64(2 ** 26), op.f64lt, op.i32and,
-                op.get(0), op.f64abs, op.get(size), op.f64div, op.f64trunc, op.tee(quotient),
-                op.f64(2 ** 26), op.f64lt, op.i32and,
+                // exact, and only the difference to it is rounded.
+                op.get(1), op.f64trunc, op.get(1), op.f64eq, op.get(1), op.f64(0), op.f64gt, op.i32and,
+                isSmall(op.get(1)), op.i32and,
                 op.if(VOID, [
-                    op.get(0), op.f64abs, op.get(quotient), op.get(size), op.f64mul, op.f64sub, op.tee(result),
-                    // The division can round up to the next whole number.
-                    op.f64(0), op.f64lt, op.if(VOID, [op.get(result), op.get(size), op.f64add, op.set(result)]),
-                    op.get(result), op.get(0), op.f64copysign, op.tee(result),
-                    op.get(1), op.f64mul, op.f64(0), op.f64lt,
+                    op.get(0),
+                    op.get(0), op.get(1), op.f64div, op.f64floor, op.tee(quotient), op.get(1), op.f64mul,
+                    op.f64sub, op.set(result),
+                    isSmall(op.get(quotient)),
+                    op.if(VOID, [
+                        op.get(result), op.f64(0), op.f64gt, op.if(VOID, [op.get(result), op.return]),
+                        // The division can round up to the next whole number. That can only be 0 for very small numbers,
+                        // which stay the same.
+                        op.get(result), op.f64(0), op.f64lt,
+                        op.if(VOID, [
+                            op.get(quotient), op.f64(0), op.f64eq, op.if(VOID, [op.get(result), op.return]),
+                            op.get(result), op.get(1), op.f64add, op.return
+                        ]),
+                        // -6 mod 3 is -0
+                        op.f64(0), op.get(0), op.f64copysign, op.return
+                    ])
+                ]),
+                // Fractions: the products of the quotient and each half of the divisor are exact.
+                op.get(0), op.f64abs, op.tee(size), op.get(1), op.f64abs, op.tee(divisor), op.f64div, op.f64trunc,
+                op.tee(quotient), op.f64(2 ** 26), op.f64lt,
+                // JavaScript looks at the sign of result / divisor, which is 0 for very small results.
+                op.get(size), op.f64(1e-200), op.f64gt, op.i32and,
+                op.get(divisor), op.f64(1e-60), op.f64gt, op.i32and,
+                op.get(divisor), op.f64(1e60), op.f64lt, op.i32and,
+                op.if(VOID, [
+                    op.get(divisor), op.f64((2 ** 27) + 1), op.f64mul, op.tee(high),
+                    op.get(high), op.get(divisor), op.f64sub, op.f64sub, op.set(high),
+                    op.get(size), op.get(quotient), op.get(high), op.f64mul, op.f64sub,
+                    op.get(quotient), op.get(divisor), op.get(high), op.f64sub, op.f64mul, op.f64sub, op.tee(result),
+                    op.f64(0), op.f64lt, op.if(VOID, [op.get(result), op.get(divisor), op.f64add, op.set(result)]),
+                    op.get(result), op.get(0), op.f64copysign, op.tee(result), op.f64(0), op.f64lt,
+                    op.get(1), op.f64(0), op.f64lt, op.i32ne, op.get(result), op.f64(0), op.f64ne, op.i32and,
                     op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
                     op.get(result), op.return
                 ]),
@@ -486,6 +563,15 @@ const functions = {
     cos: {
         params: [F64], results: [F64],
         make: (m, f) => makeTrig(m, f, true)
+    },
+
+    calculateSin: {
+        params: [F64], results: [F64],
+        make: (m, f) => calculateTrig(m, f, false)
+    },
+    calculateCos: {
+        params: [F64], results: [F64],
+        make: (m, f) => calculateTrig(m, f, true)
     },
 
     // Math.round

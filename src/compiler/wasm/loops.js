@@ -26,6 +26,8 @@ class Usage {
         this.calls = [];
         /** @type {Set<string>} Variables that are used as an index or to calculate one */
         this.indexes = new Set();
+        /** @type {Set<string>} Variables that have to be converted to numbers */
+        this.numbers = new Set();
     }
 
     /** @param {Usage} other */
@@ -34,6 +36,7 @@ class Usage {
         for (const i of other.assignments) this.assignments.push(i);
         for (const i of other.calls) this.calls.push(i);
         for (const i of other.indexes) this.indexes.add(i);
+        for (const i of other.numbers) this.numbers.add(i);
     }
 
     isEmpty () {
@@ -170,6 +173,11 @@ class LoopAnalysis {
         case InputOpcode.CAST_NUMBER_INDEX:
             addIndexes(inputs.target, result.indexes);
             break;
+        case InputOpcode.CAST_NUMBER: {
+            const key = keyOf(inputs.target);
+            if (key) result.numbers.add(key);
+            break;
+        }
         case InputOpcode.LIST_GET:
         case StackOpcode.LIST_REPLACE:
             addIndexes(inputs.index, result.indexes);
@@ -247,6 +255,19 @@ class LoopAnalysis {
         const result = new Set();
         for (const {variant, usage} of this.collect(nodes, inlined)) {
             for (const key of usage.indexes) if (variant === null || !key.startsWith('argument:')) result.add(key);
+        }
+        return result;
+    }
+
+    /**
+     * @param {any[]} nodes Everything that runs in the loop
+     * @param {Set<string>} inlined Custom blocks that are written into the loop
+     * @returns {Set<string>} Variables and arguments that are converted to numbers
+     */
+    numbersIn (nodes, inlined) {
+        const result = new Set();
+        for (const {variant, usage} of this.collect(nodes, inlined)) {
+            for (const key of usage.numbers) if (variant === null || !key.startsWith('argument:')) result.add(key);
         }
         return result;
     }

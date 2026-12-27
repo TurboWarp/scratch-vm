@@ -64,6 +64,9 @@ const ARITHMETIC = new Set([
     InputOpcode.OP_SIN, InputOpcode.OP_COS
 ]);
 
+/** Blocks in ARITHMETIC that take longer */
+const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]);
+
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
 const MAX_INLINE_SIZE = 60;
 /** How many blocks a function can get that way */
@@ -142,7 +145,12 @@ class WasmGenerator {
         this.procedures = procedures;
         /** @type {Map<IntermediateInput, any>} */
         this.ofVariables = new Map();
-        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input));
+        /**
+         * Extensions listen for moving sprites or replaced a function for that. Then all blocks that move something are
+         * done by JavaScript in the same way as in jsgen.js, and can read and write any variable.
+         */
+        this.hasForeignCode = !!store.runtime.wasmHasForeignCode;
+        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input), this.hasForeignCode);
         this.loopAnalysis = new LoopAnalysis(procedures);
         this.module = new Module();
         /** @type {Map<string, Func>} */
@@ -157,6 +165,11 @@ class WasmGenerator {
          * @type {Map<string, string>}
          */
         this.frameLayouts = new Map();
+        /**
+         * Where variables are. All versions of a function use the same places, even if a variable was deleted since then.
+         * @type {Map<string, {base: any, offset: number}>}
+         */
+        this.addresses = new Map();
     }
 
     // Used by functions.js
@@ -221,6 +234,20 @@ class WasmGenerator {
      * @returns {{base: any, offset: number}} Where a variable or a list header is
      */
     addressOf (variable) {
+        const key = variableKey(variable);
+        let address = this.addresses.get(key);
+        if (!address) {
+            address = this.findAddress(variable);
+            this.addresses.set(key, address);
+        }
+        return address;
+    }
+
+    /**
+     * @param {any} variable
+     * @returns {{base: any, offset: number}}
+     */
+    findAddress (variable) {
         if (variable.scope === 'other') {
             const other = this.store.getTarget(variable.target);
             // The address is part of the code now
@@ -253,6 +280,18 @@ class WasmGenerator {
             (variable.scope === 'stage' ? this.stage : this.target);
         const current = target.variables[variable.id];
         return !!current && typeof current.value === 'number';
+    }
+
+    /**
+     * @param {any} variable
+     * @returns {boolean} true if it probably contains something else than a number, now or when a script is running
+     */
+    isProbablyText (variable) {
+        const target = variable.scope === 'other' ?
+            variable.target :
+            (variable.scope === 'stage' ? this.stage : this.target);
+        const current = target.variables[variable.id];
+        return !!current && typeof current.value !== 'number';
     }
 
     /**
@@ -356,6 +395,12 @@ class VariableState {
         this.stale = new Set();
         /** @type {Set<string>} Variables and arguments with a valid local variable for using them as an index */
         this.indexes = new Set();
+        /**
+         * Variables and arguments with a valid local variable for using them as a number. Only for those that probably are
+         * something else, like text.
+         * @type {Set<string>}
+         */
+        this.numbers = new Set();
         /** This point is never reached. */
         this.unreachable = false;
         /** The function's local variable busy is certain to be 1 */
@@ -371,6 +416,7 @@ class VariableState {
         this.whole.delete(key);
         this.stale.delete(key);
         this.indexes.delete(key);
+        this.numbers.delete(key);
         this.revision++;
     }
 
@@ -389,6 +435,7 @@ class VariableState {
         this.whole.clear();
         this.stale.clear();
         this.indexes.clear();
+        this.numbers.clear();
         this.revision++;
     }
 
@@ -400,6 +447,7 @@ class VariableState {
         result.whole = new Set(this.whole);
         result.stale = new Set(this.stale);
         result.indexes = new Set(this.indexes);
+        result.numbers = new Set(this.numbers);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
         return result;
@@ -420,6 +468,31 @@ const isPowerOfTwo = input => (
     input.opcode === InputOpcode.CONSTANT && input.inputs.value >= 1 && input.inputs.value <= 2 ** 30 &&
     Number.isInteger(Math.log2(input.inputs.value))
 );
+
+/** @param {import('./facts').Fact|undefined} fact */
+const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
+
+/** @param {IntermediateInput} input */
+const isShortDivisor = ({opcode, inputs: {value}}) => (
+    opcode === InputOpcode.CONSTANT && value >= 1e-60 && value < (Number.isInteger(+value) ? 2 ** 26 : 1e60)
+);
+
+/**
+ * @param {string} value
+ * @returns {{mask: bigint, start: bigint}|null} Arguments for equalToASCII, null if it can't be used
+ */
+const quickText = value => {
+    // The sign of the unit kelvin becomes a k in lower case.
+    if (!/^[\0-\x7f]+$/.test(value) || /k/i.test(value.substring(0, 4))) return null;
+    const start = value.substring(0, 4).toLowerCase();
+    let mask = 0n;
+    let bits = 0n;
+    for (let i = 0; i < start.length; i++) {
+        if (/[a-z]/.test(start[i])) mask |= 0x20n << BigInt(i * 16);
+        bits |= BigInt(start.charCodeAt(i)) << BigInt((4 - start.length + i) * 16);
+    }
+    return {mask, start: BigInt.asIntN(64, bits)};
+};
 
 const NO_FACTS = new Map();
 const NOTHING = new Set();
@@ -493,6 +566,8 @@ class FunctionGenerator {
         this.variables = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.indexes */
         this.indexLocals = new Map();
+        /** @type {Map<string, number>} Local variables for VariableState.numbers */
+        this.numberLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
         this.freeIndexLocals = [];
         this.state = new VariableState();
@@ -660,7 +735,7 @@ class FunctionGenerator {
     setVariable (variable, input) {
         const fact = this.factOf(input);
         const integer = this.canBeIdle ? null : this.integer(input, false);
-        if (!integer) return this.writeVariable(variable, this.value(input), fact);
+        if (!integer) return this.writeVariable(variable, this.storedValue(input), fact);
         const key = variableKey(variable);
         this.slot(variable);
         const code = [integer, op.set(this.wholeLocal(key))];
@@ -761,6 +836,7 @@ class FunctionGenerator {
         const state = new VariableState();
         state.isBusy = a.isBusy && b.isBusy;
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
+        for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
         for (const key of a.valid) {
             if (!b.valid.has(key)) continue;
             state.valid.add(key);
@@ -929,7 +1005,8 @@ class FunctionGenerator {
             // Functions that rarely pause load all variables at their start instead, because that needs less code.
             this.loadVariables([...state.valid].filter(key => this.canBeIdle || key.startsWith('list:'))),
             this.settle(from, state, 0, () => this.failGuess(place)),
-            [...state.indexes].map(key => this.updateIndex(key))
+            [...state.indexes].map(key => this.updateIndex(key)),
+            [...state.numbers].map(key => this.updateNumber(key))
         ];
     }
 
@@ -1016,6 +1093,7 @@ class FunctionGenerator {
         case InputOpcode.PROCEDURE_ARGUMENT:
             return typeof this.argumentIntegers[inputs.index] === 'number';
         case InputOpcode.CAST_NUMBER:
+            return inputs.target.opcode === InputOpcode.OP_LETTER_OF || this.isInteger(inputs.target);
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
             return this.isInteger(inputs.target);
@@ -1028,9 +1106,12 @@ class FunctionGenerator {
             // See integerCode()
             const {value} = inputs;
             const target = value.opcode === InputOpcode.CAST_NUMBER ? value.inputs.target : value;
-            if (target.opcode !== InputOpcode.OP_DIVIDE || !this.isInteger(target.inputs.left)) return false;
-            const {low, high} = this.factOf(target.inputs.right);
-            return low > 0 && low === high && Number.isInteger(Math.log2(low)) && fitsI32(this.factOf(input));
+            if (target.opcode !== InputOpcode.OP_DIVIDE || !fitsI32(this.factOf(input))) return false;
+            const {left, right} = target.inputs;
+            if (!this.isInteger(left)) return false;
+            const {low, high} = this.factOf(right);
+            if (low === high && Number.isInteger(Math.log2(low))) return true;
+            return low > 0 && this.factOf(left).low >= 0 && this.isInteger(right);
         }
         }
         return false;
@@ -1069,6 +1150,30 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32, or null if this isn't always a boolean
+     */
+    booleanAsInteger (input) {
+        if (this.kind(input) === 'b') return this.boolean(input);
+        return this.isAlways(input, InputType.BOOLEAN) ? lowWord(this.value(input)) : null;
+    }
+
+    /**
+     * Convert a letter to a number without making text. Everything that isn't a digit is 0.
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves i32, or null if this isn't a letter
+     */
+    letterAsInteger (input) {
+        if (input.opcode !== InputOpcode.OP_LETTER_OF) return null;
+        const code = this.letter(input, 'letterCode');
+        const digit = this.temporary(I32);
+        return [
+            code, op.i32('0'.charCodeAt(0)), op.i32sub, op.tee(digit), op.i32(0), op.get(digit), op.i32(10), op.i32ltu,
+            op.select
+        ];
+    }
+
+    /**
      * @param {IntermediateInput} input Whole number that fits. -0 becomes 0.
      * @returns {any} code that leaves i32
      */
@@ -1098,8 +1203,10 @@ class FunctionGenerator {
         case InputOpcode.CAST_NUMBER:
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
-            if (this.kind(inputs.target) === 'b') return this.boolean(inputs.target);
-            return this.integerCode(inputs.target);
+            return (
+                this.booleanAsInteger(inputs.target) || this.letterAsInteger(inputs.target) ||
+                this.integerCode(inputs.target)
+            );
         case InputOpcode.OP_ADD:
             if (canUse(inputs.left, inputs.right)) return binary(op.i32add);
             break;
@@ -1113,17 +1220,28 @@ class FunctionGenerator {
             // Shifting to the right rounds down
             const target = inputs.value.opcode === InputOpcode.CAST_NUMBER ? inputs.value.inputs.target : inputs.value;
             if (target.opcode === InputOpcode.OP_DIVIDE && canUse(target.inputs.left, target.inputs.right)) {
-                const {low, high} = this.factOf(target.inputs.right);
+                const {left, right} = target.inputs;
+                const {low, high} = this.factOf(right);
                 const shift = Math.log2(low);
                 if (low === high && Number.isInteger(shift)) {
-                    return [this.integerCode(target.inputs.left), op.i32(shift), op.i32shrs];
+                    return [this.integerCode(left), op.i32(shift), op.i32shrs];
+                }
+                if (low > 0 && this.indexFact(left).low >= 0) {
+                    return [this.integerCode(left), this.integerCode(right), op.i32divu];
                 }
             }
             break;
         }
         case InputOpcode.OP_MOD:
-            // Neither can be negative, see factOf()
-            if (canUse(inputs.left, inputs.right)) return binary(op.i32remu);
+            if (canUse(inputs.left, inputs.right) && this.indexFact(inputs.right).low > 0) {
+                if (this.indexFact(inputs.left).low >= 0) return binary(op.i32remu);
+                const divisor = this.temporary(I32);
+                const result = this.temporary(I32);
+                return [
+                    this.integerCode(inputs.left), this.integerCode(inputs.right), op.tee(divisor), op.i32rems,
+                    op.tee(result), op.get(result), op.i32(31), op.i32shrs, op.get(divisor), op.i32and, op.i32add
+                ];
+            }
             break;
         }
         return [this.number(input), TO_I32];
@@ -1225,6 +1343,7 @@ class FunctionGenerator {
     pausable (start, resume, special = []) {
         const place = ++this.places;
         this.state.indexes.clear();
+        this.state.numbers.clear();
         this.state.isBusy = false;
         return {
             first: place,
@@ -1399,7 +1518,7 @@ class FunctionGenerator {
     countChecks (input) {
         const {inputs} = input;
         if (input.opcode === InputOpcode.CAST_NUMBER) {
-            if (this.constantOf(inputs.target)) return 0;
+            if (this.constantOf(inputs.target) || inputs.target.opcode === InputOpcode.OP_LETTER_OF) return 0;
             const isCertain = this.isAlways(inputs.target, InputType.NUMBER | InputType.BOOLEAN);
             return (isCertain ? 0 : 1) + (ARITHMETIC.has(inputs.target.opcode) ? this.countChecks(inputs.target) : 0);
         }
@@ -1428,19 +1547,29 @@ class FunctionGenerator {
             return [operands, this.instruction(node)];
         };
 
+        /** Expensive parts of the calculation. Their results don't have to be calculated again unless they are NaN. */
+        const expensive = new Map();
         const quick = node => {
             if (ARITHMETIC.has(node.opcode)) {
                 const integer = this.integer(node, false);
-                return integer ? once(node, [integer, op.f64converts]) : combine(node, quick);
+                if (integer) return once(node, [integer, op.f64converts]);
+                if (node === input || !EXPENSIVE.has(node.opcode)) return combine(node, quick);
+                const local = this.temporary(F64);
+                expensive.set(node, local);
+                return [combine(node, quick), op.tee(local)];
             }
             if (node.opcode === InputOpcode.CAST_NUMBER) {
                 const {target} = node.inputs;
                 if (this.constantOf(target)) return this.number(node);
                 if (ARITHMETIC.has(target.opcode)) return quick(target);
-                if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
-                    return this.value(target);
+                if (!this.isAlways(target, InputType.BOOLEAN) && target.opcode !== InputOpcode.OP_LETTER_OF) {
+                    const known = this.isAlways(target, InputType.NUMBER) ? null : this.knownNumber(target);
+                    if (known) return known;
+                    if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+                        return this.value(target);
+                    }
+                    return once(target, this.value(target));
                 }
-                if (this.kind(target) !== 'b') return once(target, this.value(target));
             }
             if (node.opcode === InputOpcode.CONSTANT) return this.number(node);
             return once(node, this.number(node));
@@ -1448,6 +1577,10 @@ class FunctionGenerator {
         const exact = node => {
             const local = values.get(node);
             if (typeof local === 'number') return op.get(local);
+            const known = expensive.get(node);
+            if (typeof known === 'number') {
+                return [op.get(known), op.get(known), op.f64eq, op.if(F64, op.get(known), combine(node, exact))];
+            }
             if (ARITHMETIC.has(node.opcode)) return combine(node, exact);
             if (node.opcode === InputOpcode.CAST_NUMBER) {
                 const {target} = node.inputs;
@@ -1456,6 +1589,8 @@ class FunctionGenerator {
                 if (this.isAlways(target, InputType.NUMBER_OR_NAN)) {
                     return [exact(target), op.call(this.generator.use('nanToZero'))];
                 }
+                const known = this.knownNumber(target);
+                if (known) return known;
                 return [exact(target), op.call(this.generator.use('toNumber'))];
             }
             // Variables were already loaded.
@@ -1497,12 +1632,50 @@ class FunctionGenerator {
                     op.get(result), op.f64(0), op.f64ne, op.select
                 ];
             }
+            if (isShortDivisor(input.inputs.right)) {
+                // Same as the most frequent cases of the function, but less has to be checked.
+                const divisor = +input.inputs.right.inputs.value;
+                const number = this.temporary(F64);
+                const result = this.temporary(F64);
+                const otherwise = [op.get(number), op.f64(divisor), op.call(generator.use('mod'))];
+                const isSmall = [op.f64(divisor * (2 ** 26)), op.f64lt, op.i32and];
+                if (Number.isInteger(divisor)) {
+                    return [
+                        op.drop, op.tee(number),
+                        op.get(number), op.f64(divisor), op.f64div, op.f64floor, op.f64(divisor), op.f64mul,
+                        op.f64sub, op.tee(result), op.f64(0), op.f64gt,
+                        op.get(number), op.f64abs, isSmall,
+                        op.if(F64, op.get(result), otherwise)
+                    ];
+                }
+                const quotient = this.temporary(F64);
+                const product = divisor * ((2 ** 27) + 1);
+                const high = product - (product - divisor);
+                return [
+                    op.drop, op.tee(number),
+                    op.get(number), op.f64(divisor), op.f64div, op.f64trunc, op.tee(quotient),
+                    op.f64(high), op.f64mul, op.f64sub,
+                    op.get(quotient), op.f64(divisor - high), op.f64mul, op.f64sub, op.tee(result), op.f64(0), op.f64gt,
+                    op.get(number), op.f64(0), op.f64gt, op.i32and,
+                    op.get(number), isSmall,
+                    op.if(F64, op.get(result), otherwise)
+                ];
+            }
             return op.call(generator.use('mod'));
         case InputOpcode.OP_ABS: return op.f64abs;
         case InputOpcode.OP_FLOOR: return op.f64floor;
         case InputOpcode.OP_CEILING: return op.f64ceil;
         case InputOpcode.OP_SQRT: return op.f64sqrt;
-        case InputOpcode.OP_ROUND: return op.call(generator.use('round'));
+        case InputOpcode.OP_ROUND: {
+            // Same as the function
+            const number = this.temporary(F64);
+            const floor = this.temporary(F64);
+            return [
+                op.tee(number), op.f64floor, op.tee(floor),
+                op.f64(1), op.f64(0), op.get(number), op.get(floor), op.f64sub, op.f64(0.5), op.f64ge, op.select,
+                op.f64add, op.get(number), op.f64copysign
+            ];
+        }
         case InputOpcode.OP_SIN: return op.call(generator.use('sin'));
         case InputOpcode.OP_COS: return op.call(generator.use('cos'));
         }
@@ -1568,12 +1741,15 @@ class FunctionGenerator {
             const {target} = inputs;
             const constant = this.constantOf(target);
             if (constant) return op.f64(Cast.toNumber(constant.inputs.value));
-            if (this.kind(target) === 'b') return [this.boolean(target), op.f64convertu];
+            const integer = this.booleanAsInteger(target) || this.letterAsInteger(target);
+            if (integer) return [integer, op.f64convertu];
             if (this.isAlways(target, InputType.NUMBER)) return this.number(target);
-            const isNumber = this.isAlways(target, InputType.NUMBER_OR_NAN);
-            const code = isNumber ? this.number(target) : this.value(target);
+            const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
+            const known = isNumberOrNaN ? null : this.knownNumber(target);
+            if (known) return known;
+            const code = isNumberOrNaN ? this.number(target) : this.value(target);
             const temporary = this.temporary(F64);
-            if (isNumber) {
+            if (isNumberOrNaN) {
                 return [
                     code, op.tee(temporary),
                     op.f64(0),
@@ -1826,6 +2002,13 @@ class FunctionGenerator {
                 const handle = this.string(constant);
                 if (this.kind(other) === 's') {
                     return [this.string(other), handle, op.call(this.generator.use('equalText'))];
+                }
+                const quick = quickText(constant.inputs.value);
+                if (quick) {
+                    return [
+                        this.value(other), handle, op.i32(constant.inputs.value.length), op.i64(quick.mask),
+                        op.i64(quick.start), op.call(this.generator.use('equalToASCII'))
+                    ];
                 }
                 return [this.value(other), handle, op.call(this.generator.use('equalToText'))];
             }
@@ -2214,7 +2397,9 @@ class FunctionGenerator {
     /** @param {import('./blocks').BlockDefinition} definition */
     prepareForDefinition (definition) {
         if (definition.touches === 'read') return this.prepareFor(READ_ALL);
-        if (definition.touches === 'write') return this.prepareFor(WRITE_ALL);
+        if (definition.touches === 'write' || (definition.moves && this.generator.hasForeignCode)) {
+            return this.prepareFor(WRITE_ALL);
+        }
         return [];
     }
 
@@ -2243,13 +2428,79 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {string} key of a valid variable or of an argument
+     * @returns {any} code that updates the local variable for using it as a number
+     */
+    updateNumber (key) {
+        let local = this.numberLocals.get(key);
+        if (typeof local === 'undefined') {
+            local = this.func.local(F64);
+            this.numberLocals.set(key, local);
+        }
+        const variable = this.variables.get(key);
+        const value = variable ? op.get(variable.local) :
+            this.argumentCode[+key.substring(this.argumentPrefix.length)];
+        return [
+            value, op.tee(local), op.get(local), op.f64ne,
+            op.if(VOID, [value, op.call(this.generator.use('toNumber')), op.set(local)])
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} input Something that has to be converted to a number
+     * @returns {any} code that leaves the number if it is known, otherwise null
+     */
+    knownNumber (input) {
+        const {opcode, inputs} = input;
+        if (opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+            const key = `${this.argumentPrefix}${inputs.index}`;
+            return this.state.numbers.has(key) ? op.get(/** @type {number} */ (this.numberLocals.get(key))) : null;
+        }
+        if (opcode !== InputOpcode.VAR_GET) return null;
+        const key = variableKey(inputs.variable);
+        const code = [];
+        if (!this.state.numbers.has(key)) {
+            if (!this.generator.isProbablyText(inputs.variable)) return null;
+            code.push(this.readVariable(inputs.variable), op.drop, this.updateNumber(key));
+            this.state.numbers.add(key);
+        }
+        return [code, op.get(/** @type {number} */ (this.numberLocals.get(key)))];
+    }
+
+    /**
+     * Compile a value that will be stored somewhere or used as an argument. If it is the text of a number that was already
+     * used as one, then it becomes a number.
+     * @param {IntermediateInput} input
+     * @param {any} [code] that leaves the value
+     * @returns {any} code that leaves f64
+     */
+    storedValue (input, code = this.value(input)) {
+        switch (input.opcode) {
+        case InputOpcode.VAR_GET:
+        case InputOpcode.LIST_GET:
+        case InputOpcode.PROCEDURE_ARGUMENT:
+            break;
+        default:
+            return code;
+        }
+        // Something could depend on this never being a number.
+        if (input.type !== InputType.ANY || this.factOf(input).type !== InputType.ANY) return code;
+        const value = this.temporary(F64);
+        return [
+            code, op.tee(value), op.get(value), op.f64eq,
+            op.ifLikely(F64, op.get(value), [op.get(value), op.call(this.generator.use('withoutText'))])
+        ];
+    }
+
+    /**
      * Compile an index that probably is a whole number.
      * @param {IntermediateInput} index
      * @returns {any} code that leaves i32: the index starting at 0, or something that isn't the index of an item. null
      * if this can't be used.
      */
     quickIndex (index) {
-        if (this.hasEffects(index)) return null;
+        // If this isn't the index of an item, it is calculated again.
+        if (this.hasEffects(index) || this.analysis.effectsOf(index).changes) return null;
         let parts = 0;
         /** Parts that can be NO_INDEX */
         let uncertain = 0;
@@ -2589,13 +2840,14 @@ class FunctionGenerator {
                     input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
                 );
                 const integer = isDirect ? null : this.integer(input, false);
-                if (!integer) return this.value(input);
+                if (!integer) return isDirect ? this.value(input) : this.storedValue(input);
                 const local = this.temporary(I32);
                 integers[i] = local;
                 return [integer, op.tee(local), op.f64converts];
             });
         } else {
-            all = this.operands(inputs.arguments.map(i => [i, 'v']));
+            all = this.operands(inputs.arguments.map(i => [i, 'v']))
+                .map((code, i) => this.storedValue(inputs.arguments[i], code));
         }
         if (procedure.stack === null) {
             // Still need to run the arguments
@@ -2729,6 +2981,7 @@ class FunctionGenerator {
             this.freeIndexLocals.push(/** @type {number} */ (this.indexLocals.get(key)));
             this.indexLocals.delete(key);
         }
+        for (const key of this.numberLocals.keys()) if (key.startsWith(this.argumentPrefix)) this.numberLocals.delete(key);
         this.argumentPrefix = outer.argumentPrefix;
 
         // All places where the custom block ends come together here.
@@ -2948,7 +3201,7 @@ class FunctionGenerator {
                 this.before.push(this.atom([this.readVariable(inputs.variable), op.set(old)]));
                 const fact = this.factOf(inputs.value);
                 code = [
-                    this.writeVariable(inputs.variable, this.value(inputs.value), fact),
+                    this.writeVariable(inputs.variable, this.storedValue(inputs.value), fact),
                     op.get(this.slot(inputs.variable).local), op.i64reinterpret,
                     op.get(old), op.i64reinterpret, op.i64ne, op.get(this.busy), op.i32or, op.set(this.busy)
                 ];
@@ -2965,7 +3218,7 @@ class FunctionGenerator {
         }
 
         case StackOpcode.LIST_ADD: {
-            const value = this.value(inputs.item);
+            const value = this.storedValue(inputs.item);
             const item = this.temporary(F64);
             const {base, offset, pointer} = this.list(inputs.list);
             const {data, length, prepare} = this.listLocals(inputs.list);
@@ -3027,7 +3280,7 @@ class FunctionGenerator {
                 ];
             }
             return [
-                pointer, this.listPosition(inputs.list, inputs.index, 1), this.value(inputs.item),
+                pointer, this.listPosition(inputs.list, inputs.index, 1), this.storedValue(inputs.item),
                 op.call(generator.use('listInsert')), this.updateList(inputs.list)
             ];
         }
@@ -3049,20 +3302,20 @@ class FunctionGenerator {
             };
             if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
                 const index = this.zeroBasedIndex(inputs.index);
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 return [index, op.set(at), value, op.set(item), access()];
             }
             const integer = this.analysis.canExit(inputs.item) ?
                 null :
                 this.integerIndex(this.withoutIndexCast(inputs.index), at);
             if (integer) {
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 return [integer.code, value, op.set(item), access(integer.isInside)];
             }
             const indexInput = this.withoutIndexCast(inputs.index);
             const quick = this.hasEffects(inputs.item) ? null : this.quickIndex(indexInput);
             if (quick) {
-                const value = this.value(inputs.item);
+                const value = this.storedValue(inputs.item);
                 const {data, length, prepare} = this.listLocals(inputs.list);
                 return [
                     quick, op.set(at), value, op.set(item), prepare,
@@ -3155,7 +3408,7 @@ class FunctionGenerator {
 
     /** @param {any} block */
     jsStacked (block) {
-        const quick = motion.compileStacked(this, block);
+        const quick = this.generator.hasForeignCode ? null : motion.compileStacked(this, block);
         if (quick) return quick;
         const definition = blocks.stacked[block.opcode];
         if (definition.notStage && this.generator.target.isStage) return [];
@@ -3186,9 +3439,11 @@ class FunctionGenerator {
             this.before.push(this.atom([op.get(0), op.call(generator.js(name)), op.set(saved)]));
             return op.get(saved);
         };
-        const set = (newOpcode, ...values) => [
-            op.get(0), values, op.call(generator.jsBlock('stacked', newOpcode, blocks.stacked[newOpcode]))
-        ];
+        const set = (newOpcode, ...values) => {
+            const definition = blocks.stacked[newOpcode];
+            const before = this.prepareForDefinition(definition);
+            return [op.get(0), values, before, op.call(generator.jsBlock('stacked', newOpcode, definition))];
+        };
         if (opcode === StackOpcode.LOOKS_SIZE_CHANGE) {
             const size = read('sizeOf');
             return set(StackOpcode.LOOKS_SIZE_SET, [size, this.number(input), op.f64add]);
@@ -3355,6 +3610,17 @@ class FunctionGenerator {
                     next.indexes.add(key);
                 }
             }
+            for (const key of new Set([...this.generator.loopAnalysis.numbersIn(nodes, inlined), ...state.numbers])) {
+                if (key.startsWith(this.argumentPrefix)) {
+                    const fact = this.argumentFacts[+key.substring(this.argumentPrefix.length)];
+                    if (!fact || (fact.type & ~InputType.NUMBER) !== 0) next.numbers.add(key);
+                } else if (
+                    next.valid.has(key) && !sets.has(key) && !isNumber(next.facts.get(key)) &&
+                    (state.numbers.has(key) || !this.canGuess || this.generator.isProbablyText(uses.get(key)))
+                ) {
+                    next.numbers.add(key);
+                }
+            }
         }
         const before = state.clone();
         for (const key of load) before.valid.add(key);
@@ -3362,6 +3628,7 @@ class FunctionGenerator {
             this.storeVariables(next.dirty, before), this.failGuess(place)
         ]));
         for (const key of next.indexes) if (!state.indexes.has(key)) code.push(this.updateIndex(key));
+        for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
         this.state = next;
         return code;
     }
@@ -3558,6 +3825,7 @@ class FunctionGenerator {
                     this.storeVariables(header.dirty, last), this.failGuess(placeCode)
                 ]),
                 [...header.indexes].filter(key => !last.indexes.has(key)).map(key => this.updateIndex(key)),
+                [...header.numbers].filter(key => !last.numbers.has(key)).map(key => this.updateNumber(key)),
                 this.pauseLoop(place, header, canBeStuck), op.br(label)
             ]));
         }
@@ -3787,6 +4055,7 @@ class FunctionGenerator {
 }
 
 module.exports = {
+    quickText,
     WasmGenerator,
     UnsupportedError,
     STATUS_PAUSED,

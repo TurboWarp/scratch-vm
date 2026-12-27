@@ -5,7 +5,7 @@ const Scratch3LooksBlocks = require('../../blocks/scratch3_looks');
 const Scratch3MotionBlocks = require('../../blocks/scratch3_motion');
 const Scratch3PenBlocks = require('../../extensions/scratch3_pen');
 const Cast = require('../../util/cast');
-const {WasmRenderedTarget, WasmPenState} = require('./target');
+const {WasmRenderedTarget, MOVING_FUNCTIONS, attachPenState} = require('./target');
 const L = require('./layout');
 
 /**
@@ -42,16 +42,7 @@ const isPatched = (object, functions) => {
     return false;
 };
 
-const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, [
-    'setXY',
-    'setDirection',
-    'setSize',
-    'setCostume',
-    'setEffect',
-    'setVisible',
-    'emitVisualChange',
-    '_getRenderedDirectionAndScale'
-]);
+const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, MOVING_FUNCTIONS);
 
 const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, [
     '_setCostume',
@@ -76,6 +67,7 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
     '_changePenSizeBy',
     '_setPenSizeTo',
     '_clampPenSize',
+    '_stamp',
     '_setPenHueToNumber',
     '_changePenHueBy',
     '_setPenShadeToNumber',
@@ -85,12 +77,22 @@ const PEN_FUNCTIONS = originals(Scratch3PenBlocks.prototype, [
 
 /** @type {Array<'color'|'saturation'|'brightness'|'transparency'>} Indexes are used by penSetParamSlow */
 const PEN_PARAMS = ['color', 'saturation', 'brightness', 'transparency'];
+/** In the order of StampBuffer in scratch-render */
+const STAMP_UNIFORMS = [
+    'u_color', 'u_brightness', 'u_ghost', 'u_fisheye', 'u_whirl', 'u_pixelate', 'u_mosaic'
+];
 /** Bits for penSetLegacy */
 const LEGACY_CHANGE = 1;
 const LEGACY_SHADE = 2;
 
 /** The bit of an effect in TARGET_DIRTY is DIRTY_EFFECT << its index */
 const EFFECTS = ['color', 'fisheye', 'whirl', 'pixelate', 'mosaic', 'brightness', 'ghost'];
+
+/**
+ * The sprite that each costume is watched for. See watchCostume().
+ * @type {WeakMap<any, any>}
+ */
+const watchedCostumes = new WeakMap();
 
 class Motion {
     /**
@@ -132,6 +134,12 @@ class Motion {
         store.I32[L.DIRTY_TARGETS >>> 2] = 0;
         store.I32[L.PEN_NEXT >>> 2] = this.penLines;
         store.I32[L.PEN_LIMIT >>> 2] = this.penLines + (L.PEN_LINES * L.PEN_LINE_SIZE);
+        /** Address of the first stamp. 0 until something is stamped. */
+        this.stamps = 0;
+        store.I32[L.STAMP_NEXT >>> 2] = 0;
+        store.I32[L.STAMP_LIMIT >>> 2] = 0;
+        store.I32[L.STAMP_START >>> 2] = 0;
+        store.I32[L.CAN_STAMP >>> 2] = 0;
 
         /** Address of f64[256]: i / 255 */
         this.divide255 = store.alloc(256 * 8);
@@ -142,9 +150,9 @@ class Motion {
          * @type {WeakSet<any>}
          */
         this.watchedBubbles = new WeakSet();
-        /** Address of i32[PEN_COLORS][2], see penSetColor */
-        this.penColors = store.alloc(L.PEN_COLORS * 8);
-        store.I32.fill(0, this.penColors >>> 2, (this.penColors >>> 2) + (L.PEN_COLORS * 2));
+        /** Address of a table with recently used colors, see penColorEntry */
+        this.penColors = store.alloc(L.PEN_COLORS * L.PEN_COLOR_SIZE);
+        store.I32.fill(0, this.penColors >>> 2, (this.penColors + (L.PEN_COLORS * L.PEN_COLOR_SIZE)) >>> 2);
 
         this.checkFunctions();
     }
@@ -159,24 +167,55 @@ class Motion {
         const pen = runtime.ext_pen || null;
         const motion = runtime.ext_scratch3_motion;
         const looks = runtime.ext_scratch3_looks;
-        const canMove = !!renderer && !!motion && !!looks &&
-            !isPatched(RenderedTarget.prototype, TARGET_FUNCTIONS) &&
-            !isPatched(WasmRenderedTarget.prototype, TARGET_FUNCTIONS) &&
-            !isPatched(looks, LOOKS_FUNCTIONS) &&
-            !isPatched(motion, MOTION_FUNCTIONS);
-        this.canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
-        const canUsePen = canMove && pen !== null &&
+        const isMotionPatched =
+            isPatched(RenderedTarget.prototype, TARGET_FUNCTIONS) ||
+            isPatched(WasmRenderedTarget.prototype, TARGET_FUNCTIONS) ||
+            (!!looks && isPatched(looks, LOOKS_FUNCTIONS)) ||
+            (!!motion && isPatched(motion, MOTION_FUNCTIONS));
+        const isPenPatched = pen !== null &&
+            (isPatched(pen, PEN_FUNCTIONS) || pen._onTargetMoved !== pen._originalOnTargetMoved);
+        if (isMotionPatched || isPenPatched) this.noteForeignCode();
+        const canMove = !!renderer && !!motion && !!looks && !isMotionPatched;
+        const canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
+        const canUsePen = canMove && pen !== null && !isPenPatched &&
             typeof renderer.canDrawPenLines === 'function' &&
-            renderer.canDrawPenLines(pen._penSkinId) &&
-            !isPatched(pen, PEN_FUNCTIONS) &&
-            pen._onTargetMoved === pen._originalOnTargetMoved;
-        if (canMove !== this.canMove || canUsePen !== this.canUsePen || pen !== this.penExtension) {
+            renderer.canDrawPenLines(pen._penSkinId);
+        if (
+            canMove !== this.canMove ||
+            canFence !== this.canFence ||
+            canUsePen !== this.canUsePen ||
+            pen !== this.penExtension
+        ) {
             this.canMove = canMove;
+            this.canFence = canFence;
             this.canUsePen = canUsePen;
             this.penExtension = pen;
             this.forgetEverything();
         }
         this.checkSettings();
+    }
+
+    /** Runs before each frame. */
+    beforeFrame () {
+        this.checkFunctions();
+        for (const sprite of this.sprites) {
+            // Extensions can change the array of costumes directly.
+            const count = this.store.I32[(sprite._wasmCostumes + L.COSTUMES_COUNT) >>> 2];
+            if (sprite.costumes_.length !== count) sprite.onCostumesChanged();
+        }
+    }
+
+    /**
+     * Moving sprites now runs something that does not come from us, which can do anything. Scripts that start from now
+     * on are compiled again, see hasForeignCode in wasmgen.js. The ones that are already running call the functions of
+     * extensions too, but only see what those do to variables if they read them from memory.
+     */
+    noteForeignCode () {
+        const {runtime} = this;
+        if (runtime.wasmHasForeignCode) return;
+        runtime.wasmHasForeignCode = true;
+        // Tests use objects that aren't a complete runtime.
+        if (runtime.resetAllCaches) runtime.resetAllCaches();
     }
 
     /**
@@ -185,6 +224,7 @@ class Motion {
      */
     checkSettings () {
         const {runtime} = this;
+        this.store.touching.noteForeignCode();
         const {runtimeOptions} = runtime;
         const renderer = runtime.renderer || null;
         if (
@@ -207,6 +247,7 @@ class Motion {
             this.skinVersion = renderer.skinVersion;
             this.store.I32[L.SKIN_VERSION >>> 2] = this.skinVersion;
         }
+        if (this.stamps !== 0) this.checkStamps();
     }
 
     updateSettings () {
@@ -222,7 +263,7 @@ class Motion {
             this.right = renderer._xRight;
             this.top = renderer._yTop;
         }
-        if (this.penSkin !== null) this.penQuality = this.penSkin.renderQuality;
+        this.penQuality = this.penSkin === null ? 1 : this.penSkin.renderQuality;
 
         store.I32[L.INTERPOLATION >>> 2] = this.interpolation ? 1 : 0;
         store.F64[L.STAGE_RIGHT >>> 3] = this.right;
@@ -272,10 +313,20 @@ class Motion {
         }
 
         const end = store.I32[L.PEN_NEXT >>> 2];
-        if (end !== this.penLines) {
+        const lastStamp = store.I32[L.STAMP_NEXT >>> 2];
+        if (end !== this.penLines || lastStamp !== this.stamps) {
             store.I32[L.PEN_NEXT >>> 2] = this.penLines;
+            store.I32[L.STAMP_NEXT >>> 2] = this.stamps;
             const skinId = runtime.ext_pen._getPenLayerID();
-            runtime.renderer.penLines(skinId, store.F32, this.penLines >>> 2, end >>> 2);
+            const start = this.penLines >>> 2;
+            if (lastStamp === this.stamps) {
+                runtime.renderer.penLines(skinId, store.F32, start, end >>> 2);
+            } else {
+                const count = (lastStamp - this.stamps) / L.STAMP_SIZE;
+                runtime.renderer.penLinesAndStamps(
+                    skinId, store.F32, start, end >>> 2, store.I32, this.stamps >>> 2, count
+                );
+            }
         }
         if (store.I32[L.REDRAW >>> 2] !== 0) runtime.requestRedraw();
     }
@@ -330,6 +381,13 @@ class Motion {
             target.effects[EFFECTS[i]] = value;
             this.runtime.renderer.updateDrawableEffect(target.drawableID, EFFECTS[i], value);
         }
+        if ((dirty & L.DIRTY_CLEARED) !== 0) {
+            for (const name of Object.keys(target.effects)) {
+                if (EFFECTS.includes(name)) continue;
+                target.effects[name] = 0;
+                this.runtime.renderer.updateDrawableEffect(target.drawableID, name, 0);
+            }
+        }
     }
 
     // --- Costumes ---
@@ -349,10 +407,36 @@ class Motion {
         for (let i = 0; i < count; i++) {
             store.I32[(address + L.COSTUMES_FIRST + (i * L.COSTUME_SIZE) + L.COSTUME_SKIN) >>> 2] =
                 sprite.costumes[i].skinId;
+            this.watchCostume(sprite, sprite.costumes[i]);
         }
         Object.defineProperty(sprite, '_wasmCostumes', {value: address, writable: true, configurable: true});
         this.sprites.add(sprite);
         return address;
+    }
+
+    /**
+     * Notice when the skin or name of a costume is replaced without telling the sprite.
+     * @param {any} sprite
+     * @param {any} costume
+     */
+    watchCostume (sprite, costume) {
+        if (watchedCostumes.get(costume) === sprite) return;
+        watchedCostumes.set(costume, sprite);
+        for (const property of ['skinId', 'name']) {
+            let current = costume[property];
+            Object.defineProperty(costume, property, {
+                get: () => current,
+                set: value => {
+                    if (value === current) return;
+                    // Changes so far were made with the old one.
+                    if (sprite.runtime.wasmStore) sprite.runtime.wasmStore.motion.flush();
+                    current = value;
+                    sprite.onCostumesChanged();
+                },
+                enumerable: true,
+                configurable: true
+            });
+        }
     }
 
     /**
@@ -397,6 +481,9 @@ class Motion {
         F64[(address + L.COSTUME_X) >>> 3] = rotationCenter[0] - (size[0] / 2);
         F64[(address + L.COSTUME_Y) >>> 3] = rotationCenter[1] - (size[1] / 2);
         I32[(address + L.COSTUME_VERSION) >>> 2] = this.skinVersion;
+        // Not known
+        F64[(address + L.COSTUME_STAMP_LOW) >>> 3] = Infinity;
+        F64[(address + L.COSTUME_STAMP_HIGH) >>> 3] = -Infinity;
     }
 
     /**
@@ -439,11 +526,21 @@ class Motion {
         drawable.fenceReachListener = target;
         I32[(address + L.TARGET_SIMPLE) >>> 2] = 1;
 
-        // Extensions can show something else instead of the costume.
+        // Extensions can show something else instead of the costume, or stretch it.
         const costume = target.sprite.costumes[target.currentCostume];
         const skin = costume && this.renderer._allSkins[costume.skinId];
-        if (this.canFence && skin && drawable._skin === skin && !this.hasUnusualSkins(target.sprite)) {
-            I32[(address + L.TARGET_COSTUMES) >>> 2] = this.getCostumes(target.sprite);
+        const {direction, scale} = target._getRenderedDirectionAndScale();
+        if (
+            this.canFence &&
+            skin && drawable._skin === skin &&
+            drawable._direction === direction &&
+            drawable._scale[0] === Math.fround(scale[0]) &&
+            drawable._scale[1] === Math.fround(scale[1]) &&
+            !this.hasUnusualSkins(target.sprite)
+        ) {
+            // The memory can grow, so don't use I32 for this.
+            const costumes = this.getCostumes(target.sprite);
+            this.store.I32[(address + L.TARGET_COSTUMES) >>> 2] = costumes;
         }
         return true;
     }
@@ -474,10 +571,15 @@ class Motion {
             const site = sites[index];
             if (site.hasRun) {
                 // Blocks that Scratch comes with don't change settings.
-                if (!site.isCore) this.checkSettings();
+                if (!site.isCore) {
+                    this.checkSettings();
+                    // The position of the mouse can depend on something that extensions change.
+                    this.store.updateInput();
+                }
             } else {
                 site.hasRun = true;
                 this.checkFunctions();
+                this.store.updateInput();
             }
             return status;
         };
@@ -485,6 +587,7 @@ class Motion {
             this.flush();
             const status = resumeSite();
             this.checkSettings();
+            this.store.updateInput();
             return status;
         };
     }
@@ -589,19 +692,81 @@ class Motion {
         // The extension creates it when it is used for the first time.
         const state = target.getCustomState(Scratch3PenBlocks.STATE_KEY);
         if (!state) return false;
+        // It is made when something is drawn for the first time. Lines depend on its quality.
+        const skin = pen._penSkinId >= 0 ? this.runtime.renderer._allSkins[pen._penSkinId] : null;
+        if (!skin) return false;
+        this.usePenSkin(skin);
 
-        if (!(state instanceof WasmPenState) || state._target !== target) {
-            target.setCustomState(Scratch3PenBlocks.STATE_KEY, new WasmPenState(target, state));
-            pen._lastColorPenState = null;
-        }
+        attachPenState(target, state);
+        pen._lastColorPenState = null;
         // WebAssembly only switches it on and off.
         target._movedListener = pen._onTargetMoved;
-        if (this.penSkin === null && pen._penSkinId >= 0) {
-            this.penSkin = this.runtime.renderer._allSkins[pen._penSkinId];
-            this.checkSettings();
-        }
         I32[(address + L.PEN_READY) >>> 2] = 1;
         return true;
+    }
+
+    /**
+     * Allow WebAssembly to stamp a target if possible. Call flush() before.
+     * @param {any} target
+     * @param {number} address
+     * @returns {boolean} false if it can't
+     */
+    prepareStamp (target, address) {
+        const {renderer} = this;
+        const pen = this.penExtension;
+        if (!this.canUsePen || pen._penSkinId < 0 || typeof renderer.canAddStamps !== 'function') return false;
+        this.usePenSkin(renderer._allSkins[pen._penSkinId]);
+        if (
+            !this.prepareSimple(target, address) ||
+            this.store.I32[(address + L.TARGET_COSTUMES) >>> 2] === 0 ||
+            !this.checkPlace(target, address)
+        ) {
+            return false;
+        }
+        if (this.stamps === 0) {
+            const {store} = this;
+            const size = L.STAMPS * L.STAMP_SIZE;
+            this.stamps = store.alloc(size);
+            store.I32.fill(0, this.stamps >>> 2, (this.stamps + size) >>> 2);
+            store.I32[L.STAMP_NEXT >>> 2] = this.stamps;
+            store.I32[L.STAMP_START >>> 2] = this.stamps;
+            store.I32[L.STAMP_LIMIT >>> 2] = this.stamps + size;
+        }
+        this.checkStamps();
+        const {F64, F32, I32} = this.store;
+        if (I32[L.CAN_STAMP >>> 2] === 0) return false;
+        // This does not make a texture if there is none yet.
+        const range = renderer.getStampRange(pen._penSkinId, target.drawableID);
+        if (range === null) return false;
+
+        const costume = I32[(address + L.TARGET_COSTUMES) >>> 2] +
+            L.COSTUMES_FIRST + (target.currentCostume * L.COSTUME_SIZE);
+        if (I32[(costume + L.COSTUME_VERSION) >>> 2] !== this.skinVersion) this.loadCostume(target);
+        F64[(costume + L.COSTUME_STAMP_LOW) >>> 3] = range[0];
+        F64[(costume + L.COSTUME_STAMP_HIGH) >>> 3] = range[1];
+
+        const {enabledEffects, _uniforms: uniforms} = target._drawable;
+        const effects = (address + L.TARGET_STAMP_EFFECTS) >>> 2;
+        I32[effects] = enabledEffects;
+        STAMP_UNIFORMS.forEach((name, i) => {
+            F32[effects + 1 + i] = uniforms[name];
+        });
+        I32[(address + L.TARGET_CAN_STAMP) >>> 2] = 1;
+        return true;
+    }
+
+    /** Find out whether stamps can currently wait until they are drawn together. */
+    checkStamps () {
+        this.store.I32[L.CAN_STAMP >>> 2] = this.canUsePen && this.renderer.canAddStamps(this.penExtension._penSkinId) ? 1 : 0;
+    }
+
+    /**
+     * @param {any} skin of the pen layer
+     */
+    usePenSkin (skin) {
+        if (skin === this.penSkin) return;
+        this.penSkin = skin;
+        this.checkSettings();
     }
 
     /**
@@ -655,6 +820,18 @@ const helpers = {
             return 0;
         }
     },
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
+    moveStepsSlow: {
+        params: 'if', result: 'i',
+        make: ({store, runtime, target}) => (T, steps) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T)) return 1;
+            runtime.ext_scratch3_motion._moveSteps(steps, self);
+            return 0;
+        }
+    },
     // The first half of _moveSteps
     turned: {
         params: 'i', result: '',
@@ -680,6 +857,17 @@ const helpers = {
             return 0;
         }
     },
+    setCostumeNumberSlow: {
+        params: 'if', result: 'i',
+        make: ({store, target, runtime}) => (T, number) => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T) && store.I32[(T + L.TARGET_COSTUMES) >>> 2] !== 0) return 1;
+            runtime.ext_scratch3_looks._setCostume(self, number);
+            return 0;
+        }
+    },
     setSizeSlow: {
         params: 'if', result: 'i',
         make: ({store, target}) => (T, size) => {
@@ -693,12 +881,24 @@ const helpers = {
     },
     setEffectSlow: {
         params: 'iif', result: 'i',
-        make: ({store, target}) => (T, effect, value) => {
+        make: ({store, target, runtime}) => (T, effect, value) => {
             const {motion} = store;
             motion.flush();
             const self = target(T);
             if (motion.prepareSimple(self, T)) return 1;
-            self.setEffect(EFFECTS[effect], value);
+            const name = EFFECTS[effect];
+            self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
+            return 0;
+        }
+    },
+    clearEffectsSlow: {
+        params: 'i', result: 'i',
+        make: ({store, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareSimple(self, T)) return 1;
+            self.clearEffects();
             return 0;
         }
     },
@@ -784,6 +984,18 @@ const helpers = {
         params: '', result: '',
         make: ({store}) => () => store.motion.flush()
     },
+    // Returns 0 if it was done, 1 if WebAssembly can do it now.
+    stampSlow: {
+        params: 'i', result: 'i',
+        make: ({store, runtime, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            if (motion.prepareStamp(self, T)) return 1;
+            runtime.ext_pen._stamp(self);
+            return 0;
+        }
+    },
     penDownSlow: {
         params: 'i', result: '',
         make: ({store}) => T => store.motion.runPen(T, (pen, target) => pen._penDown(target))
@@ -791,6 +1003,12 @@ const helpers = {
     penUpSlow: {
         params: 'i', result: '',
         make: ({store}) => T => store.motion.runPen(T, (pen, target) => pen._penUp(target))
+    },
+    penSetColorValueSlow: {
+        params: 'i', result: '',
+        make: ({store, arg}) => T => store.motion.runPen(T, (pen, target) => {
+            pen._setPenColorToColor(arg(0), target);
+        })
     },
     penSetColorSlow: {
         params: 'if', result: '',

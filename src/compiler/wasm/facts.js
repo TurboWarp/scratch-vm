@@ -202,6 +202,8 @@ const calculateFact = (input, environment) => {
     case InputOpcode.CAST_NUMBER:
     case InputOpcode.CAST_NUMBER_OR_NAN:
     case InputOpcode.CAST_NUMBER_INDEX: {
+        // See letterAsInteger() in wasmgen.js
+        if (opcode === InputOpcode.CAST_NUMBER && inputs.target.opcode === InputOpcode.OP_LETTER_OF) return wholeFact(0, 9);
         const target = factOf(inputs.target, environment);
         if (isWhole(target)) return target;
         if ((target.type & ~InputType.BOOLEAN) === 0) return wholeFact(0, 1);
@@ -232,6 +234,7 @@ const calculateFact = (input, environment) => {
         const right = factOf(inputs.right, environment);
         // The result for negative numbers could be -0.
         if (left.low >= 0 && right.low > 0) return wholeFact(0, Math.min(left.high, right.high - 1));
+        if (environment.ignoresZeroSign && isWhole(left) && right.low > 0) return wholeFact(0, right.high - 1);
         return calculated(left, right);
     }
 

@@ -661,8 +661,92 @@ const functions = {
             const entry = f.local(I32);
             return [
                 entryOf(0), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_PARSED), op.i32and, op.i32eqz,
-                op.if(VOID, [op.get(0), op.call(m.use('parse'))]),
+                op.if(VOID, [op.get(0), op.call(m.use('parse')), op.get(0), op.call(m.use('checkNumeric'))]),
                 op.get(entry)
+            ];
+        }
+    },
+
+    // (handle of parsed text): sets STRING_IS_NUMBER if it is right. Numbers with up to 15 digits are written in only
+    // one way by JavaScript if there are no zeros at the start or end that aren't needed.
+    checkNumeric: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            const at = f.local(I32);
+            const end = f.local(I32);
+            const code = f.local(I32);
+            const point = f.local(I32);
+            const digits = f.local(I32);
+            const value = f.local(F64);
+            const loadCode = [op.get(at), op.i32load16u()];
+            const fail = op.return;
+            return [
+                entryOf(0), op.tee(entry), op.f64load(L.STRING_COMPARE), op.tee(value), op.get(value), op.f64ne,
+                op.get(entry), op.i32load(L.STRING_LENGTH), op.i32(17), op.i32gtu, op.i32or,
+                op.if(VOID, fail),
+                op.get(0), op.call(m.use('chars')), op.tee(at),
+                op.get(entry), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                loadCode, op.i32(CODE_MINUS), op.i32eq,
+                op.if(VOID, [
+                    increase(at, 2),
+                    // -0 is written as 0.
+                    op.get(value), op.f64(0), op.f64eq, op.if(VOID, fail)
+                ]),
+                // Not something like .5 or 007
+                op.get(at), op.get(end), op.i32geu, op.if(VOID, fail),
+                loadCode, op.i32(CODE_DOT), op.i32eq, op.if(VOID, fail),
+                loadCode, op.i32(CODE_0), op.i32eq, op.get(at), op.i32(2), op.i32add, op.get(end), op.i32ltu, op.i32and,
+                op.if(VOID, [
+                    op.get(at), op.i32load16u(2), op.i32(CODE_DOT), op.i32ne, op.if(VOID, fail),
+                    // Those are written like 1e-7.
+                    op.get(value), op.f64abs, op.f64(1e-6), op.f64lt, op.if(VOID, fail)
+                ]),
+                whileLoop(
+                    [op.get(at), op.get(end), op.i32ltu],
+                    loadCode, op.tee(code), op.i32(CODE_DOT), op.i32eq,
+                    op.if(VOID, [
+                        op.get(point), op.if(VOID, fail),
+                        op.i32(1), op.set(point)
+                    ], [
+                        op.get(code), op.i32(CODE_0), op.i32sub, op.i32(10), op.i32geu, op.if(VOID, fail),
+                        increase(digits, 1)
+                    ]),
+                    increase(at, 2)
+                ),
+                op.get(digits), op.i32(15), op.i32gtu, op.if(VOID, fail),
+                // Not something like 1. or 1.50
+                op.get(point),
+                op.get(code), op.i32(CODE_DOT), op.i32eq, op.get(code), op.i32(CODE_0), op.i32eq, op.i32or, op.i32and,
+                op.if(VOID, fail),
+                // Not a name of a costume or sound, see Store.updateNames()
+                op.get(point), op.i32eqz, op.get(value), op.f64(0), op.f64ge, op.i32and,
+                op.get(value), op.f64(L.SMALL_INTEGERS), op.f64lt, op.i32and,
+                op.if(I32, [
+                    op.get(value), op.i32truncs, op.set(at),
+                    stringEntry(smallInteger(at)), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and,
+                    op.i32eqz
+                ], [op.i32(0), op.i32load(L.HAS_NUMERIC_NAMES)]),
+                op.if(VOID, fail),
+                op.get(entry), op.get(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32or,
+                op.i32store(L.STRING_FLAGS)
+            ];
+        }
+    },
+
+    // (value) -> the same value, but text that was used as a number and makes no difference becomes a number.
+    withoutText: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry), op.i32load(L.STRING_FLAGS),
+                    op.i32(L.STRING_IS_NUMBER), op.i32and,
+                    op.if(VOID, [op.get(entry), op.f64load(L.STRING_NUMBER), op.return])
+                ]),
+                op.get(0)
             ];
         }
     },

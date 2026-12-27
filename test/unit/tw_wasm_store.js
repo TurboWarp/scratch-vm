@@ -654,3 +654,92 @@ test('garbage collection remembers what is in long lists that do not change', ()
     for (let i = 0; i < 4; i++) check();
     assert.strictEqual(store.stableLists.size, 2);
 });
+
+test('memory of deleted sprites is used again', async () => {
+    const list = Array.from({length: 1000}, (_, i) => i);
+    const {vm, runtime, store} = await load([{variables: {result: 0}}, {
+        name: 'A',
+        variables: {local: 'text'},
+        lists: {list},
+        scripts: [[flag(), addToList('list', variable('local'))]]
+    }, {
+        name: 'B',
+        scripts: [[flag(), block('data_setvariableto', {
+            VALUE: block('sensing_of', {
+                OBJECT: {...block('sensing_of_object_menu', {}, {OBJECT: 'A'}), shadow: true}
+            }, {PROPERTY: 'local'})
+        }, {VARIABLE: 'result'})]]
+    }]);
+    const run = () => {
+        vm.greenFlag();
+        runtime._step();
+    };
+    run();
+    const {result} = runtime.getTargetForStage().variables;
+    assert.strictEqual(result.value, 'text');
+    const lists = store.lists.filter(i => i).length;
+    const spriteA = runtime.getSpriteTargetByName('A');
+    const listVariable = spriteA.variables.list;
+    vm.deleteSprite(spriteA.id);
+    runtime._step();
+    store.collect();
+    assert.strictEqual(store.lists.filter(i => i).length, lists - 1);
+    assert.strictEqual(listVariable._address, 0);
+    // The next time the script starts, the sprite doesn't exist.
+    run();
+    assert.strictEqual(result.value, 0);
+
+    // Nobody needs this one
+    const count = store.targets.filter(i => i).length;
+    vm.deleteSprite(runtime.getSpriteTargetByName('B').id);
+    runtime._step();
+    assert.strictEqual(store.targets.filter(i => i).length, count - 1);
+});
+
+test('collecting garbage when the memory is full', async () => {
+    const {store, runtime} = await load([{variables: {i: 0}, lists: {list: []}}, {}]);
+    const stage = runtime.getTargetForStage();
+    const {list} = stage.variables;
+    store.addVariable(store.getTarget(stage), 'list');
+    list.value = ['first text', 'second text'];
+    store.moveListToWasm(list._address);
+    store.string('garbage');
+    const {alloc} = store;
+    store.alloc = () => {
+        throw new RangeError('full');
+    };
+    store.collect();
+    store.alloc = alloc;
+    assert.deepStrictEqual([...list.value], ['first text', 'second text']);
+    assert.ok(!store.strings.includes('garbage'));
+});
+
+test('scripts stop in time if they start to do more', async () => {
+    const {vm, runtime} = await load([{variables: {phase: 0, i: 0, work: 0}}, {
+        scripts: [[flag(), block('control_forever', {SUBSTACK: [
+            changeVariable('i', 1),
+            block('control_if', {
+                CONDITION: block('operator_equals', {OPERAND1: variable('phase'), OPERAND2: 1}),
+                SUBSTACK: [changeVariable('work', 1)]
+            })
+        ]})]]
+    }]);
+    const {scheduler} = runtime.wasmStore;
+    vm.greenFlag();
+    runtime._step();
+    let time = 0;
+    let checks = 0;
+    const {now} = performance;
+    performance.now = () => {
+        checks++;
+        // Each pass takes 1 ms
+        return time++;
+    };
+    try {
+        const passes = runtime.wasmStore.scheduler.run(runtime.threads, Infinity, true) && scheduler.passes;
+        assert.ok(passes <= 4, `${passes}`);
+        assert.ok(checks >= 2);
+    } finally {
+        performance.now = now;
+    }
+});
