@@ -63,6 +63,7 @@ test('restarted scripts do not keep their memory', async () => {
         runtime._step();
     }
     assert.strictEqual(runtime.threads.length, 1);
+    assert.ok(store.table.length <= 2);
     assert.ok(store.scripts.filter(i => i).length <= 2);
 });
 

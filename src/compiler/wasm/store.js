@@ -207,6 +207,8 @@ class Store {
         this.currentScript = null;
         /** Functions of scripts that can pause */
         this.table = new WebAssembly.Table({initial: 0, element: 'anyfunc'});
+        /** @type {number[]} */
+        this.freeTableIndexes = [];
         /** @type {any} */
         this.scheduler = null;
         /** Whether any script reads the mouse from memory */
@@ -821,9 +823,17 @@ class Store {
      * @returns {number} Index in this.table
      */
     addToTable (func) {
-        const index = this.table.grow(1);
+        const index = this.freeTableIndexes.length > 0 ?
+            /** @type {number} */ (this.freeTableIndexes.pop()) :
+            this.table.grow(1);
         this.table.set(index, func);
         return index;
+    }
+
+    /** @param {number} index */
+    removeFromTable (index) {
+        this.table.set(index, null);
+        this.freeTableIndexes.push(index);
     }
 
     /** @returns {any} The innermost script that is running. */

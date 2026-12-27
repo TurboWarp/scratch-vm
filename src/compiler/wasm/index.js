@@ -295,6 +295,7 @@ class RunningScript {
         this.isPausedInWasm = false;
         if (this.address !== 0) {
             this.store.removeScript(this.store.I32[(this.address + L.SCRIPT_ID) >>> 2]);
+            this.script.releaseTableIndex();
             this.store.free(this.address);
             this.address = 0;
             this.capacity = 0;
@@ -591,15 +592,27 @@ class WasmScript {
         this.yields = yields;
         this.executableHat = executableHat;
         this.startsAgain = startsAgain;
+        /** Index of the function in store.table, or -1 if no script is paused */
         this.tableIndex = -1;
+        /** How many scripts use that */
+        this.tableUses = 0;
     }
 
     /**
+     * Call releaseTableIndex() when it isn't needed anymore. Otherwise the table would keep all functions that were ever
+     * compiled in memory.
      * @returns {number} Index of the function in store.table
      */
     getTableIndex () {
-        if (this.tableIndex === -1) this.tableIndex = this.store.addToTable(this.func);
+        if (this.tableUses++ === 0) this.tableIndex = this.store.addToTable(this.func);
         return this.tableIndex;
+    }
+
+    releaseTableIndex () {
+        if (--this.tableUses === 0) {
+            this.store.removeFromTable(this.tableIndex);
+            this.tableIndex = -1;
+        }
     }
 
     /**
