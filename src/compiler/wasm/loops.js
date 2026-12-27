@@ -92,6 +92,30 @@ const isText = input => (
     Number.isNaN(+input.inputs.value)
 );
 
+/** Blocks whose result usually is not a whole number */
+const FRACTIONS = new Set([
+    InputOpcode.OP_DIVIDE, InputOpcode.OP_SQRT, InputOpcode.OP_SIN, InputOpcode.OP_COS, InputOpcode.OP_TAN
+]);
+
+/**
+ * @param {any} input
+ * @returns {boolean} false if it is unlikely that the value is a whole number
+ */
+const canBeWhole = input => {
+    const {opcode, inputs} = input;
+    switch (opcode) {
+    case InputOpcode.CONSTANT:
+        return Number.isInteger(inputs.value);
+    case InputOpcode.CAST_NUMBER:
+        return canBeWhole(inputs.target);
+    case InputOpcode.OP_ADD:
+    case InputOpcode.OP_SUBTRACT:
+    case InputOpcode.OP_MULTIPLY:
+        return canBeWhole(inputs.left) && canBeWhole(inputs.right);
+    }
+    return !FRACTIONS.has(opcode);
+};
+
 class LoopAnalysis {
     /** @param {Record<string, any>} procedures IntermediateScripts by variant */
     constructor (procedures) {
@@ -186,6 +210,22 @@ class LoopAnalysis {
             break;
         }
         return result;
+    }
+
+    /**
+     * @param {any} script IntermediateScript of a custom block
+     * @param {any[]} scripts All scripts that could use it
+     * @param {Set<string>} inlined Custom blocks that are written into it
+     * @returns {number[]} Indexes of arguments that probably are whole numbers and used as indexes of lists
+     */
+    guessArguments (script, scripts, inlined) {
+        const {indexes} = this.collect([script.stack], inlined)[0].usage;
+        const result = [];
+        for (let i = 0; i < script.arguments.length; i++) if (indexes.has(`argument:${i}`)) result.push(i);
+        if (result.length === 0) return result;
+        const calls = scripts.filter(i => i.stack).flatMap(i => this.usageOf(i.stack).calls)
+            .filter(i => i.variant === script.procedureVariant);
+        return result.filter(i => calls.every(({args}) => i < args.length && canBeWhole(args[i])));
     }
 
     /**

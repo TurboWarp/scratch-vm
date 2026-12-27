@@ -454,7 +454,7 @@ class FunctionGenerator {
          */
         this.argumentFacts = [];
         /**
-         * Environment for factOf()
+         * See updateFactCache()
          * @type {any}
          */
         this.factCache = null;
@@ -463,6 +463,11 @@ class FunctionGenerator {
          * @type {IntermediateInput[]}
          */
         this.argumentInputs = [];
+        /**
+         * Local variables with the same values as integers, if they are certain to be whole numbers
+         * @type {Array<number|undefined>}
+         */
+        this.argumentIntegers = [];
         /** Prefix for keys of the current arguments in VariableState.indexes */
         this.argumentPrefix = 'argument:';
         /**
@@ -751,6 +756,7 @@ class FunctionGenerator {
         const done = new Label();
         const checks = [];
         const conversions = [];
+        let canFail = false;
         for (const key of to.valid) {
             const slot = /** @type {any} */ (this.variables.get(key));
             if (slot.length !== -1) continue;
@@ -773,6 +779,7 @@ class FunctionGenerator {
                     if (isSafe) {
                         checks.push(op.set(local));
                     } else {
+                        canFail = true;
                         // -0 is different here
                         checks.push(
                             op.tee(local), op.f64converts, op.i64reinterpret,
@@ -780,13 +787,24 @@ class FunctionGenerator {
                         );
                     }
                 }
-                if (!isSafe) checks.push(this.isOutside(key, expected), op.brIfUnlikely(failed));
+                if (!isSafe) {
+                    canFail = true;
+                    checks.push(this.isOutside(key, expected), op.brIfUnlikely(failed));
+                }
             } else if (expected && !implies(fact, expected)) {
-                checks.push(op.get(slot.local), op.get(slot.local), op.f64ne, op.brIfUnlikely(failed));
+                canFail = true;
+                checks.push(
+                    op.get(slot.local), op.get(slot.local), op.f64ne,
+                    // The result of a calculation can be NaN, which is still a number.
+                    implies(ANY_NUMBER, expected) ? op.ifUnlikely(VOID, [
+                        highWord(op.get(slot.local)), op.i32(Math.min(L.TAG_STRING, L.TAG_BOOLEAN, L.TAG_OBJECT)),
+                        op.i32geu, op.brIfUnlikely(failed)
+                    ]) : op.brIfUnlikely(failed)
+                );
             }
             if (from.stale.has(key) && !to.stale.has(key)) conversions.push(this.refresh(key));
         }
-        if (!checks.some(i => typeof i === 'object' && i.label === failed)) return [checks, conversions];
+        if (!canFail) return [checks, conversions];
         return [
             op.block(done, VOID,
                 op.block(failed, VOID, checks, op.br(done)),
@@ -897,21 +915,34 @@ class FunctionGenerator {
     factOf (input) {
         // Variables could change before they are used.
         if (this.hasEffects(input)) return factOf(input, {variables: NO_FACTS, arguments: this.argumentFacts});
-        // The same facts are needed many times while an input is compiled.
+        return factOf(input, this.updateFactCache().strict);
+    }
+
+    /**
+     * Same as factOf(), but -0 counts as 0.
+     * @param {IntermediateInput} input Used as an index
+     * @returns {import('./facts').Fact}
+     */
+    indexFact (input) {
+        if (this.hasEffects(input)) return factOf(input, {variables: NO_FACTS, arguments: this.argumentFacts});
+        return factOf(input, this.updateFactCache().index);
+    }
+
+    /**
+     * The same facts are needed many times while an input is compiled, so they are only calculated once.
+     * @returns {any} Environments for factOf()
+     */
+    updateFactCache () {
         const {state} = this;
         if (
             this.factCache === null || this.factCache.state !== state || this.factCache.revision !== state.revision ||
-            this.factCache.arguments !== this.argumentFacts
+            this.factCache.strict.arguments !== this.argumentFacts
         ) {
-            this.factCache = {
-                state,
-                revision: state.revision,
-                variables: state.facts,
-                arguments: this.argumentFacts,
-                known: new Map()
-            };
+            const strict = {variables: state.facts, arguments: this.argumentFacts, known: new Map()};
+            const index = {...strict, known: new Map(), ignoresZeroSign: true};
+            this.factCache = {state, revision: state.revision, strict, index};
         }
-        return factOf(input, this.factCache);
+        return this.factCache;
     }
 
     /**
@@ -935,6 +966,8 @@ class FunctionGenerator {
             return fitsI32(this.factOf(input));
         case InputOpcode.VAR_GET:
             return this.state.whole.has(variableKey(inputs.variable));
+        case InputOpcode.PROCEDURE_ARGUMENT:
+            return typeof this.argumentIntegers[inputs.index] === 'number';
         case InputOpcode.CAST_NUMBER:
         case InputOpcode.CAST_NUMBER_OR_NAN:
         case InputOpcode.CAST_NUMBER_INDEX:
@@ -968,18 +1001,18 @@ class FunctionGenerator {
     }
 
     /**
-     * Same as integer(), but for numbers that can be larger.
+     * Compile an index that can be larger than an integer.
      * @param {IntermediateInput} input
      * @returns {any} code that leaves i64, or null if that isn't possible
      */
     wideInteger (input) {
-        if (this.hasEffects(input) || !isWhole(this.factOf(input))) return null;
+        if (this.hasEffects(input) || !isWhole(this.indexFact(input))) return null;
         const convert = node => {
             const {inputs} = node;
-            const fact = this.factOf(node);
+            const fact = this.indexFact(node);
             if (fitsI32(fact)) return [this.integerCode(node), op.i64extends];
             const instruction = WIDE_INSTRUCTIONS.get(node.opcode);
-            if (instruction && isWhole(this.factOf(inputs.left)) && isWhole(this.factOf(inputs.right))) {
+            if (instruction && isWhole(this.indexFact(inputs.left)) && isWhole(this.indexFact(inputs.right))) {
                 return [convert(inputs.left), convert(inputs.right), instruction];
             }
             if (node.opcode === InputOpcode.CAST_NUMBER) return convert(inputs.target);
@@ -989,13 +1022,13 @@ class FunctionGenerator {
     }
 
     /**
-     * @param {IntermediateInput} input Whole number that fits
+     * @param {IntermediateInput} input Whole number that fits. -0 becomes 0.
      * @returns {any} code that leaves i32
      */
     integerCode (input) {
         const {inputs} = input;
         const binary = instruction => [this.integerCode(inputs.left), this.integerCode(inputs.right), instruction];
-        const canUse = (...parts) => parts.every(i => fitsI32(this.factOf(i)));
+        const canUse = (...parts) => parts.every(i => fitsI32(this.indexFact(i)));
         switch (input.opcode) {
         case InputOpcode.CONSTANT:
             return op.i32(+inputs.value);
@@ -1009,6 +1042,11 @@ class FunctionGenerator {
             const value = this.readVariable(inputs.variable);
             this.state.whole.add(key);
             return [value, TO_I32, op.tee(this.wholeLocal(key))];
+        }
+        case InputOpcode.PROCEDURE_ARGUMENT: {
+            const local = this.argumentIntegers[inputs.index];
+            if (typeof local === 'number') return op.get(local);
+            break;
         }
         case InputOpcode.CAST_NUMBER:
         case InputOpcode.CAST_NUMBER_OR_NAN:
@@ -2154,7 +2192,7 @@ class FunctionGenerator {
         const visit = (input, isNegative) => {
             if (++parts > MAX_INDEX_PARTS) return null;
             const {opcode, inputs} = input;
-            const {low, high} = this.factOf(input);
+            const {low, high} = this.indexFact(input);
             if (low >= -MAX_INDEX && high <= MAX_INDEX) return this.integerCode(input);
             switch (opcode) {
             case InputOpcode.CAST_NUMBER:
@@ -2209,20 +2247,26 @@ class FunctionGenerator {
     }
 
     /**
+     * Compile an index that is certain to be a whole number.
      * @param {IntermediateInput} index
-     * @returns {any} code that leaves i32: the index starting at 0, or -1 if it is too large. null if the index might
-     * not be a whole number.
+     * @param {number} at Local variable for the index starting at 0
+     * @returns {{code: any, isInside: (length: any) => any}|null} code sets the local variable, isInside() makes code
+     * that leaves 1 if it is smaller than an integer. null if the index might not be a whole number.
      */
-    integerIndex (index) {
-        const integer = this.integer(index, true);
-        if (integer) return [integer, op.i32(1), op.i32sub];
+    integerIndex (index, at) {
+        if (!this.hasEffects(index) && fitsI32(this.indexFact(index))) {
+            return {
+                code: [this.integerCode(index), op.i32(1), op.i32sub, op.set(at)],
+                isInside: length => [op.get(at), length, op.i32ltu]
+            };
+        }
         const wide = this.wideInteger(index);
         if (!wide) return null;
         const local = this.temporary(I64);
-        return [
-            wide, op.i64(1n), op.i64sub, op.tee(local), op.i32wrap, op.i32(-1),
-            op.get(local), op.i64(2n ** 31n), op.i64ltu, op.select
-        ];
+        return {
+            code: [wide, op.i64(1n), op.i64sub, op.tee(local), op.i32wrap, op.set(at)],
+            isInside: length => [op.get(local), length, op.i64extendu, op.i64ltu]
+        };
     }
 
     /** @param {any} variable */
@@ -2271,17 +2315,20 @@ class FunctionGenerator {
      */
     listPosition (variable, index, extra) {
         const list = this.list(variable);
-        const integer = this.integerIndex(index);
-        const quick = integer || this.quickIndex(index);
-        if (!quick) return [list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))];
         const at = this.temporary(I32);
+        const integer = this.integerIndex(index, at);
+        const quick = integer ? null : this.quickIndex(index);
+        if (!integer && !quick) {
+            return [list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))];
+        }
         const {length, prepare} = this.listLocals(variable);
+        const limit = [op.get(length), extra ? [op.i32(extra), op.i32add] : []];
         const otherwise = integer ? op.i32(-1) : this.isolated(() => [
             list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))
         ]);
         return [
-            quick, op.set(at), prepare,
-            op.get(at), op.get(length), extra ? [op.i32(extra), op.i32add] : [], op.i32ltu,
+            integer ? integer.code : [quick, op.set(at)], prepare,
+            integer ? integer.isInside(limit) : [op.get(at), limit, op.i32ltu],
             op.ifLikely(I32, op.get(at), otherwise)
         ];
     }
@@ -2391,11 +2438,11 @@ class FunctionGenerator {
         const at = this.temporary(I32);
         const isLast = inputs.index.isConstant('last');
         // Only call this after compiling the index, because that could contain something that changes the list.
-        const access = () => {
+        const access = (isInside = limit => [op.get(at), limit, op.i32ltu]) => {
             const {data, length, prepare} = this.listLocals(inputs.list);
             return [
                 prepare,
-                op.get(at), op.get(length), op.i32ltu,
+                isInside(op.get(length)),
                 op.ifLikely(F64, [
                     op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.f64load()
                 ], EMPTY)
@@ -2409,8 +2456,8 @@ class FunctionGenerator {
             const index = this.zeroBasedIndex(inputs.index);
             return [index, op.set(at), access()];
         }
-        const integer = this.integerIndex(this.withoutIndexCast(inputs.index));
-        if (integer) return [integer, op.set(at), access()];
+        const integer = this.integerIndex(this.withoutIndexCast(inputs.index), at);
+        if (integer) return [integer.code, access(integer.isInside)];
         const indexInput = this.withoutIndexCast(inputs.index);
         const quick = this.quickIndex(indexInput);
         if (quick) {
@@ -2450,7 +2497,28 @@ class FunctionGenerator {
         /** @type {import('./facts').Fact[]} */
         const facts = inputs.arguments.some(i => this.hasEffects(i)) ?
             [] : inputs.arguments.map(i => this.factOf(i));
-        const all = this.operands(inputs.arguments.map(i => [i, 'v']));
+        /** @type {Array<number|undefined>} */
+        const integers = [];
+        let all;
+        if (facts.length !== 0 && this.canInline(inputs.variant)) {
+            // Nothing here can pause, so the order doesn't matter.
+            all = inputs.arguments.map((input, i) => {
+                if (input.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+                    integers[i] = this.argumentIntegers[/** @type {any} */ (input.inputs).index];
+                }
+                // Arguments and constants are used directly, see inline()
+                const isDirect = (
+                    input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
+                );
+                const integer = isDirect ? null : this.integer(input, false);
+                if (!integer) return this.value(input);
+                const local = this.temporary(I32);
+                integers[i] = local;
+                return [integer, op.tee(local), op.f64converts];
+            });
+        } else {
+            all = this.operands(inputs.arguments.map(i => [i, 'v']));
+        }
         if (procedure.stack === null) {
             // Still need to run the arguments
             return [all.map(i => [i, op.drop]), isInput ? EMPTY : []];
@@ -2481,7 +2549,7 @@ class FunctionGenerator {
         }
 
         if (!pausesFirst && this.canInline(inputs.variant)) {
-            return this.inline(inputs, args.slice(0, count), args.slice(count), facts, isInput);
+            return this.inline(inputs, args.slice(0, count), args.slice(count), facts, integers, isInput);
         }
 
         const prepare = [this.prepareFor(info), info.exits ? this.simplifyFacts() : []];
@@ -2521,10 +2589,11 @@ class FunctionGenerator {
      * @param {any[]} args Code for each argument
      * @param {any[]} extraArgs Code to run that leaves nothing
      * @param {import('./facts').Fact[]} facts What is known about each argument
+     * @param {Array<number|undefined>} integers See argumentIntegers
      * @param {boolean} isInput
      * @returns {any} code that leaves f64 if isInput, otherwise nothing.
      */
-    inline (inputs, args, extraArgs, facts, isInput) {
+    inline (inputs, args, extraArgs, facts, integers, isInput) {
         const {variant} = inputs;
         const procedure = this.generator.procedures[variant];
         this.inlinedSize += this.analysis.effectsOf(procedure.stack).size;
@@ -2548,12 +2617,14 @@ class FunctionGenerator {
             argumentCode: this.argumentCode,
             argumentFacts: this.argumentFacts,
             argumentInputs: this.argumentInputs,
+            argumentIntegers: this.argumentIntegers,
             argumentPrefix: this.argumentPrefix
         };
         const block = {variant, label: new Label(), result: isInput ? this.temporary(F64) : -1, exits: []};
         this.script = procedure;
         this.argumentCode = argumentCode;
         this.argumentFacts = facts;
+        this.argumentIntegers = integers;
         this.argumentInputs = inputs.arguments.map(i => this.constantOf(i) || i);
         this.argumentPrefix = `argument in ${this.inlinedSize}:`;
         this.inlining.push(block);
@@ -2574,6 +2645,7 @@ class FunctionGenerator {
         this.usedModulo = outer.usedModulo;
         this.argumentFacts = outer.argumentFacts;
         this.argumentInputs = outer.argumentInputs;
+        this.argumentIntegers = outer.argumentIntegers;
         for (const key of this.indexLocals.keys()) {
             if (!key.startsWith(this.argumentPrefix)) continue;
             this.freeIndexLocals.push(/** @type {number} */ (this.indexLocals.get(key)));
@@ -2873,11 +2945,11 @@ class FunctionGenerator {
             const at = this.temporary(I32);
             const item = this.temporary(F64);
             // Only call this after compiling the inputs, because they could contain something that changes the list.
-            const access = () => {
+            const access = (isInside = limit => [op.get(at), limit, op.i32ltu]) => {
                 const {data, length, prepare} = this.listLocals(inputs.list);
                 return [
                     prepare,
-                    op.get(at), op.get(length), op.i32ltu,
+                    isInside(op.get(length)),
                     op.ifLikely(VOID, [
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ])
@@ -2890,10 +2962,10 @@ class FunctionGenerator {
             }
             const integer = this.analysis.canExit(inputs.item) ?
                 null :
-                this.integerIndex(this.withoutIndexCast(inputs.index));
+                this.integerIndex(this.withoutIndexCast(inputs.index), at);
             if (integer) {
                 const value = this.value(inputs.item);
-                return [integer, op.set(at), value, op.set(item), access()];
+                return [integer.code, value, op.set(item), access(integer.isInside)];
             }
             const indexInput = this.withoutIndexCast(inputs.index);
             const quick = this.hasEffects(inputs.item) ? null : this.quickIndex(indexInput);
@@ -3525,7 +3597,47 @@ class FunctionGenerator {
 
     // --- Putting it together ---
 
+    /**
+     * Decide which arguments have to be whole numbers.
+     * @returns {any} code to run at the start of the function, also when it is resumed
+     */
+    guessArguments () {
+        const {script, analysis} = this;
+        if (!this.canGuess || !script.isProcedure || !script.isWarp || !analysis.effectsOf(script.stack).loops) return [];
+        const {procedures, scripts, loopAnalysis} = this.generator;
+        const inlined = new Set();
+        const visit = variant => {
+            for (const other of analysis.effectsOf(procedures[variant].stack).calls) {
+                if (inlined.has(other) || !this.canInline(other)) continue;
+                inlined.add(other);
+                visit(other);
+            }
+        };
+        visit(script.procedureVariant);
+        const failed = new Label();
+        const done = new Label();
+        const checks = loopAnalysis.guessArguments(script, [...scripts, ...Object.values(procedures)], inlined).map(i => {
+            const local = this.func.local(I32);
+            this.argumentFacts[i] = COUNTER;
+            this.argumentIntegers[i] = local;
+            // -0 is different here
+            return [
+                this.argumentCode[i], TO_I32, op.tee(local), op.f64converts, op.i64reinterpret,
+                this.argumentCode[i], op.i64reinterpret, op.i64ne, op.brIfUnlikely(failed),
+                op.get(local), op.i32(CHECKED_LIMIT), op.i32add, op.i32(CHECKED_LIMIT * 2), op.i32gtu,
+                op.brIfUnlikely(failed)
+            ];
+        });
+        if (checks.length === 0) return [];
+        return op.block(done, VOID,
+            op.block(failed, VOID, checks, op.br(done)),
+            // This is 0 if the function was not resumed, and then the other version runs from the start.
+            this.failGuess(op.get(this.place))
+        );
+    }
+
     generate () {
+        const start = this.guessArguments();
         const atoms = this.stack(this.script.stack || {blocks: []});
         if (!this.state.unreachable) atoms.push(this.atom(this.return(null)));
         const body = this.assemble(atoms);
@@ -3559,7 +3671,7 @@ class FunctionGenerator {
                 this.loadVariables(variables)
             ]),
             this.canBeIdle ? [op.get(1), op.i32eqz, op.set(this.busy)] : [],
-            op.block(this.exitLabel, VOID, body, op.unreachable),
+            op.block(this.exitLabel, VOID, start, body, op.unreachable),
             op.get(this.status), op.i32(STATUS_RETIRED), op.i32eq,
             op.if(VOID, this.retire()),
             // Pause or go on with the other version

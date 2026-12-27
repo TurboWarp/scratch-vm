@@ -114,15 +114,16 @@ const calculateType = (opcode, type, inputs) => (
 /**
  * @param {Fact} a
  * @param {Fact} b
+ * @param {boolean} ignoresZeroSign
  * @returns {Fact|null}
  */
-const multiplyWhole = (a, b) => {
+const multiplyWhole = (a, b, ignoresZeroSign) => {
     // Multiplying 0 with something negative is -0.
     const canBeNegativeZero = (
         (a.low <= 0 && a.high >= 0 && b.low < 0) ||
         (b.low <= 0 && b.high >= 0 && a.low < 0)
     );
-    if (canBeNegativeZero) return null;
+    if (canBeNegativeZero && !ignoresZeroSign) return null;
     const ends = [a.low * b.low, a.low * b.high, a.high * b.low, a.high * b.high];
     return wholeFact(Math.min(...ends), Math.max(...ends));
 };
@@ -131,6 +132,7 @@ const multiplyWhole = (a, b) => {
  * @typedef Environment
  * @property {{get: (key: string) => Fact|undefined}} variables
  * @property {Array<Fact|undefined>} arguments Facts about the arguments of the current custom block
+ * @property {boolean} [ignoresZeroSign] true to treat -0 like 0, which is right for indexes and what is added to them
  * @property {Map<any, Fact>} [known] Facts about inputs that were already calculated. Modified in place.
  */
 
@@ -208,7 +210,7 @@ const calculateFact = (input, environment) => {
             let result = null;
             if (opcode === InputOpcode.OP_ADD) result = wholeFact(left.low + right.low, left.high + right.high);
             if (opcode === InputOpcode.OP_SUBTRACT) result = wholeFact(left.low - right.high, left.high - right.low);
-            if (opcode === InputOpcode.OP_MULTIPLY) result = multiplyWhole(left, right);
+            if (opcode === InputOpcode.OP_MULTIPLY) result = multiplyWhole(left, right, !!environment.ignoresZeroSign);
             if (result && isWhole(result)) return result;
         }
         return refine(calculateType(opcode, type, {left, right}));
