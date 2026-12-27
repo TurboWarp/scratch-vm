@@ -70,7 +70,10 @@ const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.O
 
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
 const MAX_INLINE_SIZE = 60;
-/** Same for custom blocks that are only used in one place */
+/**
+ * Same for custom blocks that are only used in one place if that is in a loop. Emulators have many custom blocks that are
+ * used once and rarely run. Those would only make the script slower.
+ */
 const MAX_INLINE_SIZE_ONCE = 300;
 /** How many blocks a function can get that way */
 const MAX_INLINED_BLOCKS = 1500;
@@ -2972,11 +2975,13 @@ class FunctionGenerator {
      * @param {string} variant
      * @returns {boolean} true if the custom block should become a part of this function instead of being called.
      */
-    canInline (variant) {
+    canInline (variant, isInLoop = this.loops.length > 0) {
         if (this.analysis.procedure(variant).exits) return false;
         const {size} = this.analysis.effectsOf(this.generator.procedures[variant].stack);
         return (
-            size <= (this.generator.loopAnalysis.isCalledOnce(variant) ? MAX_INLINE_SIZE_ONCE : MAX_INLINE_SIZE) &&
+            size <= (
+                isInLoop && this.generator.loopAnalysis.isCalledOnce(variant) ? MAX_INLINE_SIZE_ONCE : MAX_INLINE_SIZE
+            ) &&
             this.inlinedSize + size <= MAX_INLINED_BLOCKS &&
             variant !== this.script.procedureVariant &&
             this.inlining.every(i => i.variant !== variant)
@@ -3595,7 +3600,7 @@ class FunctionGenerator {
             readsAll = readsAll || effects.readsAll;
             if (effects.writesAll || effects.pauses) canKeep = false;
             for (const variant of effects.calls) {
-                if (this.canInline(variant)) {
+                if (this.canInline(variant, true)) {
                     inlined.add(variant);
                     if (!visited.has(variant)) {
                         visited.add(variant);
