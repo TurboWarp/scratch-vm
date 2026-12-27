@@ -1,4 +1,5 @@
 const RenderedTarget = require('./rendered-target');
+const {WasmRenderedTarget} = require('../compiler/wasm/target');
 const Blocks = require('../engine/blocks');
 const {loadSoundFromAsset} = require('../import/load-sound');
 const {loadCostumeFromAsset} = require('../import/load-costume');
@@ -193,7 +194,9 @@ class Sprite {
      * @returns {!RenderedTarget} Newly created clone.
      */
     createClone (optLayerGroup) {
-        const newClone = new RenderedTarget(this, this.runtime);
+        const newClone = this.runtime && this.runtime.compilerOptions && this.runtime.compilerOptions.wasm ?
+            new WasmRenderedTarget(this, this.runtime) :
+            new RenderedTarget(this, this.runtime);
         newClone.isOriginal = this.clones.length === 0;
         this.clones.push(newClone);
         newClone.initAudio();

@@ -63,7 +63,32 @@ module.exports = {
     /** f64: NOW when the current thread should run again */
     WAKE_AT: 48,
     /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
-    BRANCH_IS_LOOP: 56,
+    BRANCH_IS_LOOP: 2140,
+
+    // Sprites and the pen, see motion.js
+    /** i32: PENDING_* bits. Not 0 if JavaScript has to be told about something. */
+    PENDING: 2176,
+    /** i32: first target with something in TARGET_DIRTY. They are connected by TARGET_NEXT_DIRTY. */
+    DIRTY_TARGETS: 2180,
+    /** i32: address for the next pen line */
+    PEN_NEXT: 2184,
+    /** i32: end of the space for pen lines */
+    PEN_LIMIT: 2188,
+    /** i32: 1 if interpolation is on */
+    INTERPOLATION: 2192,
+    /** f64: PenSkin.renderQuality */
+    PEN_QUALITY: 2200,
+    /** f64 */
+    PEN_SIZE_MIN: 2208,
+    /** f64 */
+    PEN_SIZE_MAX: 2216,
+    /** f64: half the size of the stage */
+    STAGE_RIGHT: 2248,
+    STAGE_TOP: 2256,
+    /** i32: 1 if the renderer doesn't round positions */
+    HIGH_QUALITY: 2264,
+    /** f64[3]: result of colorToHsv */
+    HSV: 2224,
     /** f64[1280]: sinTable from tw-trig.js */
     SIN_TABLE: 4096,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
@@ -85,6 +110,11 @@ module.exports = {
     /** f64: The script has nothing to do before runtime.currentMSecs is this. */
     SCRIPT_WAKE_AT: 24,
     SCRIPT_HEADER: 32,
+
+    /** Targets moved or lines were drawn */
+    PENDING_CHANGES: 1,
+    /** A pen's color was changed without the pen extension */
+    PENDING_PEN_COLOR: 2,
 
     // String table entries
     STRING_SHIFT: 5,
@@ -148,11 +178,75 @@ module.exports = {
     // Targets
     /** i32: index in store.targets */
     TARGET_INDEX: 0,
+    /** i32: next target in the list of DIRTY_TARGETS */
+    TARGET_NEXT_DIRTY: 4,
+    /** The properties of WasmRenderedTarget. All f64 if nothing else is said. */
+    TARGET_PROPERTIES: 8,
+    TARGET_X: 8,
+    TARGET_Y: 16,
+    /**
+     * Going to a position is quick if its absolute value is at most this: nothing has to be fenced, and nobody but the
+     * pen needs to know about it. -Infinity if that isn't known.
+     */
+    TARGET_REACH_X: 24,
+    TARGET_REACH_Y: 32,
+    /** i32: DIRTY_* bits */
+    TARGET_DIRTY: 40,
+    /** i32: 1 if onTargetMoved is not null. If TARGET_REACH_X is not -Infinity, it is the one of the pen. */
+    TARGET_LISTENER: 44,
+    TARGET_DIRECTION: 48,
+    /** Direction that the next two are for */
+    TARGET_TURNED: 56,
+    TARGET_COS: 64,
+    TARGET_SIN: 72,
+    TARGET_SIZE: 80,
+    TARGET_COSTUME: 88,
+    /** i32: 0 or 1 */
+    TARGET_VISIBLE: 96,
+    /** i32: 0 or 1 */
+    TARGET_DRAGGING: 100,
+    /** i32: 1 if everything below is valid and the pen blocks can be done in WebAssembly */
+    PEN_READY: 104,
+    /** i32: 0 or 1 */
+    PEN_DOWN: 108,
+    /**
+     * i32: 1 if color, saturation, brightness and shade are old, and have to be calculated from PEN_SOURCE. Most
+     * projects never use them after setting the color.
+     */
+    PEN_IS_LAZY: 112,
+    /** i32: 0xAARRGGBB of the last "set pen color to" if PEN_IS_LAZY */
+    PEN_SOURCE: 116,
+    PEN_DIAMETER: 120,
+    /** f64[4]: red, green, blue, alpha from 0 to 1 */
+    PEN_COLOR4F: 128,
+    PEN_COLOR: 160,
+    PEN_SATURATION: 168,
+    PEN_BRIGHTNESS: 176,
+    PEN_TRANSPARENCY: 184,
+    PEN_SHADE: 192,
+    /** f64[4]: from Drawable.getFenceShape */
+    FENCE_WIDTH: 200,
+    FENCE_HEIGHT: 208,
+    FENCE_X: 216,
+    FENCE_Y: 224,
+    /** i32: 1 if these are valid and the Drawable is where x and y say. Then TARGET_REACH_X isn't -Infinity. */
+    FENCE_READY: 232,
+    TARGET_PROPERTIES_END: 240,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
-    TARGET_CHUNK_POINTERS: 192,
+    TARGET_CHUNK_POINTERS: 256,
     TARGET_CHUNKS: 16,
     /** Variables start here */
-    TARGET_VARIABLES: 256,
+    TARGET_VARIABLES: 320,
+
+    DIRTY_POSITION: 1,
+    DIRTY_DIRECTION: 2,
+
+    /** Each pen line is 10 f32 like in scratch-render's PenSkin */
+    PEN_LINE_SIZE: 40,
+    PEN_LINES: 1024,
+    /** Entries of the table that remembers colors, see penSetColor */
+    PEN_COLORS: 4096,
+
     /** Size of the first one. See chunkSize() in store.js */
     CHUNK_SIZE: 512
 };

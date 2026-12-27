@@ -1,5 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert');
+const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const {Module, Func, I32, F64} = require('../../src/compiler/wasm/encoder');
 const {functions} = require('../../src/compiler/wasm/functions');
@@ -22,7 +23,7 @@ const random = () => {
 const int = n => Math.floor(random() * n);
 const pick = list => list[int(list.length)];
 
-const store = new Store({debug: false, currentMSecs: 0});
+const store = new Store(new Runtime());
 /** For passing a string that already has a handle */
 class Existing {
     constructor (handle) {

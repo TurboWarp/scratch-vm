@@ -4,6 +4,7 @@ const Variable = require('../../src/engine/variable');
 const Cast = require('../../src/util/cast');
 const jsexecute = require('../../src/compiler/jsexecute');
 const {createEnvironment} = require('../../src/compiler/wasm');
+const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const {WasmGenerator} = require('../../src/compiler/wasm/wasmgen');
 const {functions} = require('../../src/compiler/wasm/functions');
@@ -30,7 +31,7 @@ const STRINGS = [
 const OTHERS = [true, false, null, undefined, [], [5], [1, 2], {}];
 const VALUES = [...NUMBERS, ...STRINGS, ...OTHERS];
 
-const store = new Store({threads: [], debug: false});
+const store = new Store(new Runtime());
 const environment = createEnvironment(store, []);
 
 /**

@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 const VirtualMachine = require('../../src/virtual-machine');
 const Variable = require('../../src/engine/variable');
+const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const L = require('../../src/compiler/wasm/layout');
 const {getStore} = require('../../src/compiler/wasm');
@@ -93,7 +94,7 @@ const makeTarget = (variables, sprite = {}) => {
     }
     return target;
 };
-const makeStore = () => new Store({threads: [], debug: false});
+const makeStore = () => new Store(new Runtime());
 const VALUES = [
     0, -0, 1.5, NaN, Infinity, -Infinity, 2 ** 53, 5e-324, '', 'a', '\xff', '\u0100', 'text', '0', true, false, null, void 0,
     ['array']
@@ -359,4 +360,17 @@ test('characters are moved and their memory is used again', () => {
         store.collect();
     }
     assert.ok(store.top - top < 1000000);
+});
+
+test('fixed addresses are only used for one thing', () => {
+    const names = [
+        'FREE_RANGE', 'BUDGET', 'SP', 'SP_LIMIT', 'STRING_TABLE', 'FREE_HANDLE', 'TEXT_TOP', 'RESULT', 'NOW', 'WAKE_AT',
+        'TEXT_END', 'FREE_HANDLES_END', 'ARGS', 'MOUSE_X', 'MOUSE_Y', 'MOUSE_DOWN', 'RANDOM_LEFT', 'BRANCH_IS_LOOP',
+        'CURRENT', 'EVENT', 'REDRAW', 'PASSES', 'PASS_INDEX', 'PASS_STATUS', 'PENDING', 'DIRTY_TARGETS', 'PEN_NEXT',
+        'PEN_LIMIT', 'INTERPOLATION', 'PEN_QUALITY', 'PEN_SIZE_MIN', 'PEN_SIZE_MAX', 'STAGE_RIGHT', 'STAGE_TOP',
+        'HIGH_QUALITY', 'HSV', 'RANDOM_NUMBERS', 'SIN_TABLE', 'POWER_TABLE'
+    ];
+    const addresses = names.map(name => L[name]);
+    assert.ok(addresses.every(i => Number.isInteger(i) && i > 0 && i < L.HEAP));
+    assert.strictEqual(new Set(addresses).size, names.length);
 });

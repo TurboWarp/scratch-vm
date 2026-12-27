@@ -5,6 +5,7 @@ const L = require('./layout');
 const Cast = require('../../util/cast');
 const Color = require('../../util/color');
 const Trig = require('../../util/tw-trig');
+const motion = require('./motion');
 
 /** Shorter strings are always copied to memory when their characters are needed. */
 const MAX_EAGER_LENGTH = 2000;
@@ -34,6 +35,8 @@ const MAX_EAGER_LENGTH = 2000;
  * @property {string} [result]
  * @property {string} [touches]
  * @property {boolean} [notStage] Does nothing in the stage
+ * @property {boolean} [ignoresMotion] Doesn't use Drawables, the pen layer, or runtime.redrawRequested, so it can run
+ *   without Motion.flush()
  * @property {(env: any) => Function} make The function gets the target's address and then the arguments
  */
 
@@ -611,9 +614,10 @@ const helpers = {
     growFrames: {params: 'i', result: 'i', make: ({control}) => control.growFrames},
     deleteClone: {
         params: 'i', result: 'i',
-        make: ({runtime, target}) => T => {
+        make: ({store, runtime, target}) => T => {
             const self = target(T);
             if (self.isOriginal) return 0;
+            store.motion.flush();
             runtime.disposeTarget(self);
             runtime.stopForTarget(self);
             return 1;
@@ -623,6 +627,7 @@ const helpers = {
         params: '', result: '',
         make: ({runtime, store}) => () => {
             store.syncThread();
+            store.motion.flush();
             runtime.stopAll();
         }
     },
@@ -672,5 +677,16 @@ const helpers = {
         }
     }
 };
+
+// Everything about targets can be read at any time. Only the renderer can be behind.
+for (const [opcode, definition] of Object.entries(inputs)) {
+    definition.ignoresMotion = (
+        opcode !== InputOpcode.SENSING_TOUCHING_OBJECT &&
+        opcode !== InputOpcode.SENSING_TOUCHING_COLOR &&
+        opcode !== InputOpcode.SENSING_COLOR_TOUCHING_COLOR
+    );
+}
+
+Object.assign(helpers, motion.helpers);
 
 module.exports = {inputs, stacked, helpers};

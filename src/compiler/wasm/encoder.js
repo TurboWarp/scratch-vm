@@ -162,6 +162,7 @@ const op = {
 
     f64load: (offset = 0) => [0x2b, ...memarg(3, offset)],
     f64store: (offset = 0) => [0x39, ...memarg(3, offset)],
+    f32store: (offset = 0) => [0x38, ...memarg(2, offset)],
     i32load: (offset = 0) => [0x28, ...memarg(2, offset)],
     i32store: (offset = 0) => [0x36, ...memarg(2, offset)],
     i64load: (offset = 0) => [0x29, ...memarg(3, offset)],
@@ -254,6 +255,8 @@ const op = {
     i32wrap: [0xa7],
     i64extends: [0xac],
     i64extendu: [0xad],
+    f32demote: [0xb6],
+    f64promote: [0xbb],
     f64converts: [0xb7],
     f64convertu: [0xb8],
     i64reinterpret: [0xbd],
