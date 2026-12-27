@@ -141,8 +141,8 @@ const functions = {
                 addPending(L.PENDING_CHANGES),
                 requestRedraw,
 
-                // The renderer replaces 0 with 1
-                self, op.f64load(L.PEN_DIAMETER), op.tee(diameter), op.f64(0), op.f64eq,
+                // The renderer replaces 0 and NaN with 1
+                self, op.f64load(L.PEN_DIAMETER), op.tee(diameter), op.f64abs, op.f64(0), op.f64gt, op.i32eqz,
                 op.if(VOID, [op.f64(1), op.set(diameter)]),
                 op.f64(0.5), op.f64(0),
                 op.get(diameter), op.f64(1), op.f64eq, op.get(diameter), op.f64(3), op.f64eq, op.i32or,
