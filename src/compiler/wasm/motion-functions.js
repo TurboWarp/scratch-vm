@@ -307,6 +307,10 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const count = f.local(F64);
+            const skinOf = index => [
+                self, op.i32load(L.TARGET_COSTUMES), index, op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
+                op.i32load(L.COSTUMES_FIRST + L.COSTUME_SKIN)
+            ];
             return [
                 self, op.i32load(L.TARGET_SIMPLE), op.i32eqz, self, op.i32load(L.TARGET_COSTUMES), op.i32eqz, op.i32or,
                 op.ifUnlikely(VOID, [
@@ -320,8 +324,12 @@ const functions = {
                 op.f64(0), op.f64add, op.set(1),
                 op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
                 op.if(VOID, [
-                    self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape,
-                    self, op.i32(L.DIRTY_SHAPE), op.call(m.use('markDirty'))
+                    self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_COSTUME), op.i32and,
+                    op.if(VOID, [
+                        skinOf([self, op.f64load(L.TARGET_COSTUME)]), skinOf(op.get(1)), op.i32ne,
+                        op.if(VOID, [self, op.i32(L.DIRTY_SHAPE), op.call(m.use('markDirty'))])
+                    ]),
+                    self, op.get(1), op.f64store(L.TARGET_COSTUME), forgetShape
                 ]),
                 self, op.i32(L.DIRTY_COSTUME), op.call(m.use('markDirty'))
             ];
