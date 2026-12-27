@@ -109,3 +109,21 @@ same('inputs of blocks for effects that do not exist are not evaluated', [{varia
     assert.strictEqual(state.targets[0]['variable calls'], 1);
     assert.strictEqual(state.targets[1]['effect ghost'], 1);
 });
+
+same('the time of wait blocks starts before the number of seconds is evaluated', [{variables: {steps: 0}}, {
+    scripts: [slow, [
+        flag(), block('control_wait', {DURATION: call('slow %s', 0.15)}), block('test_command', {A: 'done'})
+    ]]
+}], state => assert.strictEqual(state.log.length, 1));
+
+test('waiting in the input of a wait block', async () => {
+    // JavaScript throws an error because both use the same timer.
+    const {states} = await run(project([{variables: {calls: 0}}, {
+        scripts: [
+            define('wait', [], [block('control_wait', {DURATION: 0.1}), returns(0.1)]),
+            [flag(), block('control_wait', {DURATION: call('wait')}), block('test_command', {A: 'done'})]
+        ]
+    }]), true);
+    assert.deepStrictEqual(states[states.length - 1].log, [['command', 'done', void 0]]);
+    assert.strictEqual(states[6].log.length, 0);
+});

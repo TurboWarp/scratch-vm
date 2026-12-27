@@ -1667,13 +1667,14 @@ class FunctionGenerator {
             ];
 
         case StackOpcode.CONTROL_WAIT: {
+            const now = [op.i32(0), op.f64load(L.NOW)];
+            const start = this.savedTemporary(F64);
+            // The time starts before the number of seconds is evaluated. That matters if it takes a while.
+            this.before.push(this.atom([now, op.set(start)]));
             const seconds = this.number(inputs.seconds);
             const duration = this.savedTemporary(F64);
-            const start = this.savedTemporary(F64);
-            const now = [op.i32(0), op.f64load(L.NOW)];
             this.before.push(this.atom([
                 op.f64(0), seconds, op.f64(1000), op.f64mul, op.f64max, op.set(duration),
-                now, op.set(start),
                 op.call(generator.js('requestRedraw'))
             ]));
             if (!this.script.isWarp) this.before.push(this.yieldAtom());
