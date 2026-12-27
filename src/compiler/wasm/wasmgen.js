@@ -1625,6 +1625,12 @@ class FunctionGenerator {
         const {generator} = this;
         const {inputs} = block;
         switch (block.opcode) {
+        case StackOpcode.LOOKS_EFFECT_SET:
+        case StackOpcode.LOOKS_EFFECT_CHANGE:
+            // The input isn't evaluated either if there is no such effect.
+            if (!Object.prototype.hasOwnProperty.call(generator.target.effects, inputs.effect)) return [];
+            break;
+
         case StackOpcode.NOP:
             return [];
 

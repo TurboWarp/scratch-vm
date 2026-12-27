@@ -267,17 +267,14 @@ const stacked = {
         make: ({runtime, target, string}) => (T, effect, value) => {
             const self = target(T);
             const name = string(effect);
-            if (!Object.prototype.hasOwnProperty.call(self.effects, name)) return;
             self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value + self.effects[name]));
         }
     },
     [StackOpcode.LOOKS_EFFECT_SET]: {
         args: [['effect', 'k'], ['value', 'n']],
         make: ({runtime, target, string}) => (T, effect, value) => {
-            const self = target(T);
             const name = string(effect);
-            if (!Object.prototype.hasOwnProperty.call(self.effects, name)) return;
-            self.setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
+            target(T).setEffect(name, runtime.ext_scratch3_looks.clampEffect(name, value));
         }
     },
     [StackOpcode.LOOKS_SIZE_CHANGE]: {

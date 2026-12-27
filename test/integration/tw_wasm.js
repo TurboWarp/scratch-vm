@@ -95,3 +95,17 @@ test('an extension block with a promise at the end of a branch at the end of a l
     }]), true);
     assert.deepStrictEqual(states[states.length - 1].targets[0]['list log'], [1, 2, 3]);
 });
+
+const count = define('count', [], [changeVariable('calls', 1), returns(variable('calls'))]);
+
+same('inputs of blocks for effects that do not exist are not evaluated', [{variables: {calls: 0}}, {
+    scripts: [count, [
+        flag(),
+        block('looks_seteffectto', {VALUE: call('count')}, {EFFECT: 'NOTHING'}),
+        block('looks_changeeffectby', {CHANGE: call('count')}, {EFFECT: 'NOTHING'}),
+        block('looks_changeeffectby', {CHANGE: call('count')}, {EFFECT: 'GHOST'})
+    ]]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable calls'], 1);
+    assert.strictEqual(state.targets[1]['effect ghost'], 1);
+});

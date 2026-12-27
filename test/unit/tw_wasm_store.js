@@ -20,7 +20,8 @@ const load = async targets => {
 const cloneMyself = () => block('control_create_clone_of', {
     CLONE_OPTION: {...block('control_create_clone_of_menu', {}, {CLONE_OPTION: '_myself_'}), shadow: true}
 });
-const forever = blocks => block('control_forever', {SUBSTACK: blocks});
+// Waiting requests a redraw, so that this runs once per step
+const forever = blocks => block('control_forever', {SUBSTACK: [...blocks, block('control_wait', {DURATION: 0})]});
 
 test('memory does not grow when a project is started again and again', async () => {
     const {vm, runtime, store} = await load([{variables: {i: 0}}, {
