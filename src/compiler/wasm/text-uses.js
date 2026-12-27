@@ -242,10 +242,25 @@ class TextUses {
 const results = new WeakMap();
 
 /**
+ * Scripts that were compiled before text began to matter somewhere replace it with numbers. They could be in any sprite.
+ * @param {any} runtime
+ */
+const forgetCompiledScripts = runtime => {
+    for (const target of runtime.targets) {
+        if (!target.isOriginal) continue;
+        const cache = target.blocks._cache;
+        cache.compiledScripts = new Map();
+        cache.compiledProcedures = new Map();
+        cache.intermediateProcedures = new Map();
+    }
+};
+
+/**
  * @param {any} runtime
  * @returns {TextUses}
  */
 const getTextUses = runtime => {
+    runtime.areTextUsesKnown = true;
     const flows = [];
     for (const target of runtime.targets) {
         if (!target.isOriginal) continue;
@@ -262,6 +277,10 @@ const getTextUses = runtime => {
     if (old && isSame(old.flows, flows) && isSame(old.shown, shown)) return old;
     const uses = new TextUses(flows, shown);
     results.set(runtime, uses);
+    if (old) {
+        const isNew = (newUses, oldUses) => Array.from(newUses).some(use => !oldUses.has(use));
+        if (isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions)) forgetCompiledScripts(runtime);
+    }
     return uses;
 };
 

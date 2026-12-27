@@ -1,4 +1,6 @@
 
+const {getTextUses} = require('../compiler/wasm/text-uses');
+
 /**
  * Recycle bin for empty stackFrame objects
  * @type Array<_StackFrame>
@@ -509,6 +511,10 @@ class Thread {
      * @returns {import('../compiler/compile').CompiledScript|null} null if error
      */
     getCompiledScript () {
+        const {runtime} = this.target;
+        // This can find out that cached scripts are outdated.
+        if (runtime.compilerOptions.wasm && !runtime.areTextUsesKnown) getTextUses(runtime);
+
         // clicked scripts get compiled uniquely so they never use the cache
         if (this.stackClick) {
             return this._compile();
