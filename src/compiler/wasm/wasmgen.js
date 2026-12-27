@@ -4,7 +4,7 @@ const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const {IntermediateInput} = require('../intermediate');
-const {I32, I64, F64, VOID, Label, Func, Module, op} = require('./encoder');
+const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
 const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, EMPTY} = require('./values');
@@ -78,6 +78,50 @@ const MAX_INLINED_BLOCKS = 1500;
  */
 
 /**
+ * @param {string} name Name of a helper in blocks.js
+ * @returns {{params: number[], results: number[]}} Its type in WebAssembly
+ */
+const typeOfHelper = name => {
+    const type = i => (i === 'i' ? I32 : F64);
+    const {params, result} = blocks.helpers[name];
+    return {params: [...params].map(type), results: [...result].map(type)};
+};
+
+/**
+ * @param {string} name Name of something in functions.js, motion-functions.js or sensing.js
+ * @returns {any}
+ */
+const definitionOf = name => functions[name] || motion.functions[name] || sensing.functions[name];
+
+/**
+ * Nearly every module needs some of the same functions, so they are only made once.
+ * @param {import('./store').Store} store Some functions have addresses in them.
+ * @param {string} name See definitionOf()
+ * @returns {Template}
+ */
+const getTemplate = (store, name) => {
+    let template = store.templates.get(name);
+    if (!template) {
+        const definition = definitionOf(name);
+        const func = new Func(name, definition.params, definition.results);
+        func.code = definition.make({
+            store,
+            use: other => {
+                const {params, results} = definitionOf(other);
+                return new Func(other, params, results);
+            },
+            js: other => {
+                const {params, results} = typeOfHelper(other);
+                return new Callable(other, params, results);
+            }
+        }, func);
+        template = new Template(func);
+        store.templates.set(name, template);
+    }
+    return template;
+};
+
+/**
  * Generates a module from scripts and the custom blocks they need.
  */
 class WasmGenerator {
@@ -124,11 +168,16 @@ class WasmGenerator {
     use (name) {
         const existing = this.used.get(name);
         if (existing) return existing;
-        const definition = functions[name] || motion.functions[name] || sensing.functions[name];
-        const func = new Func(name, definition.params, definition.results);
+        const template = getTemplate(this.store, name);
+        const {params, results} = definitionOf(name);
+        const func = new Func(name, params, results);
         this.used.set(name, func);
         this.module.add(func);
-        func.code = definition.make(this, func);
+        func.template = template;
+        func.callables = template.calls.map(({callable}) => (
+            // Only functions from blocks.js are not a Func.
+            callable instanceof Func ? this.use(callable.name) : this.js(callable.name)
+        ));
         return func;
     }
 
@@ -139,9 +188,8 @@ class WasmGenerator {
     js (name) {
         const existing = this.imported.get(name);
         if (existing) return existing;
-        const type = i => (i === 'i' ? I32 : F64);
-        const {params, result} = blocks.helpers[name];
-        const imported = this.module.import('js', name, [...params].map(type), [...result].map(type));
+        const {params, results} = typeOfHelper(name);
+        const imported = this.module.import('js', name, params, results);
         this.imported.set(name, imported);
         return imported;
     }

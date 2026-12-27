@@ -21,6 +21,8 @@ const SHARED_BLOCK = 65536;
 /** Strings with more bytes get their own block. */
 const MAX_SHARED = 8192;
 const PADDING = 16;
+/** Keep this many shared blocks when nothing uses them, because they will be needed soon. */
+const MAX_FREE_BLOCKS = 256;
 
 /** Strings longer than this are not converted at once with String.fromCharCode */
 const MAX_FROM_CHAR_CODE = 4096;
@@ -39,8 +41,8 @@ class TextMemory {
         this.unusedNumbers = [];
         /** Number of the block for each part of the memory. 0 if it isn't part of a block. */
         this.blockOf = new Uint32Array(1024);
-        /** @type {number[][]} Addresses of free blocks by the logarithm of their size */
-        this.freeBlocks = Array.from({length: 33}, () => []);
+        /** @type {number[]} Addresses of free blocks that can be used for many strings again */
+        this.freeBlocks = [];
         /** Size of all blocks that were made since the last garbage collection */
         this.bytesMade = 0;
         /** Size of all blocks that are in use */
@@ -57,12 +59,10 @@ class TextMemory {
      * @returns {number} Number of the new block
      */
     makeBlock (bytes) {
-        const log = Math.max(GRANULE_SHIFT, 32 - Math.clz32(bytes - 1));
-        const size = 2 ** log;
-        const free = this.freeBlocks[log];
-        const address = free.length > 0 ?
-            /** @type {number} */ (free.pop()) :
-            this.store.allocAligned(size, GRANULE);
+        const size = Math.ceil(bytes / GRANULE) * GRANULE;
+        const address = size === SHARED_BLOCK && this.freeBlocks.length > 0 ?
+            /** @type {number} */ (this.freeBlocks.pop()) :
+            this.store.allocator.takeRegion(size, GRANULE);
 
         const number = this.unusedNumbers.length > 0 ?
             /** @type {number} */ (this.unusedNumbers.pop()) :
@@ -88,7 +88,8 @@ class TextMemory {
         const address = this.addresses[number];
         const size = this.sizes[number];
         this.blockOf.fill(0, address / GRANULE, (address + size) / GRANULE);
-        this.freeBlocks[31 - Math.clz32(size)].push(address);
+        if (size === SHARED_BLOCK && this.freeBlocks.length < MAX_FREE_BLOCKS) this.freeBlocks.push(address);
+        else this.store.allocator.freeRegion(address, size);
         this.addresses[number] = 0;
         this.unusedNumbers.push(number);
         this.bytesUsed -= size;

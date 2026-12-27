@@ -444,7 +444,7 @@ test('joins', () => {
     // Everything can be reused
     store.lists.pop();
     store.collect();
-    const {top} = store;
+    const {top} = store.allocator;
     for (let i = 0; i < 10; i++) {
         for (let j = 0; j < 100; j++) {
             handle = L.HANDLE_EMPTY;
@@ -452,7 +452,7 @@ test('joins', () => {
         }
         store.collect();
     }
-    assert.ok(store.top - top < 2 ** 21, `memory grew by ${store.top - top}`);
+    assert.ok(store.allocator.top - top < 2 ** 21, `memory grew by ${store.allocator.top - top}`);
 });
 
 test('usage of JavaScript', () => {
