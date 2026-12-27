@@ -274,6 +274,8 @@ module.exports = {
     TARGET_IN_PLACE: 244,
     /** i32: ROTATION_* */
     TARGET_ROTATION_STYLE: 248,
+    /** i32: 1 if there certainly is no text bubble that "show" and "hide" have to care about */
+    TARGET_IS_SILENT: 252,
     /** Direction that the next two are for */
     TARGET_ROTATED: 256,
     /** f32: parts of the Drawable's rotation matrix */
@@ -292,10 +294,14 @@ module.exports = {
     /** Direction or size */
     DIRTY_DIRECTION: 2,
     DIRTY_COSTUME: 4,
-    /** Costumes with different skins were used since the last update. The last one can be the first one again. */
+    /**
+     * Costumes with different skins were used since the last update, or it was hidden and shown. The last state can be
+     * the same as the first one.
+     */
     DIRTY_SHAPE: 8,
+    DIRTY_VISIBLE: 16,
     /** The bits for the other effects follow */
-    DIRTY_EFFECT: 16,
+    DIRTY_EFFECT: 32,
 
     ROTATION_ALL_AROUND: 0,
     ROTATION_NONE: 1,
@@ -310,7 +316,7 @@ module.exports = {
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
     COSTUMES_FIRST: 8 + (64 * 16),
-    COSTUME_SIZE: 40,
+    COSTUME_SIZE: 48,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,
     COSTUME_HEIGHT: 8,
@@ -321,6 +327,8 @@ module.exports = {
     COSTUME_VERSION: 32,
     /** i32: ID of the skin */
     COSTUME_SKIN: 36,
+    /** i32: handle of the name, or 0 */
+    COSTUME_NAME: 40,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

@@ -261,6 +261,11 @@ class WasmRenderedTarget extends RenderedTarget {
         this.forgetReach();
     }
 
+    /** The text bubble might have changed, see prepareSilent in motion.js. */
+    forgetBubble () {
+        this._memory.I32[(this._address + L.TARGET_IS_SILENT) >>> 2] = 0;
+    }
+
     /**
      * @param {any} spriteName
      * @returns {boolean}
@@ -288,6 +293,7 @@ class WasmRenderedTarget extends RenderedTarget {
             this._memory.I32[(this._address + L.PEN_READY) >>> 2] = 0;
             if (this.onTargetMoved) this.forgetReach();
         }
+        if (stateId === 'Scratch.looks') this.forgetBubble();
         super.setCustomState(stateId, newValue);
     }
 }
