@@ -167,6 +167,7 @@ class RunningScript {
             this.address !== 0 &&
             store.F64[(this.address + L.SCRIPT_WAKE_AT) >>> 3] > store.runtime.currentMSecs
         ) {
+            this.isIdle = true;
             return NOT_DONE;
         }
         if (this.isWaiting()) {

@@ -925,22 +925,38 @@ class Store {
                 this.attachSlot(memory, existing);
                 return existing;
             }
-            // Somebody replaced the variable. Scripts that were already compiled keep using the old one.
-        }
-        const slot = memory.layout.add(id, variable.type);
-        for (const other of this.targets) {
-            if (other && other.layout === memory.layout) {
-                const old = other.variables.get(id);
-                if (old && old === other.target.variables[id]) {
-                    // Only the variables of other clones were replaced. New scripts expect this one in the new place too.
-                    if (old.type === Variable.LIST_TYPE && old._array === null) this.moveListToJS(old);
-                    this.detachVariable(old);
-                }
-                other.variables.delete(id);
-                this.attachSlot(other, slot);
+            // Somebody replaced the variable, for example by deleting it and undoing that. The new one goes to the same
+            // place, because paused scripts of other clones still use theirs, which weren't replaced.
+            if (this.depth === 0 && existing.type === variable.type) {
+                this.forgetVariable(memory, attached);
+                this.attachSlot(memory, existing);
+                return existing;
             }
         }
+        const others = this.targets.filter(other => other && other.layout === memory.layout);
+        if (existing && others.some(({variables, target}) => (
+            variables.has(id) && variables.get(id) === target.variables[id]
+        ))) {
+            // The script that is running right now could be using them.
+            throw new Error(`wasm: variable ${id} was replaced`);
+        }
+        const slot = memory.layout.add(id, variable.type);
+        for (const other of others) {
+            other.variables.delete(id);
+            this.attachSlot(other, slot);
+        }
         return slot;
+    }
+
+    /**
+     * The variable isn't part of its target anymore. It keeps its value.
+     * @param {TargetMemory} memory
+     * @param {any} variable
+     */
+    forgetVariable (memory, variable) {
+        if (variable.type === Variable.LIST_TYPE && variable._array === null) this.moveListToJS(variable);
+        this.detachVariable(variable);
+        memory.variables.delete(variable.id);
     }
 
     /**

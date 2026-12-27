@@ -379,8 +379,9 @@ class ScriptTreeGenerator {
             });
         case 'operator_letter_of':
             return new IntermediateInput(InputOpcode.OP_LETTER_OF, InputType.STRING, {
-                letter: this.descendInputOfBlock(block, 'LETTER').toType(InputType.NUMBER_INDEX),
-                string: this.descendInputOfBlock(block, 'STRING').toType(InputType.STRING)
+                // The text is calculated first, and that can change variables that the letter depends on.
+                string: this.descendInputOfBlock(block, 'STRING').toType(InputType.STRING),
+                letter: this.descendInputOfBlock(block, 'LETTER').toType(InputType.NUMBER_INDEX)
             });
         case 'operator_lt':
             return new IntermediateInput(InputOpcode.OP_LESS, InputType.BOOLEAN, {

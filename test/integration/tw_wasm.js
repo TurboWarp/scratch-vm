@@ -1,5 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const {
     block, variable, setVariable, changeVariable, argument, flag, call, define, returns, project, compare,
     addToList, run
@@ -504,7 +506,8 @@ same('random numbers in an index that does not exist are only calculated once', 
     assert.ok(x > 800 && x < 1200, `${x}`);
 });
 
-test('addons can move the start of "wait"', async () => {
+// Frame 1: right after the script has started
+for (const frame of [1, 10]) test(`addons can move the start of "wait" in frame ${frame}`, async () => {
     const results = [];
     const targets = [{variables: {done: 0}}, {
         scripts: [[flag(), block('control_wait', {DURATION: 1}), setVariable('done', 1)]]
@@ -516,7 +519,7 @@ test('addons can move the start of "wait"', async () => {
             frames: 80,
             beforeFrame: (vm, i) => {
                 const [thread] = vm.runtime.threads;
-                if (i === 10) {
+                if (i === frame) {
                     assert.strictEqual(typeof thread.timer.startTime, 'number');
                     thread.timer.startTime += 500;
                 }
@@ -525,7 +528,7 @@ test('addons can move the start of "wait"', async () => {
         });
         results.push(done.indexOf(1));
     }
-    assert.ok(results[0] > 10);
+    assert.ok(results[0] > 30);
     assert.strictEqual(results[1], results[0]);
 });
 
@@ -560,3 +563,33 @@ for (const names of [['a', '10', 'b', '2.5'], ['a', 'b', 'c', 'd']]) {
         assert.deepStrictEqual(used.map(Number), [...expected, ...expected, ...expected]);
     });
 }
+
+same('a letter whose position changes while the text is calculated', [{variables: {steps: 0, position: 0}}, {
+    scripts: [
+        define('text', [], [
+            setVariable('position', '2.0'),
+            block('control_repeat', {TIMES: 2, SUBSTACK: [changeVariable('steps', 1)]}),
+            returns('abc')
+        ]),
+        [
+            flag(),
+            changeVariable('position', 1),
+            block('test_command', {A: block('operator_letter_of', {LETTER: variable('position'), STRING: call('text')})})
+        ]
+    ]
+}], state => {
+    assert.strictEqual(state.log[0][1], 'b');
+});
+
+// The frame ends when all scripts that ran in a pass stopped, even if one of them restarted others. The scripts after
+// the one that did that must not count twice. Found by a fuzzer.
+test('waiting for scripts that restart each other', async () => {
+    const json = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/wasm-restart.json'), 'utf8'));
+    const {difference} = await compare(json, {
+        passes: 5,
+        beforeFrame: (vm, i) => {
+            if (i === 3) vm.runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: 'm0'});
+        }
+    });
+    assert.strictEqual(difference, null);
+});
