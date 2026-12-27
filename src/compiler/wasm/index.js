@@ -140,6 +140,28 @@ class RunningScript {
          * @type {any[]|null}
          */
         this.waitingFor = null;
+
+        /**
+         * Stack frame of a block that only waits until its timer is over.
+         * @type {{timer: any, duration: number}|null}
+         */
+        this.sleep = null;
+    }
+
+    /**
+     * @returns {boolean} Whether running the script would only find out again that a timer is not over yet
+     */
+    isSleeping () {
+        const {sleep} = this;
+        return sleep !== null && sleep.timer.timeElapsed() < sleep.duration * 1000;
+    }
+
+    /**
+     * @returns {number} When a sleeping script has to run again, in the same unit as Date.now()
+     */
+    getWakeTime () {
+        const {timer, duration} = /** @type {any} */ (this.sleep);
+        return timer.startTime + (duration * 1000);
     }
 
     /**
@@ -163,6 +185,13 @@ class RunningScript {
     next () {
         if (this.finished) return DONE;
         const {store} = this;
+        if (this.sleep !== null) {
+            if (this.isSleeping()) {
+                this.isIdle = true;
+                return NOT_DONE;
+            }
+            this.sleep = null;
+        }
         if (
             this.address !== 0 &&
             store.F64[(this.address + L.SCRIPT_WAKE_AT) >>> 3] > store.runtime.currentMSecs
@@ -316,6 +345,7 @@ class RunningScript {
 
     release () {
         this.finished = true;
+        this.sleep = null;
         this.isPausedInWasm = false;
         if (this.address !== 0) {
             this.store.removeScript(this.store.I32[(this.address + L.SCRIPT_ID) >>> 2]);
@@ -335,6 +365,7 @@ class RunningScript {
         this.isInternalPause = false;
         this.pending = null;
         this.waitingFor = null;
+        this.sleep = null;
     }
 
     // Part of the interface of generators
@@ -425,11 +456,13 @@ const createEnvironment = (store, sites) => {
                 // Yield back to the event loop when stuck or not in warp mode.
                 if (site.isWarp) {
                     const counter = site.stuckAddress >>> 2;
-                    if (++store.I32[counter] === store.stuckBudget) {
+                    // Only the time matters to blocks that wait, so check both timers each time.
+                    if (stackFrame.isOnlyWaiting || ++store.I32[counter] === store.stuckBudget) {
                         store.I32[counter] = 0;
                         if (runtime.sequencer.timer.timeElapsed() > WARP_TIME) yield;
                     }
                 } else {
+                    if (stackFrame.isOnlyWaiting) script.sleep = stackFrame;
                     yield;
                 }
             } else {
