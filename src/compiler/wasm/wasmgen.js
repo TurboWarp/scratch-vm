@@ -4,7 +4,7 @@ const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const {I32, F64, VOID, Label, Func, Module, op} = require('./encoder');
-const {functions, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
+const {functions, lowWord, boxString, boxBoolean, storeArg, EMPTY} = require('./functions');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const blocks = require('./blocks');
 const L = require('./layout');
@@ -676,6 +676,12 @@ class FunctionGenerator {
         return inputs.map(([input, type], i) => {
             const code = this.input(input, type);
             if (i >= lastExit || input.opcode === InputOpcode.CONSTANT) return code;
+            if (type === 's') {
+                // Garbage collection only finds strings that are saved as values, not handles.
+                const saved = this.savedTemporary(F64);
+                this.before.push(this.atom([boxString(code), op.set(saved)]));
+                return lowWord(op.get(saved));
+            }
             const saved = this.savedTemporary(type === 'n' || type === 'v' ? F64 : I32);
             this.before.push(this.atom([code, op.set(saved)]));
             return op.get(saved);
