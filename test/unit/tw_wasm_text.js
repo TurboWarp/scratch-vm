@@ -2,7 +2,8 @@ const {test} = require('node:test');
 const assert = require('node:assert');
 const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
-const {Module, Func, I32, F64} = require('../../src/compiler/wasm/encoder');
+const {Module, Func, I32, I64, F64} = require('../../src/compiler/wasm/encoder');
+const {quickText} = require('../../src/compiler/wasm/wasmgen');
 const {functions} = require('../../src/compiler/wasm/functions');
 const blocks = require('../../src/compiler/wasm/blocks');
 const L = require('../../src/compiler/wasm/layout');
@@ -82,9 +83,10 @@ const makeExports = names => {
         const {params, results} = functions[name];
         const wrapper = new Func(`${name}_wrapper`, [], results);
         wrapper.code = [
-            params.map((type, i) => (type === F64 ?
-                [0x41, 0, 0x2b, 3, ...uleb(L.ARGS + (i * 8) + 512)] :
-                [0x41, 0, 0x28, 2, ...uleb(L.ARGS + (i * 8) + 512)])),
+            params.map((type, i) => [
+                0x41, 0, type === F64 ? 0x2b : (type === I64 ? 0x29 : 0x28), type === I32 ? 2 : 3,
+                ...uleb(L.ARGS + (i * 8) + 512)
+            ]),
             {t: 3, callable: m.use(name)}
         ];
         wrapper.exported = true;
@@ -105,6 +107,7 @@ const makeExports = names => {
                     store.U32[address >>> 2] = value.handle;
                     store.U32[(address + 4) >>> 2] = L.TAG_STRING;
                 } else if (params[i] === F64) store.write(address, value);
+                else if (params[i] === I64) new BigInt64Array(store.memory.buffer)[address >>> 3] = value;
                 else store.I32[address >>> 2] = typeof value === 'string' ? makeHandle(value) : value;
             });
             return instance.exports[wrappers[name]]();
@@ -125,7 +128,7 @@ const makeHandle = string => {
 
 const wasm = makeExports([
     'numberToString', 'parse', 'withoutText', 'toString', 'toNumber', 'toNumberOrNaN', 'toBoolean', 'toComparable',
-    'equal', 'less', 'greater', 'equalText', 'equalToText', 'compareText', 'containsText', 'canHaveCase',
+    'equal', 'less', 'greater', 'equalText', 'equalToText', 'equalToASCII', 'compareText', 'containsText', 'canHaveCase',
     'letter', 'letterCode', 'listFind', 'colorToNumber', 'toColor', 'character', 'join2', 'join3', 'join4', 'join5', 'join6', 'join7', 'join8'
 ]);
 const text = handle => {
@@ -344,6 +347,14 @@ test('comparisons', () => {
         same(Math.sign(wasm.compareText(`${a}`, `${b}`)), order, 'compareText', [a, b]);
         if (typeof b === 'string' && Number.isNaN(wasm.toComparable(b))) {
             same(wasm.equalToText(a, b), +(Cast.compare(a, b) === 0), 'equalToText', [a, b]);
+            for (const [value, constant] of [[a, b], [a, b.substring(0, 1 + int(6))], [b.toUpperCase(), b]]) {
+                const quick = quickText(constant);
+                if (!quick || !Number.isNaN(wasm.toComparable(constant))) continue;
+                same(
+                    wasm.equalToASCII(value, constant, constant.length, quick.mask, quick.start),
+                    +(Cast.compare(value, constant) === 0), 'equalToASCII', [value, constant]
+                );
+            }
         }
         collectSometimes();
     }

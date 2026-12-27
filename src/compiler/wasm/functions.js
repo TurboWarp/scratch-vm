@@ -1,6 +1,6 @@
 // @ts-check
 
-const {I32, F64, VOID, Label, op} = require('./encoder');
+const {I32, I64, F64, VOID, Label, op} = require('./encoder');
 const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, EMPTY} = require('./values');
 const text = require('./text');
 const L = require('./layout');
@@ -287,20 +287,34 @@ const functions = {
         }
     },
 
-    // (value, handle of ASCII text that isn't a number, length of that text)
+    // (value, handle of ASCII text that isn't a number, length of that text, bits that turn its first 4 characters into
+    // lower case, those characters in lower case but moved to the end of 64 bits)
     equalToASCII: {
-        params: [F64, I32, I32], results: [I32],
-        make: m => [
-            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-            op.if(I32,
-                [
-                    // Changing the case of other letters never makes ASCII text with a different length.
-                    stringEntry(lowWord(op.get(0))), op.i32load(L.STRING_LENGTH), op.get(2), op.i32eq,
-                    op.if(I32, [lowWord(op.get(0)), op.get(1), op.call(m.use('equalText'))], op.i32(0))
-                ],
-                [op.get(0), op.get(1), op.call(m.use('equalToText'))]
-            )
-        ]
+        params: [F64, I32, I32, I64, I64], results: [I32],
+        make: (m, f) => {
+            const string = f.local(I32);
+            const start = f.local(I64);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32ne,
+                op.if(VOID, [op.get(0), op.get(1), op.call(m.use('equalToText')), op.return]),
+                // Changing the case of other letters never makes ASCII text with a different length.
+                stringEntry([lowWord(op.get(0)), op.tee(string)]), op.i32load(L.STRING_LENGTH), op.get(2), op.i32ne,
+                op.if(VOID, [op.i32(0), op.return]),
+                // There is always something readable after the last character.
+                op.get(string), op.call(m.use('chars')), op.i64load(), op.set(start),
+                op.get(2), op.i32(4), op.i32ltu,
+                op.if(I32, [
+                    op.get(start), op.get(3), op.i64or, op.i32(4), op.get(2), op.i32sub, op.i32(4), op.i32shl, op.i64extendu,
+                    op.i64shl, op.get(4), op.i64eq
+                ], [
+                    op.get(start), op.get(3), op.i64or, op.get(4), op.i64eq,
+                    op.if(I32, [
+                        op.get(2), op.i32(4), op.i32eq,
+                        op.if(I32, op.i32(1), [op.get(string), op.get(1), op.call(m.use('equalText'))])
+                    ], op.i32(0))
+                ])
+            ];
+        }
     },
 
     // (value, handle of text that isn't a number)

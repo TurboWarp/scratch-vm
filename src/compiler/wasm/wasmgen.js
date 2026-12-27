@@ -477,6 +477,23 @@ const isShortDivisor = ({opcode, inputs: {value}}) => (
     opcode === InputOpcode.CONSTANT && value >= 1e-60 && value < (Number.isInteger(+value) ? 2 ** 26 : 1e60)
 );
 
+/**
+ * @param {string} value
+ * @returns {{mask: bigint, start: bigint}|null} Arguments for equalToASCII, null if it can't be used
+ */
+const quickText = value => {
+    // The sign of the unit kelvin becomes a k in lower case.
+    if (!/^[\0-\x7f]+$/.test(value) || /k/i.test(value.substring(0, 4))) return null;
+    const start = value.substring(0, 4).toLowerCase();
+    let mask = 0n;
+    let bits = 0n;
+    for (let i = 0; i < start.length; i++) {
+        if (/[a-z]/.test(start[i])) mask |= 0x20n << BigInt(i * 16);
+        bits |= BigInt(start.charCodeAt(i)) << BigInt((4 - start.length + i) * 16);
+    }
+    return {mask, start: BigInt.asIntN(64, bits)};
+};
+
 const NO_FACTS = new Map();
 const NOTHING = new Set();
 const READ_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: false};
@@ -1986,11 +2003,11 @@ class FunctionGenerator {
                 if (this.kind(other) === 's') {
                     return [this.string(other), handle, op.call(this.generator.use('equalText'))];
                 }
-                const {value} = constant.inputs;
-                 
-                if (/^[\0-\x7f]*$/.test(value)) {
+                const quick = quickText(constant.inputs.value);
+                if (quick) {
                     return [
-                        this.value(other), handle, op.i32(value.length), op.call(this.generator.use('equalToASCII'))
+                        this.value(other), handle, op.i32(constant.inputs.value.length), op.i64(quick.mask),
+                        op.i64(quick.start), op.call(this.generator.use('equalToASCII'))
                     ];
                 }
                 return [this.value(other), handle, op.call(this.generator.use('equalToText'))];
@@ -4038,6 +4055,7 @@ class FunctionGenerator {
 }
 
 module.exports = {
+    quickText,
     WasmGenerator,
     UnsupportedError,
     STATUS_PAUSED,
