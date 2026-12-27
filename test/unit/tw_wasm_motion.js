@@ -537,6 +537,41 @@ test('functions of blocks that are replaced', async () => {
     });
 });
 
+test('extensions see the color after its parts were changed', async () => {
+    const setParam = (name, value) => block('pen_setPenColorParamTo', {
+        COLOR_PARAM: {...block('pen_menu_colorParam', {}, {colorParam: name}), shadow: true}, VALUE: value
+    });
+    await runBoth([
+        setParam('color', 30), setParam('saturation', 60), setParam('brightness', 80), setParam('transparency', 25),
+        block('data_changevariableby', {VALUE: 1}, {VARIABLE: 'a'})
+    ], ({runtime, target, log}) => {
+        const state = runtime.ext_pen._getPenState(target);
+        const {penAttributes: {color4f}} = state;
+        const note = () => log.push([...color4f], state.color, state.saturation, state.brightness, state._shade);
+        // In both orders, and with changes that develop's pen extension doesn't notice
+        const step = change => {
+            runtime._step();
+            runtime.greenFlag();
+            runtime._step();
+            change();
+            note();
+        };
+        step(() => {});
+        step(() => {
+            color4f[1] = 0.125;
+        });
+        step(() => {
+            state.transparency = 75;
+        });
+        step(() => {
+            state.color = 10;
+        });
+        step(() => {
+            state.saturation = NaN;
+        });
+    });
+});
+
 test('stamps', async () => {
     const results = [];
     for (const wasm of [false, true]) {

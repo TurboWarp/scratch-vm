@@ -732,6 +732,8 @@ const functions = {
                 op.get(3), op.get(1), op.f64sub, op.set(differenceX),
                 op.get(4), op.get(2), op.f64sub, op.set(differenceY),
 
+                self, op.i32load(L.PEN_IS_LAZY), op.i32(L.PEN_LAZY_COLOR4F), op.i32eq,
+                op.if(VOID, [self, op.call(m.use('penCalculateColor4f'))]),
                 self, op.f64load(L.PEN_COLOR4F + 24), op.set(alpha),
                 premultiplied(0), premultiplied(1), premultiplied(2),
                 op.get(at), op.get(alpha), op.f32demote, op.f32store(12),
@@ -946,6 +948,17 @@ const functions = {
         }
     },
 
+    // PEN_LAZY_COLOR4F in calculatePenColor in target.js
+    penCalculateColor4f: {
+        params: [I32], results: [],
+        make: m => [
+            self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
+            self, self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('hsvToColor')),
+            op.call(m.use('penSetDrawnColor')),
+            self, op.call(m.use('penUpdateAlpha'))
+        ]
+    },
+
     // (target, value): Scratch3PenBlocks._setPenColorToColor
     penSetColorValue: {
         params: [I32, F64], results: [],
@@ -976,10 +989,10 @@ const functions = {
 
                 // Projects often set the same color again
                 self, op.i32load(L.PEN_SOURCE), op.get(source), op.i32eq,
-                self, op.i32load(L.PEN_IS_LAZY), op.i32and,
+                self, op.i32load(L.PEN_IS_LAZY), op.i32(L.PEN_LAZY_PARAMS), op.i32eq, op.i32and,
                 op.if(VOID, op.return),
                 self, op.get(source), op.i32store(L.PEN_SOURCE),
-                self, op.i32(1), op.i32store(L.PEN_IS_LAZY),
+                self, op.i32(L.PEN_LAZY_PARAMS), op.i32store(L.PEN_IS_LAZY),
                 addPending(L.PENDING_PEN_COLOR),
 
                 self,
@@ -1016,7 +1029,8 @@ const functions = {
             const slow = [self, op.get(1), op.get(2), op.get(3), op.call(m.js('penSetParamSlow')), op.return];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.set(entry)]),
+                self, op.i32load(L.PEN_IS_LAZY), op.i32(L.PEN_LAZY_PARAMS), op.i32eq,
+                op.if(VOID, [self, op.call(m.use('penCalculate')), op.set(entry)]),
 
                 // Many 3D projects change the brightness of each pixel's color. Everything else about the color is in the
                 // table then.
@@ -1053,15 +1067,15 @@ const functions = {
                 op.get(at), op.get(1), op.f64store(L.PEN_COLOR),
                 addPending(L.PENDING_PEN_COLOR),
 
+                // If color4f is lazy, this doesn't change that and alpha is calculated again.
                 op.get(3), op.i32(PEN_PARAMS.indexOf('transparency')), op.i32eq,
                 op.if(VOID, [self, op.call(m.use('penUpdateAlpha')), op.return]),
                 // The other ones can be NaN too, for example after changing the shade by 0 / 0
                 self, op.f64load(L.PEN_COLOR), self, op.f64load(L.PEN_SATURATION), op.f64add,
                 self, op.f64load(L.PEN_BRIGHTNESS), op.f64add, op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz,
                 op.ifUnlikely(VOID, [self, op.get(1), op.i32(0), op.get(3), op.call(m.js('penSetParamSlow')), op.return]),
-                self, self, op.i32(L.PEN_COLOR), op.i32add, op.call(m.use('hsvToColor')),
-                op.call(m.use('penSetDrawnColor')),
-                self, op.call(m.use('penUpdateAlpha'))
+                // Projects often change several of these before they draw something
+                self, op.i32(L.PEN_LAZY_COLOR4F), op.i32store(L.PEN_IS_LAZY)
             ];
         }
     },
@@ -1079,7 +1093,10 @@ const functions = {
             ];
             return [
                 self, op.i32load(L.PEN_READY), op.i32eqz, isFinite, op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
-                self, op.i32load(L.PEN_IS_LAZY), op.if(VOID, [self, op.call(m.use('penCalculate')), op.drop]),
+                self, op.i32load(L.PEN_IS_LAZY), op.i32(L.PEN_LAZY_PARAMS), op.i32eq,
+                op.if(VOID, [self, op.call(m.use('penCalculate')), op.drop]),
+                // This calculates all of color4f.
+                self, op.i32(0), op.i32store(L.PEN_IS_LAZY),
 
                 op.get(2), op.i32(LEGACY_SHADE), op.i32and,
                 op.if(VOID, [

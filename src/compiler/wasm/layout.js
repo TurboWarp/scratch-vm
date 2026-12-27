@@ -288,12 +288,9 @@ module.exports = {
     PEN_READY: 104,
     /** i32: 0 or 1 */
     PEN_DOWN: 108,
-    /**
-     * i32: 1 if color, saturation, brightness and shade are old, and have to be calculated from PEN_SOURCE. Most
-     * projects never use them after setting the color.
-     */
+    /** i32: 0 or one of PEN_LAZY_* */
     PEN_IS_LAZY: 112,
-    /** i32: 0xAARRGGBB of the last "set pen color to" if PEN_IS_LAZY */
+    /** i32: 0xAARRGGBB of the last "set pen color to" if PEN_IS_LAZY is PEN_LAZY_PARAMS */
     PEN_SOURCE: 116,
     PEN_DIAMETER: 120,
     /** f64[4]: red, green, blue, alpha from 0 to 1 */
@@ -409,6 +406,16 @@ module.exports = {
     STAMP_EFFECTS: 32,
     /** Entries of the table that remembers colors, see penColorEntry */
     PEN_COLORS: 2048,
+    /**
+     * Value of PEN_IS_LAZY: color, saturation, brightness and shade are old, and have to be calculated from PEN_SOURCE.
+     * Most projects never use them after setting the color.
+     */
+    PEN_LAZY_PARAMS: 1,
+    /**
+     * Value of PEN_IS_LAZY: PEN_COLOR4F is old, and has to be calculated from color, saturation, brightness and
+     * transparency. Many projects set all of them before they draw something.
+     */
+    PEN_LAZY_COLOR4F: 2,
     PEN_COLOR_SIZE: 64,
     /** i32: 0xRRGGBB + 1, or 0 if there is nothing */
     PEN_COLOR_KEY: 0,

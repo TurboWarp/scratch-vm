@@ -369,11 +369,26 @@ for (const name of MOVING_FUNCTIONS) {
 const OWNER = Symbol('wasm.owner');
 
 /**
- * Calculate what "set pen color to" left out. Same as cacheColor() in the pen extension.
+ * Calculate what WebAssembly left out. Same as cacheColor() and _updatePenColor() in the pen extension.
  * @param {WasmRenderedTarget} target
  */
 const calculatePenColor = ({_memory: {F64, I32}, _address: address}) => {
-    if (I32[(address + L.PEN_IS_LAZY) >>> 2] === 0) return;
+    const lazy = I32[(address + L.PEN_IS_LAZY) >>> 2];
+    if (lazy === 0) return;
+    if (lazy === L.PEN_LAZY_COLOR4F) {
+        I32[(address + L.PEN_IS_LAZY) >>> 2] = 0;
+        const {r, g, b} = Color.hsvToRgb({
+            h: F64[(address + L.PEN_COLOR) >>> 3] * 360 / 100,
+            s: F64[(address + L.PEN_SATURATION) >>> 3] / 100,
+            v: F64[(address + L.PEN_BRIGHTNESS) >>> 3] / 100
+        });
+        const color4f = (address + L.PEN_COLOR4F) >>> 3;
+        F64[color4f] = r / 255;
+        F64[color4f + 1] = g / 255;
+        F64[color4f + 2] = b / 255;
+        F64[color4f + 3] = 1 - (F64[(address + L.PEN_TRANSPARENCY) >>> 3] / 100);
+        return;
+    }
     const source = I32[(address + L.PEN_SOURCE) >>> 2];
     const {h, s, v} = Color.rgbToHsv({r: (source >> 16) & 255, g: (source >> 8) & 255, b: source & 255});
     I32[(address + L.PEN_IS_LAZY) >>> 2] = 0;
@@ -385,21 +400,21 @@ const calculatePenColor = ({_memory: {F64, I32}, _address: address}) => {
 
 /**
  * @param {number} offset
- * @param {boolean} canBeLazy true for what "set pen color to" changes. It does nothing if PEN_IS_LAZY is set and the color
- * is the same as before.
+ * @param {number} needs Which PEN_LAZY_* matter for this property. "set pen color to" does nothing if PEN_LAZY_PARAMS is
+ * set and the color is the same as before.
  * @returns {PropertyDescriptor}
  */
-const penNumber = (offset, canBeLazy) => ({
+const penNumber = (offset, needs) => ({
     get () {
         /** @type {WasmRenderedTarget} */
         const target = this[OWNER];
-        if (canBeLazy) calculatePenColor(target);
+        if ((target._memory.I32[(target._address + L.PEN_IS_LAZY) >>> 2] & needs) !== 0) calculatePenColor(target);
         return target._memory.F64[(target._address + offset) >>> 3];
     },
     set (value) {
         /** @type {WasmRenderedTarget} */
         const target = this[OWNER];
-        if (canBeLazy) calculatePenColor(target);
+        if ((target._memory.I32[(target._address + L.PEN_IS_LAZY) >>> 2] & needs) !== 0) calculatePenColor(target);
         target._memory.F64[(target._address + offset) >>> 3] = value;
     },
     enumerable: true,
@@ -407,7 +422,7 @@ const penNumber = (offset, canBeLazy) => ({
 });
 
 /** Items of color4f. This is still the same array. */
-const COLOR_PROPERTIES = Object.fromEntries([0, 1, 2, 3].map(i => [i, penNumber(L.PEN_COLOR4F + (i * 8), false)]));
+const COLOR_PROPERTIES = Object.fromEntries([0, 1, 2, 3].map(i => [i, penNumber(L.PEN_COLOR4F + (i * 8), L.PEN_LAZY_COLOR4F)]));
 
 /** @type {Record<string, PropertyDescriptor>} */
 const ATTRIBUTE_PROPERTIES = {
@@ -426,8 +441,10 @@ const ATTRIBUTE_PROPERTIES = {
         enumerable: true,
         configurable: true
     },
-    diameter: penNumber(L.PEN_DIAMETER, false)
+    diameter: penNumber(L.PEN_DIAMETER, 0)
 };
+
+const ANY_LAZY = L.PEN_LAZY_PARAMS | L.PEN_LAZY_COLOR4F;
 
 /** @type {Record<string, PropertyDescriptor>} */
 const PEN_PROPERTIES = {
@@ -443,11 +460,11 @@ const PEN_PROPERTIES = {
         enumerable: true,
         configurable: true
     },
-    color: penNumber(L.PEN_COLOR, true),
-    saturation: penNumber(L.PEN_SATURATION, true),
-    brightness: penNumber(L.PEN_BRIGHTNESS, true),
-    transparency: penNumber(L.PEN_TRANSPARENCY, true),
-    _shade: penNumber(L.PEN_SHADE, true),
+    color: penNumber(L.PEN_COLOR, ANY_LAZY),
+    saturation: penNumber(L.PEN_SATURATION, ANY_LAZY),
+    brightness: penNumber(L.PEN_BRIGHTNESS, ANY_LAZY),
+    transparency: penNumber(L.PEN_TRANSPARENCY, ANY_LAZY),
+    _shade: penNumber(L.PEN_SHADE, ANY_LAZY),
     penAttributes: {
         get () {
             return this[OWNER]._penAttributes;
