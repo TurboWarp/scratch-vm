@@ -290,7 +290,7 @@ module.exports = {
     /** Direction or size */
     DIRTY_DIRECTION: 2,
     DIRTY_COSTUME: 4,
-    /** There was another costume since the last update, even if it's the same again now */
+    /** Costumes with different skins were used since the last update. The last one can be the first one again. */
     DIRTY_SHAPE: 8,
     /** The bits for the other effects follow */
     DIRTY_EFFECT: 16,
@@ -317,6 +317,8 @@ module.exports = {
     COSTUME_Y: 24,
     /** i32: value of SKIN_VERSION when this was written. 0 if it never was. */
     COSTUME_VERSION: 32,
+    /** i32: ID of the skin */
+    COSTUME_SKIN: 36,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

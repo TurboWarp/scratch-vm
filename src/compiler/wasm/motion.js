@@ -324,6 +324,10 @@ class Motion {
         const address = store.alloc(size);
         store.I32.fill(0, address >>> 2, (address + size) >>> 2);
         store.I32[(address + L.COSTUMES_COUNT) >>> 2] = count;
+        for (let i = 0; i < count; i++) {
+            store.I32[(address + L.COSTUMES_FIRST + (i * L.COSTUME_SIZE) + L.COSTUME_SKIN) >>> 2] =
+                sprite.costumes[i].skinId;
+        }
         Object.defineProperty(sprite, '_wasmCostumes', {value: address, writable: true, configurable: true});
         this.sprites.add(sprite);
         return address;
