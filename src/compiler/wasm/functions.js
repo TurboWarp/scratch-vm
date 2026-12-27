@@ -112,6 +112,9 @@ const makeTrig = (m, f, isCos) => {
 /** @param {any} value code */
 const isObject = value => [highWord(value), op.i32(L.TAG_OBJECT), op.i32eq];
 
+/** @param {any} value code for f64 */
+const isFiniteNumber = value => [value, op.f64abs, op.f64(Infinity), op.f64lt];
+
 /**
  * @param {any} m
  * @param {import('./encoder').Func} f
@@ -137,6 +140,13 @@ const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName
         // Empty text is less than all other text
         isEmpty(op.get(small)), op.if(VOID, [isEmpty(op.get(big)), op.i32eqz, op.return]),
         isEmpty(op.get(big)), op.if(VOID, [op.i32(0), op.return]),
+        // Digits and '-' are less than letters
+        isFiniteNumber(op.get(small)), op.if(VOID, [
+            lowWord(op.get(big)), op.call(m.use('startsWithLetter')), op.if(VOID, [op.i32(1), op.return])
+        ]),
+        isFiniteNumber(op.get(big)), op.if(VOID, [
+            lowWord(op.get(small)), op.call(m.use('startsWithLetter')), op.if(VOID, [op.i32(0), op.return])
+        ]),
         op.get(0), op.call(m.use('toString')), op.get(1), op.call(m.use('toString')), op.call(m.use('compareText')),
         op.i32(0), compareOrder
     ];
@@ -270,6 +280,15 @@ const functions = {
         ]
     },
 
+    // (handle of a string that isn't empty)
+    startsWithLetter: {
+        params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.call(m.use('chars')), op.i32load16u(), op.i32(32), op.i32or, op.i32(97), op.i32sub,
+            op.i32(26), op.i32ltu
+        ]
+    },
+
     less: {
         params: [F64, F64], results: [I32],
         make: (m, f) => makeInequality(m, f, 0, 1, op.f64lt, op.i32lts, 'lessSlow')
@@ -285,8 +304,31 @@ const functions = {
         params: [F64, F64], results: [F64],
         make: (m, f) => {
             const result = f.local(F64);
+            const quotient = f.local(F64);
+            const size = f.local(F64);
             return [
-                // Whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
+                // Often there is nothing or little to do. The difference of similar numbers is exact.
+                op.get(0), op.f64(0), op.f64ge, op.get(0), op.get(1), op.f64lt, op.i32and,
+                op.if(VOID, [op.get(0), op.return]),
+                op.get(0), op.get(1), op.f64sub, op.tee(result), op.f64(0), op.f64ge,
+                op.get(result), op.get(1), op.f64lt, op.i32and,
+                op.if(VOID, [op.get(result), op.return]),
+                // If the divisor is a whole number and both it and the quotient have at most 26 bits, their product is
+                // exact, and so is the difference to it.
+                op.get(1), op.f64trunc, op.get(1), op.f64eq,
+                op.get(1), op.f64abs, op.tee(size), op.f64(2 ** 26), op.f64lt, op.i32and,
+                op.get(0), op.f64abs, op.get(size), op.f64div, op.f64trunc, op.tee(quotient),
+                op.f64(2 ** 26), op.f64lt, op.i32and,
+                op.if(VOID, [
+                    op.get(0), op.f64abs, op.get(quotient), op.get(size), op.f64mul, op.f64sub, op.tee(result),
+                    // The division can round up to the next whole number.
+                    op.f64(0), op.f64lt, op.if(VOID, [op.get(result), op.get(size), op.f64add, op.set(result)]),
+                    op.get(result), op.get(0), op.f64copysign, op.tee(result),
+                    op.get(1), op.f64mul, op.f64(0), op.f64lt,
+                    op.if(VOID, [op.get(result), op.get(1), op.f64add, op.return]),
+                    op.get(result), op.return
+                ]),
+                // Larger whole numbers: a double can hold everything exactly as long as the quotient isn't too big.
                 op.get(0), op.f64trunc, op.get(0), op.f64eq,
                 op.get(1), op.f64trunc, op.get(1), op.f64eq, op.i32and,
                 op.get(0), op.f64abs, op.f64(2 ** 52), op.f64lt, op.i32and,
@@ -592,25 +634,27 @@ const functions = {
         }
     },
 
-    // (list, index starting at 0 or -1)
+    // (list, index starting at 0 or -1, how many items). That many items have to exist.
     listDelete: {
-        params: [I32, I32], results: [],
+        params: [I32, I32, I32], results: [],
         make: (m, f) => {
             const length = f.local(I32);
             const to = f.local(I32);
             const from = f.local(I32);
             const count = f.local(I32);
+            const size = f.local(I32);
             return [
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
-                op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(1), op.i32sub, op.tee(length),
+                op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.get(2), op.i32sub, op.tee(length),
                 op.i32store(L.LIST_LENGTH),
+                op.get(2), op.i32(3), op.i32shl, op.set(size),
 
-                // Move what is in front of the item if that is less
+                // Move what is in front of the items if that is less
                 op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
                 op.if(VOID, [
-                    op.get(0), op.i32load(L.LIST_DATA), op.tee(from), op.i32(8), op.i32add, op.set(to),
+                    op.get(0), op.i32load(L.LIST_DATA), op.tee(from), op.get(size), op.i32add, op.set(to),
                     op.get(0), op.get(to), op.i32store(L.LIST_DATA),
-                    op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.i32(1), op.i32sub,
+                    op.get(0), op.get(0), op.i32load(L.LIST_CAPACITY), op.get(2), op.i32sub,
                     op.i32store(L.LIST_CAPACITY),
                     op.get(1), op.set(count),
                     moveItems(f, to, from, count),
@@ -618,9 +662,80 @@ const functions = {
                 ]),
 
                 op.get(0), op.i32load(L.LIST_DATA), op.get(1), op.i32(3), op.i32shl, op.i32add, op.tee(to),
-                op.i32(8), op.i32add, op.set(from),
+                op.get(size), op.i32add, op.set(from),
                 op.get(length), op.get(1), op.i32sub, op.set(count),
                 moveItems(f, to, from, count)
+            ];
+        }
+    },
+
+    // (list, index in any form, how many times): the same as deleting that item so many times
+    listDeleteRun: {
+        params: [I32, F64, I32], results: [],
+        make: (m, f) => {
+            const index = f.local(I32);
+            const rest = f.local(I32);
+            const done = new Label();
+            const loop = new Label();
+            const findIndex = [op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index)];
+            return [
+                // Also makes sure that the list is in memory
+                op.get(0), op.call(m.use('listLength')), op.drop,
+                op.get(2), op.i32(0), op.i32les, op.if(VOID, [op.return]),
+                op.get(1), op.get(1), op.f64ne,
+                op.if(VOID, [
+                    storeArg(0, op.get(1)), op.call(m.js('isAll')),
+                    op.if(VOID, [op.get(0), op.call(m.use('listClear')), op.return]),
+                    // Could be 'last' or 'random'
+                    op.loop(loop, VOID,
+                        findIndex, op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
+                        op.get(0), op.get(index), op.i32(1), op.call(m.use('listDelete')),
+                        op.get(2), op.i32(1), op.i32sub, op.tee(2), op.brIf(loop)
+                    ),
+                    op.return
+                ]),
+                op.block(done, VOID,
+                    findIndex, op.i32(-1), op.i32eq, op.brIf(done),
+                    op.get(0), op.i32load(L.LIST_LENGTH), op.get(index), op.i32sub, op.set(rest),
+                    op.get(0), op.get(index),
+                    op.get(2), op.get(rest), op.get(2), op.get(rest), op.i32lts, op.select,
+                    op.call(m.use('listDelete'))
+                )
+            ];
+        }
+    },
+
+    // (list, index for inserting, value, index for deleting after that): both start at 0, -1 if invalid
+    listInsertDelete: {
+        params: [I32, I32, F64, I32], results: [],
+        make: (m, f) => {
+            const to = f.local(I32);
+            const from = f.local(I32);
+            const count = f.local(I32);
+            const at = index => [op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add];
+            return [
+                op.get(1), op.i32(-1), op.i32eq, op.get(3), op.i32(-1), op.i32eq, op.i32or,
+                op.if(VOID, [
+                    op.get(0), op.get(1), op.get(2), op.call(m.use('listInsert')),
+                    op.get(0), op.get(3), op.i32(1), op.call(m.use('listDelete')),
+                    op.return
+                ]),
+                // The number of items stays the same, so only those between the two have to be moved.
+                op.get(3), op.get(1), op.i32gts,
+                op.if(VOID, [
+                    at(1), op.tee(from), op.i32(8), op.i32add, op.set(to),
+                    op.get(3), op.get(1), op.i32sub, op.i32(1), op.i32sub, op.set(count),
+                    moveItems(f, to, from, count),
+                    at(1), op.get(2), op.f64store(),
+                    op.return
+                ]),
+                op.get(3), op.get(1), op.i32lts,
+                op.if(VOID, [
+                    at(3), op.tee(to), op.i32(8), op.i32add, op.set(from),
+                    op.get(1), op.get(3), op.i32sub, op.i32(1), op.i32sub, op.set(count),
+                    moveItems(f, to, from, count),
+                    at(1), op.i32(8), op.i32sub, op.get(2), op.f64store()
+                ])
             ];
         }
     },

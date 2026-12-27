@@ -652,6 +652,59 @@ class WasmScript {
 }
 
 /**
+ * @param {Store} store
+ * @param {WasmGenerator} generator Has to be done
+ * @returns {Record<string, Record<string, any>>}
+ */
+const createImports = (store, generator) => {
+    const {sites} = generator;
+    for (const site of sites) {
+        if (site.kind === 'compat') {
+            site.blockFunction = store.runtime.getOpcodeFunction(site.opcode);
+            site.isCore = CORE_BLOCKS.test(site.opcode);
+        }
+    }
+    const env = createEnvironment(store, sites);
+    const imports = {env: {memory: store.memory}, js: {}, input: {}, stacked: {}, fallback: {}};
+    for (const {module, callable} of generator.module.imports) {
+        const {name} = callable;
+        if (module === 'js') imports.js[name] = blocks.helpers[name].make(env);
+        if (module === 'input') imports.input[name] = createBlockFunction(env, blocks.inputs[name]);
+        if (module === 'stacked') imports.stacked[name] = createBlockFunction(env, blocks.stacked[name]);
+    }
+    return imports;
+};
+
+/**
+ * Make functions that run the versions of functions that don't depend on guesses. They are compiled when they are used
+ * for the first time.
+ * @param {Store} store
+ * @param {any} sprite
+ * @param {{entry: any, procedures: Record<string, any>}} scripts
+ * @param {Map<string, string>} frameLayouts See WasmGenerator
+ * @param {Record<string, any>} mainImports Imports of the module that needs them. They are added to this.
+ */
+const addFallbacks = (store, sprite, scripts, frameLayouts, mainImports) => {
+    const compile = name => {
+        const generator = new WasmGenerator(store, sprite.clones[0], [scripts.entry], scripts.procedures);
+        generator.frameLayouts = frameLayouts;
+        const bytes = generator.generate(name);
+        const imports = createImports(store, generator);
+        imports.functions = mainImports.functions;
+        const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
+        return /** @type {any} */ (instance.exports[name]);
+    };
+    for (const name of frameLayouts.keys()) {
+        /** @type {Function|null} */
+        let fallback = null;
+        mainImports.fallback[name] = (...args) => {
+            if (fallback === null) fallback = compile(name);
+            return fallback(...args);
+        };
+    }
+};
+
+/**
  * @param {any} thread
  * @param {import('../intermediate').IntermediateRepresentation} ir
  * @returns {WasmScript|null} null if this script needs something that isn't possible here
@@ -681,20 +734,9 @@ const compileToWasm = (thread, ir) => {
         return null;
     }
 
-    const {sites} = generator;
-    for (const site of sites) {
-        if (site.kind === 'compat') {
-            site.blockFunction = runtime.getOpcodeFunction(site.opcode);
-            site.isCore = CORE_BLOCKS.test(site.opcode);
-        }
-    }
-    const env = createEnvironment(store, sites);
-    const imports = {env: {memory: store.memory}, js: {}, input: {}, stacked: {}};
-    for (const {module, callable} of generator.module.imports) {
-        const {name} = callable;
-        imports[module][name] = module === 'js' ?
-            blocks.helpers[name].make(env) :
-            createBlockFunction(env, (module === 'input' ? blocks.inputs : blocks.stacked)[name]);
+    const imports = createImports(store, generator);
+    if (generator.frameLayouts.size !== 0) {
+        addFallbacks(store, target.sprite, {entry: ir.entry, procedures: ir.procedures}, generator.frameLayouts, imports);
     }
     store.updateInput();
     let instance;
@@ -705,6 +747,8 @@ const compileToWasm = (thread, ir) => {
         log.warn('wasm: compiling to JavaScript instead because of', e);
         return null;
     }
+    // Fallbacks call other functions
+    imports.functions = instance.exports;
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));
     return new WasmScript(
         store,

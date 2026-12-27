@@ -135,12 +135,23 @@ const hinted = (hint, code) => {
     return code;
 };
 
+/**
+ * Instructions with a small number are used very often, so make them only once.
+ * @param {number} opcode
+ * @returns {(i: number) => number[]}
+ */
+const instructionWithIndex = opcode => {
+    /** @type {number[][]} */
+    const made = [];
+    return i => made[i] || (made[i] = [opcode, ...uleb(i)]);
+};
+
 // Everything below makes code. The names follow the names of the instructions.
 const memarg = (align, offset) => [align, ...uleb(offset)];
 const op = {
-    get: i => [0x20, ...uleb(i)],
-    set: i => [0x21, ...uleb(i)],
-    tee: i => [0x22, ...uleb(i)],
+    get: instructionWithIndex(0x20),
+    set: instructionWithIndex(0x21),
+    tee: instructionWithIndex(0x22),
     i32: n => [0x41, ...sleb(n)],
     /** @param {bigint} n */
     i64: n => [0x42, ...sleb64(n)],
@@ -212,6 +223,8 @@ const op = {
     i64eq: [0x51],
     i64ne: [0x52],
     i64ltu: [0x54],
+    i64gts: [0x55],
+    i64les: [0x57],
     i64geu: [0x5a],
     f64eq: [0x61],
     f64ne: [0x62],
