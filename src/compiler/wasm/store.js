@@ -6,6 +6,7 @@ const log = require('../../util/log');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
+const {UnsupportedError} = require('./wasmgen');
 const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
@@ -934,7 +935,7 @@ class Store {
             // the others still use theirs, so all of them have to stay in the same place.
             if (this.depth !== 0 || existing.type !== variable.type) {
                 // The script that is running right now could be using them.
-                throw new Error(`wasm: variable ${id} was replaced`);
+                throw new UnsupportedError(`variable ${id}, which was replaced for only some clones`);
             }
             this.forgetVariable(memory, memory.variables.get(id));
             this.attachSlot(memory, existing);
