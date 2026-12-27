@@ -408,6 +408,8 @@ class VariableState {
          * @type {Set<string>}
          */
         this.numbers = new Set();
+        /** @type {Set<number>} TARGET_X or TARGET_Y if a local variable has what the block for it reports */
+        this.positions = new Set();
         /** This point is never reached. */
         this.unreachable = false;
         /** The function's local variable busy is certain to be 1 */
@@ -443,6 +445,7 @@ class VariableState {
         this.stale.clear();
         this.indexes.clear();
         this.numbers.clear();
+        this.positions.clear();
         this.revision++;
     }
 
@@ -455,6 +458,7 @@ class VariableState {
         result.stale = new Set(this.stale);
         result.indexes = new Set(this.indexes);
         result.numbers = new Set(this.numbers);
+        result.positions = new Set(this.positions);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
         return result;
@@ -521,6 +525,14 @@ const isRepeatable = ({opcode, inputs}) => (
     REPEATABLE.has(opcode) &&
     ['target', 'value', 'left', 'right'].every(name => !(inputs[name] && inputs[name].opcode) || isRepeatable(inputs[name]))
 );
+
+/** Blocks that never move a sprite. Everything in them is compiled like all other blocks. */
+const KEEPS_POSITION = new Set([
+    StackOpcode.VAR_SET, StackOpcode.LIST_ADD, StackOpcode.LIST_DELETE, StackOpcode.LIST_DELETE_ALL,
+    StackOpcode.LIST_INSERT, StackOpcode.LIST_REPLACE, StackOpcode.CONTROL_IF_ELSE, StackOpcode.CONTROL_REPEAT,
+    StackOpcode.CONTROL_WHILE, StackOpcode.CONTROL_FOR, StackOpcode.PROCEDURE_CALL, StackOpcode.PROCEDURE_RETURN,
+    StackOpcode.CONTROL_STOP_SCRIPT, ...Object.values(StackOpcode).filter(opcode => opcode.startsWith('pen.'))
+]);
 
 const NO_FACTS = new Map();
 const NOTHING = new Set();
@@ -596,6 +608,8 @@ class FunctionGenerator {
         this.indexLocals = new Map();
         /** The next item of a list that is read is stored somewhere else, see storedValue(). */
         this.changesItem = false;
+        /** @type {Map<number, number>} Local variables for VariableState.positions */
+        this.positionLocals = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.numbers */
         this.numberLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
@@ -835,6 +849,7 @@ class FunctionGenerator {
      */
     prepareFor (effects) {
         const {state} = this;
+        state.positions.clear();
         if (effects.writesAll) {
             const code = this.flush();
             state.forgetAll();
@@ -867,6 +882,7 @@ class FunctionGenerator {
         state.isBusy = a.isBusy && b.isBusy;
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
         for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
+        for (const key of a.positions) if (b.positions.has(key)) state.positions.add(key);
         for (const key of a.valid) {
             if (!b.valid.has(key)) continue;
             state.valid.add(key);
@@ -1374,6 +1390,7 @@ class FunctionGenerator {
         const place = ++this.places;
         this.state.indexes.clear();
         this.state.numbers.clear();
+        this.state.positions.clear();
         this.state.isBusy = false;
         return {
             first: place,
@@ -2495,6 +2512,25 @@ class FunctionGenerator {
     }
 
     /**
+     * Sprites often read their position many times before they move again.
+     * @param {number} property TARGET_X or TARGET_Y
+     * @param {() => any} load Makes code that leaves the position
+     * @returns {any} code that leaves f64
+     */
+    position (property, load) {
+        // Those could move sprites whenever something changes.
+        if (this.generator.hasForeignCode) return load();
+        let local = this.positionLocals.get(property);
+        if (typeof local === 'undefined') {
+            local = this.func.local(F64);
+            this.positionLocals.set(property, local);
+        }
+        if (this.state.positions.has(property)) return op.get(local);
+        this.state.positions.add(property);
+        return [load(), op.tee(local)];
+    }
+
+    /**
      * @param {IntermediateInput} input Something that has to be converted to a number
      * @returns {any} code that leaves the number if it is known, otherwise null
      */
@@ -3175,6 +3211,7 @@ class FunctionGenerator {
                 i++;
                 return pair;
             });
+            if (!KEEPS_POSITION.has(opcode)) this.state.positions.clear();
             atoms.push(...before);
             if (code.length) atoms.push(this.atom(code));
             for (const [type, index] of this.temporaries) this.freeTemporaries[type].push(index);
