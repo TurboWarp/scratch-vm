@@ -2,6 +2,7 @@
 
 const RenderedTarget = require('../../sprites/rendered-target');
 const {I32, F64, VOID, Label, op} = require('./encoder');
+const {drawnPosition} = require('./target-code');
 const L = require('./layout');
 
 /**
@@ -439,9 +440,7 @@ const functions = {
 
             // The position that flush() will give to the Drawable
             const position = (property, result) => [
-                op.i32(0), op.i32load(L.HIGH_QUALITY),
-                op.if(F64, [op.get(0), op.f64load(property)], [op.get(0), op.f64load(property), op.call(m.use('round'))]),
-                fround, op.set(result)
+                drawnPosition(m, property), fround, op.set(result)
             ];
             // See Shape#getBounds
             const bound = (name, offset, result) => [

@@ -5,7 +5,7 @@ const L = require('./layout');
 const Cast = require('../../util/cast');
 const Color = require('../../util/color');
 const Trig = require('../../util/tw-trig');
-const motion = require('./motion');
+const motionHelpers = require('./motion-helpers');
 const sensing = require('./sensing');
 
 /** Shorter strings are always copied to memory when their characters are needed. */
@@ -21,6 +21,7 @@ const MAX_EAGER_LENGTH = 2000;
  *   v: anything (arrives in memory, see env.arg)
  *   c: color (arrives as 0xRRGGBB)
  *   k: string constant that is written in the block, like the name of an effect (arrives as handle)
+ *   id: variable or list that is written in the block (its ID arrives as handle)
  *   o: name of a target that is written in the block (arrives as index, see env.site)
  * Results: n, s (only for strings that there are not many of, like names), b, v, or undefined for command blocks.
  *
@@ -717,6 +718,6 @@ for (const [opcode, definition] of Object.entries(stacked)) {
     definition.moves = /^(motion|looks|pen)[._]/.test(opcode);
 }
 
-Object.assign(helpers, motion.helpers, sensing.helpers);
+Object.assign(helpers, motionHelpers.helpers, sensing.helpers);
 
 module.exports = {inputs, stacked, monitors, helpers};

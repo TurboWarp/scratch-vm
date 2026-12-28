@@ -108,7 +108,7 @@ const setup = wasm => {
 
 /** The JavaScript functions that WebAssembly calls */
 const helper = (runtime, name) => {
-    const {helpers} = require('../../src/compiler/wasm/motion');
+    const {helpers} = require('../../src/compiler/wasm/motion-helpers');
     const store = getStore(runtime);
     return helpers[name].make({store, runtime, target: T => store.targets[store.I32[T >>> 2]].target});
 };
