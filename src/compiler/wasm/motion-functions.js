@@ -411,6 +411,7 @@ const functions = {
             const costume = f.local(I32);
             const min = f.local(F64);
             const max = f.local(F64);
+            const scale = f.local(F64);
             const width = [op.get(costume), op.f64load(L.COSTUME_WIDTH)];
             const height = [op.get(costume), op.f64load(L.COSTUME_HEIGHT)];
             return [
@@ -419,16 +420,27 @@ const functions = {
                     self, op.get(1), op.call(m.js('setSizeSlow')), op.i32eqz, op.if(VOID, op.return)
                 ]),
                 op.f64(Infinity), op.set(max),
+                op.get(1), op.f64(100), op.f64div, op.set(scale),
                 op.i32(0), op.i32load(L.FENCING),
                 op.if(VOID, [
                     self, op.call(m.use('costume')), op.set(costume),
-                    op.f64(5), width, op.f64div, op.f64(5), height, op.f64div, op.f64max, op.f64(1), op.f64min,
-                    op.set(min),
-                    op.i32(0), op.f64load(L.MAX_WIDTH), width, op.f64div,
-                    op.i32(0), op.f64load(L.MAX_HEIGHT), height, op.f64div, op.f64min, op.set(max)
+                    // Most sizes are far away from the limits. Finding that out doesn't need the slow divisions.
+                    op.get(scale), op.f64(1), op.f64ge,
+                    op.get(scale), width, op.f64mul, op.f64(5.01), op.f64ge,
+                    op.get(scale), height, op.f64mul, op.f64(5.01), op.f64ge, op.i32and, op.i32or,
+                    op.get(scale), width, op.f64mul, op.f64(1.01), op.f64mul,
+                    op.i32(0), op.f64load(L.MAX_WIDTH), op.f64le, op.i32and,
+                    op.get(scale), height, op.f64mul, op.f64(1.01), op.f64mul,
+                    op.i32(0), op.f64load(L.MAX_HEIGHT), op.f64le, op.i32and,
+                    op.if(VOID, [], [
+                        op.f64(5), width, op.f64div, op.f64(5), height, op.f64div, op.f64max, op.f64(1), op.f64min,
+                        op.set(min),
+                        op.i32(0), op.f64load(L.MAX_WIDTH), width, op.f64div,
+                        op.i32(0), op.f64load(L.MAX_HEIGHT), height, op.f64div, op.f64min, op.set(max)
+                    ])
                 ]),
                 self,
-                op.get(1), op.f64(100), op.f64div, op.get(min), op.f64max, op.get(max), op.f64min,
+                op.get(scale), op.get(min), op.f64max, op.get(max), op.f64min,
                 op.f64(100), op.f64mul, op.tee(max), op.f64store(L.TARGET_SIZE),
                 // Everything else is about how large the target is now.
                 forgetShape,
@@ -442,6 +454,7 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const count = f.local(F64);
+            const whole = f.local(I32);
             const skinOf = index => [
                 self, op.i32load(L.TARGET_COSTUMES), index, op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
                 op.i32load(L.COSTUMES_FIRST + L.COSTUME_SKIN)
@@ -451,12 +464,18 @@ const functions = {
                 op.ifUnlikely(VOID, [
                     self, op.get(1), op.call(m.js('setCostumeSlow')), op.i32eqz, op.if(VOID, op.return)
                 ]),
-                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
-                op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
-                self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
-                // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
-                op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
-                op.f64(0), op.f64add, op.set(1),
+                // Usually this is the index of a costume.
+                op.get(1), op.i32truncs, op.tee(whole), op.f64converts, op.get(1), op.f64eq,
+                op.get(whole), self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.i32ltu, op.i32and,
+                // Changes -0 to 0
+                op.ifLikely(VOID, [op.get(whole), op.f64converts, op.set(1)], [
+                    op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
+                    op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
+                    self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
+                    // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
+                    op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
+                    op.f64(0), op.f64add, op.set(1)
+                ]),
                 op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
                 op.if(VOID, [
                     self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_COSTUME), op.i32and,
