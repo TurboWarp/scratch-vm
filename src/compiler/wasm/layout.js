@@ -125,7 +125,7 @@ module.exports = {
     TIMER_START: 2400,
     /** i32: 1 if the project timer is paused */
     TIMER_PAUSED: 2408,
-    // See sensing.js. Only valid if TOUCHING_TARGET isn't 0.
+    // See sensing.js and own-shape.js. Only valid if TOUCHING_TARGET isn't 0, or TOUCHING_SHAPE for the ones about the shape.
     /** i32: the target that WebAssembly can check for touching colors */
     TOUCHING_TARGET: 2416,
     /** i32: address of u16 for each pixel of the stage, and the length, first column and first row of its rows */
@@ -142,7 +142,7 @@ module.exports = {
     TOUCHING_HULL: 2452,
     /** i32: how many pixels WebAssembly is allowed to look at */
     TOUCHING_MAX_AREA: 2456,
-    /** f64[29] */
+    /** f64[29]: see NUMBERS in own-shape.js */
     TOUCHING_NUMBERS: 2464,
     /** i32: address of the first TOUCHING_LAYER, top first, and the end. 0 if WebAssembly can't find out colors. */
     TOUCHING_LAYERS: 2704,
@@ -156,6 +156,10 @@ module.exports = {
     MOUSE_BOX: 2720,
     /** i32: 1 if that is right */
     MOUSE_BOX_READY: 2752,
+    /** i32: the target whose shape WebAssembly knows, or 0 */
+    TOUCHING_SHAPE: 2756,
+    /** i32: another number after anything visible changed in scratch-render, never 0 */
+    TOUCHING_STATE: 2760,
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,
@@ -469,7 +473,14 @@ module.exports = {
     TOUCHING_SPRITE_COUNT: 0,
     /** i32: address of i32[] with their addresses */
     TOUCHING_SPRITE_LIST: 4,
-    TOUCHING_SPRITE_SIZE: 8,
+    /** i32: The mask is right while TOUCHING_STATE is this. 0 if there is none. */
+    TOUCHING_SPRITE_STATE: 8,
+    /** i32: address of u8 for the pixel 0, 0 of the stage in the mask, and how many pixels are in a row */
+    TOUCHING_SPRITE_ORIGIN: 12,
+    TOUCHING_SPRITE_WIDTH: 16,
+    /** f64[4]: left, right, bottom, top. Nothing is touched outside of these. */
+    TOUCHING_SPRITE_BOUNDS: 24,
+    TOUCHING_SPRITE_SIZE: 56,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,
