@@ -3689,8 +3689,24 @@ class FunctionGenerator {
         }
         }
 
+        if (blocks.monitors[block.opcode]) return this.showMonitor(block);
         if (blocks.stacked[block.opcode]) return this.jsStacked(block);
         throw new UnsupportedError(`block ${block.opcode}`);
+    }
+
+    /**
+     * Some projects show or hide the same variable thousands of times per frame. Only the first time does something.
+     * @param {any} block
+     */
+    showMonitor (block) {
+        const {variable, isVisible} = blocks.monitors[block.opcode];
+        const state = this.generator.store.monitorState(block.inputs[variable].id);
+        // Leaves the value that the state has if there is nothing to do
+        const wanted = [op.i32(0), op.i32load(L.MONITOR_VERSION), isVisible ? [op.i32(1), op.i32or] : []];
+        return [
+            op.i32(0), op.i32load(state), wanted, op.i32ne,
+            op.if(VOID, [this.jsStacked(block), op.i32(0), wanted, op.i32store(state)])
+        ];
     }
 
     /** @param {any} block */

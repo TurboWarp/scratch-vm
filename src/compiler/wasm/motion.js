@@ -244,6 +244,7 @@ class Motion {
     checkSettings () {
         const {runtime} = this;
         this.store.touching.noteForeignCode();
+        this.store.I32[L.MONITOR_VERSION >>> 2] += 2;
         const {runtimeOptions} = runtime;
         const renderer = runtime.renderer || null;
         if (

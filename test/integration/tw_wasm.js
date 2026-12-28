@@ -755,3 +755,44 @@ searching('searching in lists that change', [
     block('data_replaceitemoflist', {INDEX: 5, ITEM: 7}, {LIST: 'words'}),
     addToList('log', find(variable('z'))), addToList('log', find('7')), addToList('log', find(' 7.0'))
 ], Array.from({length: 3}, (_, i) => [20, 21, 5, 0, 22 + i, 0, 20, 5, 5]).flat());
+
+const showVariable = name => block('data_showvariable', {}, {VARIABLE: name});
+const hideVariable = name => block('data_hidevariable', {}, {VARIABLE: name});
+
+same('showing and hiding a variable many times', [{variables: {x: 1, y: 2, i: 0, warp: 0}}, {
+    scripts: [
+        define('often', [], [
+            block('control_repeat', {TIMES: 20, SUBSTACK: [
+                hideVariable('x'),
+                changeVariable('warp', 1),
+                showVariable('y'),
+                block('control_if', {
+                    CONDITION: block('operator_equals', {
+                        OPERAND1: block('operator_mod', {NUM1: variable('warp'), NUM2: 7}), OPERAND2: 0
+                    }),
+                    SUBSTACK: [showVariable('x'), showVariable('x')]
+                })
+            ]})
+        ], {warp: true}),
+        [flag(), block('control_forever', {SUBSTACK: [call('often'), changeVariable('i', 1)]})]
+    ]
+}], (state, {vm}) => {
+    assert.strictEqual(state.targets[0]['variable i'], 40);
+    assert.strictEqual(vm.runtime.monitorBlocks.getBlock('y').isMonitored, true);
+    assert.deepStrictEqual(state.monitors, {y: 2});
+}, {
+    beforeFrame: (vm, i) => {
+        const {monitorBlocks} = vm.runtime;
+        for (const id of ['x', 'y']) {
+            if (i === 0) {
+                monitorBlocks.createBlock({
+                    id, opcode: 'data_variable', inputs: {}, fields: {VARIABLE: {name: 'VARIABLE', id, value: id}},
+                    next: null, topLevel: true, parent: null, shadow: false, x: 0, y: 0, isMonitored: false
+                });
+            } else if (i % 5 === 0) {
+                // The user can click the checkbox at any time.
+                monitorBlocks.changeBlock({id, element: 'checkbox', value: i % 10 === 0});
+            }
+        }
+    }
+});

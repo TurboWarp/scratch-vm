@@ -249,6 +249,8 @@ class Store {
         this.growStrings(4096);
         /** @type {Map<string, number>} */
         this.constants = new Map();
+        /** @type {Map<string, number>} */
+        this.monitorStates = new Map();
         /** About how many strings were made since the last garbage collection */
         this.stringsMade = 0;
         this.stringsUntilCollection = MIN_STRINGS_UNTIL_COLLECTION;
@@ -635,6 +637,21 @@ class Store {
         const handle = this.string(string);
         this.constants.set(string, handle);
         return this.pin(handle);
+    }
+
+    /**
+     * @param {string} id of a monitor
+     * @returns {number} Address of an i32 that is MONITOR_VERSION if the monitor certainly is hidden, and
+     *   MONITOR_VERSION + 1 if it certainly is shown
+     */
+    monitorState (id) {
+        let address = this.monitorStates.get(id);
+        if (typeof address === 'undefined') {
+            address = this.alloc(8);
+            this.I32[address >>> 2] = -1;
+            this.monitorStates.set(id, address);
+        }
+        return address;
     }
 
     /**
