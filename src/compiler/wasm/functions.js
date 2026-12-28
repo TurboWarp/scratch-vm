@@ -873,6 +873,7 @@ const functions = {
             const found = new Label();
             const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
             const comparable = f.local(F64);
+            const isFinite = f.local(I32);
             return [
                 op.get(0), op.i32load(L.LIST_DATA), op.tee(start),
                 op.get(2), op.i32(3), op.i32shl, op.i32add, op.set(at),
@@ -891,13 +892,22 @@ const functions = {
                             op.get(comparable), op.f64abs, op.f64(Infinity), op.f64lt,
                             op.if(VOID, [op.get(comparable), op.set(1)])
                         ]),
+                        op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.set(isFinite),
                         op.get(1), op.get(1), op.f64eq,
                         op.if(VOID, [
                             op.loop(number, VOID,
                                 op.get(at), op.get(end), op.i32eq, op.brIf(done),
                                 op.get(at), op.f64load(), op.tee(item), op.get(1), op.f64eq, op.brIf(found),
                                 op.get(item), op.get(item), op.f64ne,
-                                op.if(VOID, [op.get(item), op.get(1), op.call(m.use('equal')), op.brIf(found)]),
+                                op.if(VOID, [
+                                    // Finite numbers are only equal to text that is the same number.
+                                    highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isFinite), op.i32and,
+                                    op.if(I32, [
+                                        lowWord(op.get(item)), op.call(m.use('parsedEntry')), op.f64load(L.STRING_COMPARE),
+                                        op.get(1), op.f64eq
+                                    ], [op.get(item), op.get(1), op.call(m.use('equal'))]),
+                                    op.brIf(found)
+                                ]),
                                 next, op.br(number)
                             )
                         ]),
