@@ -80,8 +80,11 @@ const ANY_INPUT = '*';
 const variableUse = name => `variable:${name}`;
 /** @param {string} name */
 const listUse = name => `list:${name}`;
-/** @param {string} name */
-const argumentUse = name => `argument:${name}`;
+/**
+ * @param {string|undefined} procedureCode
+ * @param {string} name
+ */
+const argumentUse = (procedureCode, name) => `argument:${name} of ${procedureCode}`;
 const RETURN_VALUE = 'return';
 
 /** What the blocks of a sprite do with values */
@@ -126,6 +129,26 @@ const analyze = (target, runtime) => {
     };
 
     /**
+     * For each block that reports an argument, the code of the custom block that it is in. Blocks that aren't here never run.
+     * @type {Map<string, string>}
+     */
+    const procedureCodes = new Map();
+    /** @param {any} definition */
+    const findArguments = definition => {
+        const prototype = definition.inputs.custom_block && blocks[definition.inputs.custom_block.block];
+        const code = prototype && prototype.mutation && prototype.mutation.proccode;
+        const queue = [definition.next];
+        while (queue.length !== 0) {
+            const id = queue.pop();
+            const block = blocks[id];
+            if (!block || procedureCodes.has(id)) continue;
+            if (block.opcode.startsWith('argument_reporter')) procedureCodes.set(id, code);
+            if (block.next) queue.push(block.next);
+            for (const name in block.inputs) queue.push(block.inputs[name].block);
+        }
+    };
+
+    /**
      * @param {any} input
      * @returns {string|null} The thing that it has the unchanged value of. null if it is always a new value.
      */
@@ -139,7 +162,7 @@ const analyze = (target, runtime) => {
             return listUse(nameOf(block.fields.LIST));
         case 'argument_reporter_string_number':
         case 'argument_reporter_boolean':
-            return argumentUse(block.fields.VALUE.value);
+            return argumentUse(procedureCodes.get(input.block), block.fields.VALUE.value);
         case 'procedures_call':
             return RETURN_VALUE;
         case 'sensing_of':
@@ -203,6 +226,7 @@ const analyze = (target, runtime) => {
         }
     };
 
+    for (const id in blocks) if (blocks[id].opcode === 'procedures_definition') findArguments(blocks[id]);
     /** @type {Map<string, string>} */
     const sensitiveInputs = new Map();
     for (const id in blocks) {
@@ -232,7 +256,7 @@ const analyze = (target, runtime) => {
             const parameters = runtime.getAddonBlock(code) ? null : container.getProcedureParamNamesIdsAndDefaults(code);
             if (parameters) {
                 const [names, ids] = parameters;
-                for (let i = 0; i < ids.length; i++) addSource(argumentUse(names[i]), inputs[ids[i]]);
+                for (let i = 0; i < ids.length; i++) addSource(argumentUse(code, names[i]), inputs[ids[i]]);
             } else {
                 for (const name in inputs) addSensitive(inputs[name]);
             }
@@ -306,7 +330,7 @@ class TextUses {
         // People can look at variables, and would notice if one contains 0 instead of nothing.
         const stored = [];
         for (const {sources} of flows) {
-            for (const [use, values] of sources) if (!use.startsWith(argumentUse(''))) stored.push(...values);
+            for (const [use, values] of sources) if (!use.startsWith('argument:')) stored.push(...values);
         }
         /**
          * @type {Set<string>} Everything else is only used in calculations, where any text can be replaced with the number that

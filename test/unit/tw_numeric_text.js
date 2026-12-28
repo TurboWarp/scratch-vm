@@ -69,7 +69,7 @@ test('finds everything that can get to a block that needs text', async () => {
     blocks.resetCache();
     const {text, fractions} = getTextUses(vm.runtime);
     const all = [
-        'argument:p', 'list:A', 'list:B', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:j'
+        'argument:p of one %s %s', 'list:A', 'list:B', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:j'
     ];
     assert.deepStrictEqual([...text].sort(), all);
     // These are only rounded.
@@ -207,6 +207,24 @@ test('calculations with text that JavaScript would write in another way', async 
     assert.strictEqual(state['variable x'], 2.5);
     assert.deepStrictEqual(state['list copy'].slice(0, 5), [0.5, 1, 3, 16, -0.25]);
     assert.strictEqual(state['list copy'].at(-1), 4);
+});
+
+test('arguments with the same name in different custom blocks', async () => {
+    const vm = new VirtualMachine();
+    await vm.loadProject(project([{variables: {v: ''}}, {
+        scripts: [
+            define('name %s', ['x'], [switchCostume(argument('x'))]),
+            define('number %s', ['x'], [setVariable('v', add(argument('x'), 1))]),
+            define('both %s', ['x'], [call('name %s', argument('x')), call('number %s', argument('x'))]),
+            // This never has a value.
+            [switchCostume(argument('x'))]
+        ]
+    }]));
+    const {text, compared, calculated} = getTextUses(vm.runtime);
+    const uses = ['name %s', 'number %s', 'both %s'].map(i => `argument:x of ${i}`);
+    assert.deepStrictEqual(uses.map(i => text.has(i)), [true, false, true]);
+    assert.deepStrictEqual(uses.map(i => compared.has(i)), [true, false, true]);
+    assert.deepStrictEqual(uses.map(i => calculated.has(i)), [false, true, true]);
 });
 
 test('lists get their text back when a new block needs it', async () => {

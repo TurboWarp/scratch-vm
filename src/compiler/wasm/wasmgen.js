@@ -339,11 +339,12 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} procedure IntermediateScript
      * @param {string} name
-     * @returns {boolean} true if custom blocks only use the argument in calculations, so that it always can be a number
+     * @returns {boolean} true if the custom block only uses the argument in calculations, so that it always can be a number
      */
-    isNumericArgument (name) {
-        return !this.textUses.compared.has(argumentUse(name));
+    isNumericArgument (procedure, name) {
+        return !this.textUses.compared.has(argumentUse(procedure.procedureCode, name));
     }
 
     /**
@@ -788,7 +789,7 @@ class FunctionGenerator {
          * What is known about them
          * @type {Array<import('./facts').Fact|undefined>}
          */
-        this.argumentFacts = script.arguments.map(i => (generator.isNumericArgument(i) ? REAL_NUMBER : undefined));
+        this.argumentFacts = script.arguments.map(i => (generator.isNumericArgument(script, i) ? REAL_NUMBER : undefined));
         /**
          * See updateFactCache()
          * @type {any}
@@ -3659,7 +3660,7 @@ class FunctionGenerator {
      */
     call (node, isInput) {
         const procedure = this.generator.procedures[node.inputs.variant];
-        const isNumeric = procedure.arguments.map(i => this.generator.isNumericArgument(i));
+        const isNumeric = procedure.arguments.map(i => this.generator.isNumericArgument(procedure, i));
         const inputs = {
             ...node.inputs,
             arguments: node.inputs.arguments.map((input, i) => (isNumeric[i] ? input.toType(InputType.NUMBER) : input))
@@ -3684,7 +3685,7 @@ class FunctionGenerator {
                 if (!integer) {
                     return isDirect || isNumeric[i] ?
                         this.value(input) :
-                        this.storedValue(input, argumentUse(procedure.arguments[i]));
+                        this.storedValue(input, argumentUse(procedure.procedureCode, procedure.arguments[i]));
                 }
                 const local = this.temporary(I32);
                 integers[i] = local;
@@ -3693,7 +3694,7 @@ class FunctionGenerator {
         } else {
             all = this.operands(inputs.arguments.map(i => [i, 'v']))
                 .map((code, i) => (
-                    isNumeric[i] ? code : this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code)
+                    isNumeric[i] ? code : this.storedValue(inputs.arguments[i], argumentUse(procedure.procedureCode, procedure.arguments[i]), code)
                 ));
         }
         if (procedure.stack === null) {
