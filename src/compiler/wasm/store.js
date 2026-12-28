@@ -38,6 +38,10 @@ const MIN_TRIMMED_CAPACITY = 8192;
 const MAX_KNOWN_STRINGS = 50000;
 /** How many items next to each other writeList() expects to be deleted at most */
 const MAX_DELETED = 4;
+
+/** Handles of text that always exists, except for single characters. See addFixedStrings() */
+const FIXED_STRINGS = new Map([['true', L.HANDLE_TRUE], ['false', L.HANDLE_FALSE]]);
+for (let i = 10; i < L.SMALL_INTEGERS; i++) FIXED_STRINGS.set(String(i), i + L.HANDLE_INTEGERS);
 /** After this many items that are not in memory yet, writeList() stops looking if most others weren't either. */
 const MAX_MISSES = 32;
 
@@ -681,7 +685,9 @@ class Store {
     constant (string) {
         const existing = this.constants.get(string);
         if (typeof existing === 'number') return existing;
-        const handle = this.string(string);
+        // Finding out that two strings are the same is much faster if they have the same handle.
+        const fixed = FIXED_STRINGS.get(string);
+        const handle = typeof fixed === 'number' ? fixed : this.string(string);
         this.constants.set(string, handle);
         return this.pin(handle);
     }

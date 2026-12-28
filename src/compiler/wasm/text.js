@@ -1518,6 +1518,8 @@ const functions = {
         params: [I32], results: [I32],
         make: m => [
             op.get(0), op.i32(L.HANDLE_EMPTY), op.i32eq, op.get(0), op.i32(CODE_0), op.i32eq, op.i32or,
+            // The usual value of arguments that are booleans
+            op.get(0), op.i32(L.HANDLE_FALSE), op.i32eq, op.i32or,
             op.if(VOID, [op.i32(0), op.return]),
             entryOf(0), op.i32load(L.STRING_LENGTH), op.i32(5), op.i32ne,
             op.if(VOID, [op.i32(1), op.return]),

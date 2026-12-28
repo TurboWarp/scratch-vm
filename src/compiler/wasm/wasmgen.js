@@ -2870,7 +2870,18 @@ class FunctionGenerator {
             }
         });
         const isTrue = [op.get(aLocal), op.get(bLocal), instruction];
-        const slow = [originals, op.call(this.generator.use(slowName))];
+        let slow = [originals, op.call(this.generator.use(slowName))];
+        if (slowName === 'equal') {
+            const numbers = [left, right].map(i => (
+                i.opcode === InputOpcode.CONSTANT && typeof i.inputs.value === 'number' ? i.inputs.value : numberOf(i)
+            ));
+            const constant = numbers.findIndex(Number.isFinite);
+            if (constant !== -1) {
+                slow = [
+                    originals[1 - constant], op.f64(numbers[constant]), op.call(this.generator.use('equalToNumber'))
+                ];
+            }
+        }
         const code = [start, isTrue, op.if(I32, op.i32(1), [isOpposite, op.ifLikely(I32, op.i32(0), slow)])];
         this.lastComparison = {code, start, isTrue, isOpposite, slow};
         return code;
