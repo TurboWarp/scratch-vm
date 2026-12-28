@@ -2780,6 +2780,13 @@ class FunctionGenerator {
                     ], [op.get(handle), op.get(code), op.call(generator.use('containsCode'))])
                 ];
             }
+            // Something like "contains 1"
+            const character = other.opcode === InputOpcode.CONSTANT ? `${other.inputs.value}` : '';
+            if (/^[\0-@[-`{-\x7f]$/.test(character)) {
+                return [
+                    this.string(inputs.string), op.i32(character.charCodeAt(0)), op.call(generator.use('containsExactly'))
+                ];
+            }
             const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);
             return [string, part, op.call(generator.use('containsText'))];
         }

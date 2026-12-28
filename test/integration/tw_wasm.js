@@ -894,6 +894,21 @@ same('guesses about whole numbers that are always wrong', [{
     assert.ok([...wrongGuesses.values()].some(i => i.size > 0));
 }, {frames: 330});
 
+inWarp('looking for characters that are written in the script', '', [
+    ...['', ' ', '1', 1, 0, -10.5, 'abc1', '1abcdefgh', 'abcdefg1', 'abcdefgh1', 'abc defghi(', '\0', '\u0131\u0130', '\u2031', 'k\u212a[k', `${'0'.repeat(3000)}1`]
+        .flatMap(text => [setVariable('x', text), ...[...'10 (-.[k\0'].flatMap(character => [
+            addToList('log', block('operator_contains', {STRING1: text, STRING2: character})),
+            addToList('log', block('operator_contains', {STRING1: variable('x'), STRING2: character}))
+        ])]),
+    append('x', variable('i')),
+    addToList('log', block('operator_contains', {STRING1: variable('x'), STRING2: 1})),
+    changeVariable('i', 1)
+], state => {
+    const items = log(state);
+    assert.strictEqual(items.length, 4 * ((16 * 2 * 9) + 1));
+    assert.strictEqual(items.slice(0, 18).some(i => `${i}` === 'true'), false);
+});
+
 inWarp('looking for letters in short text', '', [
     ...[' (),', 'aBk', '\0', '\u212a', 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789!?.', ''].flatMap(text => (
         [...'(,abK\0\u212a8!'].map((_, i) => addToList('log', block('operator_contains', {
