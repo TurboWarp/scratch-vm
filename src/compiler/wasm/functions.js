@@ -125,6 +125,21 @@ const makeItemToNumber = isReplaced => ({
     }
 });
 
+/** @param {any} missing Code that leaves what is returned if there is no such item */
+const makeListGet = missing => ({
+    params: [I32, F64],
+    results: [F64],
+    make: (m, f) => {
+        const index = f.local(I32);
+        return [
+            op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32eq,
+            op.if(F64, missing, [
+                op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add, op.f64load()
+            ])
+        ];
+    }
+});
+
 const functions = {
     ...text.functions,
     ...trig.functions,
@@ -561,18 +576,9 @@ const functions = {
     },
 
     // (list, index in any form)
-    listGet: {
-        params: [I32, F64], results: [F64],
-        make: (m, f) => {
-            const index = f.local(I32);
-            return [
-                op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32eq,
-                op.if(F64, EMPTY, [
-                    op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add, op.f64load()
-                ])
-            ];
-        }
-    },
+    listGet: makeListGet(EMPTY),
+    // Same, but 0 if there is no such item, for places that convert it to a number anyway
+    listGetOrZero: makeListGet(op.f64(0)),
 
     // (list, index in any form, item with this index) -> the item as a number. If the item is the text of a number, it is
     // replaced with that number, so that this is only slow once. Not for lists that have to keep text, see text-uses.js.

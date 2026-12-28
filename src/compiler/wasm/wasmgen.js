@@ -2115,7 +2115,7 @@ class FunctionGenerator {
                     if (target.opcode === InputOpcode.LIST_GET && this.generator.hasTextItems(target.inputs.list)) {
                         return once(node, this.number(node));
                     }
-                    return once(target, this.value(target));
+                    return once(target, target.opcode === InputOpcode.LIST_GET ? this.listGet(target, true) : this.value(target));
                 }
             }
             if (node.opcode === InputOpcode.CONSTANT) return this.number(node);
@@ -2319,7 +2319,9 @@ class FunctionGenerator {
             const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
             const known = isNumberOrNaN ? null : this.knownNumber(target);
             if (known) return known;
-            const code = isNumberOrNaN ? this.number(target) : this.value(target);
+            const code = isNumberOrNaN ? this.number(target) : (
+                target.opcode === InputOpcode.LIST_GET ? this.listGet(target, true) : this.value(target)
+            );
             const temporary = this.temporary(F64);
             if (isNumberOrNaN) {
                 return [
@@ -3515,9 +3517,16 @@ class FunctionGenerator {
         return index.opcode === InputOpcode.CAST_NUMBER_INDEX ? index.inputs.target : index;
     }
 
-    /** @param {IntermediateInput} input */
-    listGet (input) {
+    /**
+     * @param {IntermediateInput} input
+     * @param {boolean} [isNumber] true if the item will be converted to a number. Then the result for items that don't exist
+     *   is 0 instead of empty text, so that calculations don't have to be done again for them.
+     * @returns {any} code that leaves the item
+     */
+    listGet (input, isNumber = false) {
         const {inputs} = input;
+        const missing = isNumber ? op.f64(0) : EMPTY;
+        const slow = isNumber ? 'listGetOrZero' : 'listGet';
         const load = this.changesItem ? address => {
             const item = this.temporary(I32);
             const value = this.temporary(F64);
@@ -3538,7 +3547,7 @@ class FunctionGenerator {
                 isInside(op.get(length)),
                 op.ifLikely(F64, [
                     load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
-                ], EMPTY)
+                ], missing)
             ];
         };
         if (isLast) {
@@ -3561,7 +3570,7 @@ class FunctionGenerator {
                 op.ifLikely(F64, [
                     load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
                 ], this.isolated(() => [
-                    list.pointer, this.value(indexInput), op.call(this.generator.use('listGet'))
+                    list.pointer, this.value(indexInput), op.call(this.generator.use(slow))
                 ]))
             ];
         }
@@ -3571,7 +3580,7 @@ class FunctionGenerator {
             index, op.set(local),
             this.listItem(
                 inputs.list, local, F64, load,
-                [list.pointer, op.get(local), op.call(this.generator.use('listGet'))]
+                [list.pointer, op.get(local), op.call(this.generator.use(slow))]
             )
         ];
     }
