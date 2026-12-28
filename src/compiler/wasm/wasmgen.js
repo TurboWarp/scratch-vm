@@ -13,7 +13,7 @@ const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
     isWhole, fitsI32, either, isInRange, implies, factOf
 } = require('./facts');
-const {LoopAnalysis, isAppending} = require('./loops');
+const {LoopAnalysis, isAppending, withoutStringCast} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
 const sensing = require('./sensing');
@@ -455,6 +455,8 @@ class VariableState {
          * @type {Map<string, Set<string>>}
          */
         this.repeated = new Map();
+        /** @type {Set<string>} Variables and arguments with valid local variables for looking at their text */
+        this.texts = new Set();
         /** @type {Set<number>} TARGET_X or TARGET_Y if a local variable has what the block for it reports */
         this.positions = new Set();
         /** This point is never reached. */
@@ -474,6 +476,7 @@ class VariableState {
         this.indexes.delete(key);
         this.numbers.delete(key);
         for (const [input, variables] of this.repeated) if (variables.has(key)) this.repeated.delete(input);
+        this.texts.delete(key);
         this.revision++;
     }
 
@@ -494,6 +497,7 @@ class VariableState {
         this.indexes.clear();
         this.numbers.clear();
         this.repeated.clear();
+        this.texts.clear();
         this.positions.clear();
         this.revision++;
     }
@@ -508,6 +512,7 @@ class VariableState {
         result.indexes = new Set(this.indexes);
         result.numbers = new Set(this.numbers);
         result.repeated = new Map(this.repeated);
+        result.texts = new Set(this.texts);
         result.positions = new Set(this.positions);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
@@ -671,6 +676,11 @@ class FunctionGenerator {
          * @type {Map<string, {local: number, input: IntermediateInput}>}
          */
         this.repeated = new Map();
+        /**
+         * Local variables for VariableState.texts: the handle, address of the characters, and length
+         * @type {Map<string, {handle: number, chars: number, length: number}>}
+         */
+        this.textLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
         this.freeIndexLocals = [];
         /**
@@ -1038,6 +1048,7 @@ class FunctionGenerator {
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
         for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
         for (const [key, uses] of a.repeated) if (b.repeated.has(key)) state.repeated.set(key, uses);
+        for (const key of a.texts) if (b.texts.has(key)) state.texts.add(key);
         for (const key of a.positions) if (b.positions.has(key)) state.positions.add(key);
         for (const key of a.valid) {
             if (!b.valid.has(key)) continue;
@@ -1209,7 +1220,8 @@ class FunctionGenerator {
             this.settle(from, state, 0, () => this.failGuess(place)),
             [...state.indexes].map(key => this.updateIndex(key)),
             [...state.numbers].map(key => this.updateNumber(key)),
-            this.calculateRepeated(state, state.repeated.keys())
+            this.calculateRepeated(state, state.repeated.keys()),
+            [...state.texts].map(key => this.updateText(key))
         ];
     }
 
@@ -1547,6 +1559,7 @@ class FunctionGenerator {
         const place = ++this.places;
         this.state.indexes.clear();
         this.state.numbers.clear();
+        this.state.texts.clear();
         this.state.positions.clear();
         this.state.isBusy = false;
         return {
@@ -2214,6 +2227,8 @@ class FunctionGenerator {
             ];
 
         case InputOpcode.OP_LENGTH: {
+            const known = this.knownText(inputs.string);
+            if (known) return [op.get(known.length), op.f64converts];
             // No need to make a string only to get its length
             const parts = this.joinedParts(inputs.string);
             const handles = this.operands(parts.map(i => [i, 's']));
@@ -2356,9 +2371,19 @@ class FunctionGenerator {
             const {contains} = inputs;
             const other = contains.opcode === InputOpcode.CAST_STRING ? contains.inputs.target : contains;
             if (other.opcode === InputOpcode.OP_LETTER_OF && !this.hasEffects(input)) {
+                const handle = this.temporary(I32);
+                const code = this.temporary(I32);
+                const set = this.temporary(I32);
                 return [
-                    this.string(inputs.string), this.letter(other, 'letterCode'),
-                    op.call(generator.use('containsCode'))
+                    this.string(inputs.string), op.set(handle), this.letter(other, 'letterCode'), op.set(code),
+                    // The function writes to this table.
+                    op.get(handle), op.i32(L.LETTER_SETS_COUNT - 1), op.i32and, op.i32(5), op.i32shl, op.tee(set),
+                    op.i32load(L.LETTER_SETS), op.get(handle), op.i32eq, op.get(code), op.i32(128), op.i32ltu, op.i32and,
+                    op.if(I32, [
+                        op.get(set), op.get(code), op.i32(6), op.i32shru, op.i32(3), op.i32shl, op.i32add,
+                        op.i64load(L.LETTER_SETS + 8), op.get(code), op.i64extendu, op.i64shru, op.i32wrap,
+                        op.i32(1), op.i32and
+                    ], [op.get(handle), op.get(code), op.call(generator.use('containsCode'))])
                 ];
             }
             const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);
@@ -2596,6 +2621,26 @@ class FunctionGenerator {
         const {inputs} = input;
         const parts = this.joinedParts(inputs.string);
         const call = op.call(this.generator.use(func));
+        const known = this.hasEffects(inputs.letter) ? null : this.knownText(inputs.string);
+        if (known) {
+            const index = this.temporary(I32);
+            const code = [
+                this.index(inputs.letter), op.i32(1), op.i32sub, op.tee(index), op.get(known.length), op.i32ltu,
+                op.if(I32, [
+                    op.get(known.chars),
+                    op.ifLikely(
+                        I32, [op.get(known.chars), op.get(index), op.i32(1), op.i32shl, op.i32add, op.i32load16u()],
+                        [op.get(known.handle), op.get(index), op.call(this.generator.use('letterCode'))]
+                    )
+                ], op.i32(-1))
+            ];
+            if (func === 'letterCode') return code;
+            const local = this.temporary(I32);
+            return [
+                code, op.tee(local), op.i32(256), op.i32ltu,
+                op.ifLikely(I32, op.get(local), [op.get(local), op.call(this.generator.use('characterOrNothing'))])
+            ];
+        }
         if (parts.length < 2 || parts.length > 4) {
             const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
             if (func !== 'letterCode' || this.loops.length === 0) return [string, letter, op.i32(1), op.i32sub, call];
@@ -2691,6 +2736,11 @@ class FunctionGenerator {
 
         case InputOpcode.CAST_STRING: {
             const {target} = inputs;
+            const known = this.knownText(target);
+            if (known) {
+                const isVariable = target.opcode === InputOpcode.VAR_GET && !this.isOnlyLooking;
+                return [isVariable ? this.share(variableKey(target.inputs.variable)) : [], op.get(known.handle)];
+            }
             const kind = this.kind(target);
             if (kind === 's') return this.string(target);
             if (kind === 'b') {
@@ -2898,6 +2948,43 @@ class FunctionGenerator {
             value, op.tee(local), op.get(local), op.f64ne,
             op.if(VOID, [value, op.call(this.generator.use('toNumber')), op.set(local)])
         ];
+    }
+
+    /**
+     * Prepare local variables for looking at text many times. Strings don't change, except for those that add() makes
+     * longer, but then the variable was set. Characters only move while the function is paused.
+     * @param {string} key of a valid variable or of an argument
+     * @returns {any} code
+     */
+    updateText (key) {
+        let locals = this.textLocals.get(key);
+        if (typeof locals === 'undefined') {
+            locals = {handle: this.func.local(I32), chars: this.func.local(I32), length: this.func.local(I32)};
+            this.textLocals.set(key, locals);
+        }
+        const {handle, chars, length} = locals;
+        const variable = this.variables.get(key);
+        const value = variable ? op.get(variable.local) :
+            this.argumentCode[+key.substring(this.argumentPrefix.length)];
+        return [
+            highWord(value), op.i32(L.TAG_STRING), op.i32eq,
+            op.ifLikely(I32, lowWord(value), [value, op.call(this.generator.use('toString'))]), op.set(handle),
+            // 0 if they aren't in memory
+            stringEntry(op.get(handle)), op.tee(chars), op.i32load(L.STRING_LENGTH), op.set(length),
+            op.get(chars), op.i32load(L.STRING_CHARS), op.set(chars)
+        ];
+    }
+
+    /**
+     * @param {IntermediateInput} input Its text is used
+     * @returns {{handle: number, chars: number, length: number}|null} Local variables that are valid now
+     */
+    knownText (input) {
+        const {opcode, inputs} = withoutStringCast(input);
+        let key = '';
+        if (opcode === InputOpcode.PROCEDURE_ARGUMENT) key = `${this.argumentPrefix}${inputs.index}`;
+        else if (opcode === InputOpcode.VAR_GET) key = variableKey(inputs.variable);
+        return this.state.texts.has(key) ? /** @type {any} */ (this.textLocals.get(key)) : null;
     }
 
     /**
@@ -3495,6 +3582,7 @@ class FunctionGenerator {
             this.indexLocals.delete(key);
         }
         for (const key of this.numberLocals.keys()) if (key.startsWith(this.argumentPrefix)) this.numberLocals.delete(key);
+        for (const key of this.textLocals.keys()) if (key.startsWith(this.argumentPrefix)) this.textLocals.delete(key);
         this.argumentPrefix = outer.argumentPrefix;
 
         // All places where the custom block ends come together here.
@@ -4157,6 +4245,12 @@ class FunctionGenerator {
                     next.numbers.add(key);
                 }
             }
+            const texts = this.ownKeys(this.generator.loopAnalysis.textsIn(nodes, inlined));
+            for (const key of new Set([...texts, ...state.texts])) {
+                if (key.startsWith(this.argumentPrefix) || (next.valid.has(key) && !sets.has(key) && !next.stale.has(key))) {
+                    next.texts.add(key);
+                }
+            }
         }
         const before = state.clone();
         for (const key of load) before.valid.add(key);
@@ -4168,6 +4262,7 @@ class FunctionGenerator {
         for (const [key, variables] of state.repeated) {
             if ([...variables].every(i => next.valid.has(i) && !sets.has(i))) next.repeated.set(key, variables);
         }
+        for (const key of next.texts) if (!state.texts.has(key)) code.push(this.updateText(key));
         this.state = next;
         if (canKeep) {
             const repeated = this.findRepeated(nodes, inlined, key => next.valid.has(key) && !sets.has(key));
@@ -4394,6 +4489,7 @@ class FunctionGenerator {
                 [...header.indexes].filter(key => !last.indexes.has(key)).map(key => this.updateIndex(key)),
                 [...header.numbers].filter(key => !last.numbers.has(key)).map(key => this.updateNumber(key)),
                 this.calculateRepeated(header, [...header.repeated.keys()].filter(key => !last.repeated.has(key))),
+                [...header.texts].filter(key => !last.texts.has(key)).map(key => this.updateText(key)),
                 this.pauseLoop(place, header, canBeStuck), op.br(label)
             ]));
         }

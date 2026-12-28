@@ -132,7 +132,7 @@ const isOwned = [
  * @param {Label} fail Goes there if there is no space after it or if something else remembers the string.
  */
 const findEnd = (entry, end, limit, fail) => [
-    entryOf(2), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IN_JS | L.STRING_IN_SEARCHES), op.i32and,
+    entryOf(2), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IN_JS | L.STRING_IS_REMEMBERED), op.i32and,
     op.brIf(fail),
     op.get(entry), op.i32load(L.STRING_CHARS),
     op.get(entry), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
@@ -1080,6 +1080,15 @@ const functions = {
         }
     },
 
+    // (code or -1) -> handle
+    characterOrNothing: {
+        params: [I32], results: [I32],
+        make: m => [
+            op.get(0), op.i32(-1), op.i32eq,
+            op.if(I32, op.i32(L.HANDLE_EMPTY), [op.get(0), op.call(m.use('character'))])
+        ]
+    },
+
     // (handle, index starting at 0) -> code, -1 if there is no such character
     letterCode: {
         params: [I32, I32], results: [I32],
@@ -1312,7 +1321,8 @@ const functions = {
         }
     },
 
-    // (handle, character code or -1) -> whether the text contains this character. -1 stands for empty text.
+    // (handle, character code or -1) -> whether the text contains this character. -1 stands for empty text. If the text is
+    // short, this fills in LETTER_SETS.
     containsCode: {
         params: [I32, I32], results: [I32],
         make: (m, f) => {
@@ -1320,28 +1330,44 @@ const functions = {
             const at = f.local(I32);
             const end = f.local(I32);
             const code = f.local(I32);
-            const first = f.local(I32);
-            const caseBit = f.local(I32);
+            const set = f.local(I32);
+            const bits = [f.local(I64), f.local(I64)];
             const other = new Label();
+            const bit = local => [op.i64(1n), op.get(local), op.i64extendu, op.i64shl];
             return [
                 op.block(other, VOID,
                     // This also is -1.
                     op.get(1), op.i32(128), op.i32geu, op.brIf(other),
                     entryOf(0), op.tee(entry), op.i32load(L.STRING_CHARS), op.tee(at), op.i32eqz, op.brIf(other),
-                    // For long text it is worth it to look at several characters at once.
-                    op.get(entry), op.i32load(L.STRING_LENGTH), op.tee(end), op.i32(32), op.i32gtu, op.brIf(other),
+                    op.get(entry), op.i32load(L.STRING_LENGTH), op.tee(end), op.i32(64), op.i32gtu, op.brIf(other),
                     op.get(at), op.get(end), op.i32(1), op.i32shl, op.i32add, op.set(end),
-                    toLowerCase(1, first),
-                    // ASCII letters are the same in both cases except for this bit.
-                    op.get(first), op.i32(97), op.i32sub, op.i32(26), op.i32ltu, op.i32(5), op.i32shl, op.set(caseBit),
                     whileLoop(
                         [op.get(at), op.get(end), op.i32ltu],
                         op.get(at), op.i32load16u(), op.tee(code), op.i32(128), op.i32geu, op.brIf(other),
-                        op.get(code), op.get(caseBit), op.i32or, op.get(first), op.i32eq,
-                        op.if(VOID, [op.i32(1), op.return]),
+                        toLowerCase(code, code),
+                        // Shifting uses the lower 6 bits.
+                        op.get(code), op.i32(64), op.i32ltu,
+                        op.if(VOID, [
+                            op.get(bits[0]), bit(code), op.i64or, op.set(bits[0])
+                        ], [
+                            op.get(bits[1]), bit(code), op.i64or, op.set(bits[1]),
+                            // Upper case letters are 32 below lower case ones.
+                            op.get(code), op.i32(97), op.i32sub, op.i32(26), op.i32ltu,
+                            op.if(VOID, [
+                                increase(code, -32),
+                                op.get(bits[1]), bit(code), op.i64or, op.set(bits[1])
+                            ])
+                        ]),
                         increase(at, 2)
                     ),
-                    op.i32(0), op.return
+                    op.get(0), op.i32(L.LETTER_SETS_COUNT - 1), op.i32and, op.i32(5), op.i32shl, op.tee(set),
+                    op.get(0), op.i32store(L.LETTER_SETS),
+                    op.get(set), op.get(bits[0]), op.i64store(L.LETTER_SETS + 8),
+                    op.get(set), op.get(bits[1]), op.i64store(L.LETTER_SETS + 16),
+                    op.get(entry), op.get(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_REMEMBERED), op.i32or,
+                    op.i32store(L.STRING_FLAGS),
+                    op.get(bits[0]), op.get(bits[1]), op.get(1), op.i32(64), op.i32ltu, op.select,
+                    op.get(1), op.i64extendu, op.i64shru, op.i32wrap, op.i32(1), op.i32and, op.return
                 ),
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
                 op.get(0), op.get(1), op.call(m.use('character')), op.call(m.use('containsText'))

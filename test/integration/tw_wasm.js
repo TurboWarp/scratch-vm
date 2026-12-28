@@ -873,3 +873,34 @@ same('guesses about whole numbers that are always wrong', [{
     const {wrongGuesses} = vm.runtime.wasmStore;
     assert.ok([...wrongGuesses.values()].some(i => i.size > 0));
 }, {frames: 330});
+
+inWarp('looking for letters in short text', '', [
+    ...[' (),', 'aBk', '\0', '\u212a', 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789!?.', ''].flatMap(text => (
+        [...'(,abK\0\u212a8!'].map((_, i) => addToList('log', block('operator_contains', {
+            STRING1: text, STRING2: block('operator_letter_of', {LETTER: i + 1, STRING: '(,abK\0\u212a8!'})
+        })))
+    )),
+    // Different text that gets the same handle after garbage collection, and text that is made longer
+    append('x', 'a'), append('x', variable('i')),
+    addToList('log', block('operator_contains', {
+        STRING1: variable('x'), STRING2: block('operator_letter_of', {LETTER: 1, STRING: variable('i')})
+    })),
+    append('x', 'b'),
+    addToList('log', block('operator_contains', {
+        STRING1: variable('x'), STRING2: block('operator_letter_of', {LETTER: 1, STRING: 'b'})
+    })),
+    addToList('log', block('operator_contains', {
+        STRING1: join('q', variable('i')), STRING2: block('operator_letter_of', {LETTER: 1, STRING: variable('i')})
+    })),
+    addToList('log', block('operator_contains', {
+        STRING1: 'xy', STRING2: block('operator_letter_of', {LETTER: 3, STRING: 'xy'})
+    })),
+    changeVariable('i', 1)
+], state => {
+    const items = log(state);
+    assert.strictEqual(items.length, 4 * 58);
+    // JavaScript converts the sign of the unit kelvin to k.
+    const rows = ['110000000', '001110100', '000001000', '000010100', '001110111', '000000000'];
+    assert.strictEqual(items.slice(0, 54).map(Number).join(''), rows.join(''));
+    assert.deepStrictEqual(items.slice(54, 58), [true, true, true, true]);
+});

@@ -217,6 +217,7 @@ class Store {
         this.refreshViews();
 
         this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
+        this.forgetHandles();
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
@@ -1557,8 +1558,7 @@ class Store {
         for (const handle of this.pinnedHandles) marks[handle] = 1;
 
         this.motion.forgetCostumeNames();
-        this.U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
-        this.U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));
+        this.forgetHandles();
 
         // Forget strings in JavaScript
         const {text, strings} = this;
@@ -1612,6 +1612,16 @@ class Store {
             MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, live * 64, Math.min(scanned * 16, 2 ** 25), scanned
         );
         if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
+    }
+
+    /** Empty the tables that generated code uses to remember things about handles. */
+    forgetHandles () {
+        const {U8, U32} = this;
+        U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
+        U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));
+        U8.fill(0, L.LETTER_SETS, L.LETTER_SETS + (L.LETTER_SETS_COUNT * 32));
+        // The handle 0 also exists. It is the character with the code 0.
+        U32[(L.LETTER_SETS + 8) >>> 2] = 1;
     }
 
     /**
