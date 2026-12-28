@@ -137,6 +137,7 @@ class Motion {
         this.renderer = null;
         this.penExtension = null;
         this.penSkin = null;
+        this.monitorVersion = -1;
         this.fencing = true;
         this.miscLimits = true;
         this.highQuality = false;
@@ -244,7 +245,11 @@ class Motion {
     checkSettings () {
         const {runtime} = this;
         this.store.touching.noteForeignCode();
-        this.store.I32[L.MONITOR_VERSION >>> 2] += 2;
+        const {monitorBlocks} = runtime;
+        if (monitorBlocks && monitorBlocks._version !== this.monitorVersion) {
+            this.monitorVersion = monitorBlocks._version;
+            this.store.I32[L.MONITOR_VERSION >>> 2] += 2;
+        }
         const {runtimeOptions} = runtime;
         const renderer = runtime.renderer || null;
         if (
