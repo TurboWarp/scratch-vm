@@ -1868,3 +1868,17 @@ for (const isDeleted of [true, false]) {
         assert.strictEqual(log(28).at(-1) === 10000, isDeleted);
     });
 }
+
+same('gliding to a sprite that is nowhere', [{variables: {}, lists: {log: []}}, {
+    scripts: [[
+        flag(),
+        block('motion_gotoxy', {X: 10, Y: 20}),
+        block('motion_glideto', {SECS: 0.1, TO: {...block('motion_glideto_menu', {}, {TO: 'Sprite2'}), shadow: true}}),
+        addToList('log', block('motion_yposition'))
+    ]]
+}, {
+    // Its y position is infinity * 0, which is NaN.
+    scripts: [[flag(), block('motion_movesteps', {STEPS: Infinity})]]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list log'], [0]);
+}, {mustUseWasm: true});

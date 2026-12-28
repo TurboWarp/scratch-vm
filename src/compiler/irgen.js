@@ -998,9 +998,13 @@ class ScriptTreeGenerator {
         case 'motion_glideto': {
             const position = this.canGlide() ? this.knownPosition(block, 'TO') : null;
             if (!position) return this.descendCompatLayerStack(block);
+            // Unlike "go to", this goes to 0 if the sprite is nowhere, for example after moving infinity steps.
+            const [x, y] = [position.x, position.y].map(input => (input.inputs.object ?
+                new IntermediateInput(input.opcode, InputType.NUMBER_OR_NAN, input.inputs).toType(InputType.NUMBER) :
+                input
+            ));
             return this.whileSpriteExists(position, new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
-                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
-                ...position
+                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER), x, y
             }, true));
         }
         case 'motion_gotoxy':
