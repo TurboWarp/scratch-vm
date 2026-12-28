@@ -239,7 +239,7 @@ or a table that remembers handles isn't emptied.
 **Tests:**
 
 - `test/fixtures/wasm-compare.js` runs a small project with both backends and compares everything after each frame.
-  `test/integration/tw_wasm.js` has many of them, and does each one also with all of the above.
+  `test/integration/tw_wasm.js` has many of them, and does each one also with most of these properties set.
 - `node test/fixtures/wasm-fuzz.js 1 1000` does the same with random projects. Run this after each change.
 - `test/unit/tw_wasm_*.js` compares single functions with their JavaScript equivalent.
 - `npm run test:wasm` runs all normal integration tests with this backend.
