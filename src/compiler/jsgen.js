@@ -76,13 +76,21 @@ const isSafeInputForEqualsOptimization = (input, other) => {
  * A frame contains some information about the current substack being compiled.
  */
 class Frame {
-    constructor (isLoop) {
+    constructor (isLoop, isExtensionBranch = false) {
         /**
          * Whether the current stack runs in a loop (while, for)
          * @type {boolean}
          * @readonly
          */
         this.isLoop = isLoop;
+
+        /**
+         * Whether this is a branch of an extension's block. That is a loop in JavaScript, but doesn't have to be one in
+         * the project.
+         * @type {boolean}
+         * @readonly
+         */
+        this.isExtensionBranch = isExtensionBranch;
 
         /**
          * Whether the current block is the last block in the stack.
@@ -196,6 +204,17 @@ class JSGenerator {
             if (frame.isLoop) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * @returns {boolean} true if the innermost loop in JavaScript is a block from an extension
+     */
+    isInExtensionBranch () {
+        for (let i = this.frames.length - 1; i >= 0; i--) {
+            const frame = this.frames[i];
+            if (frame.isLoop || frame.isExtensionBranch) return frame.isExtensionBranch;
         }
         return false;
     }
@@ -592,12 +611,15 @@ class JSGenerator {
                 this.source += `switch (${branchVariable}.branch) {\n`;
                 for (const index in node.substacks) {
                     this.source += `case ${+index}: {\n`;
-                    this.descendStack(node.substacks[index], new Frame(false));
+                    this.descendStack(node.substacks[index], new Frame(false, true));
                     this.source += `break;\n`;
                     this.source += `}\n`; // close case
                 }
                 this.source += '}\n'; // close switch
                 this.source += `if (!${branchVariable}.isLoop) break;\n`;
+                if (isLastInLoop) {
+                    this.source += 'if (hasResumedFromPromise) {hasResumedFromPromise = false;continue;}\n';
+                }
                 this.yieldLoop();
                 this.source += '}\n'; // close while
             } else {
@@ -605,7 +627,11 @@ class JSGenerator {
             }
 
             if (isLastInLoop) {
-                this.source += 'if (hasResumedFromPromise) {hasResumedFromPromise = false;continue;}\n';
+                // "continue" would run the extension's block again. After it, the same check is done for the loop that it
+                // is in.
+                this.source += this.isInExtensionBranch() ?
+                    'if (hasResumedFromPromise) break;\n' :
+                    'if (hasResumedFromPromise) {hasResumedFromPromise = false;continue;}\n';
             }
             break;
         }
