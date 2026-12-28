@@ -33,6 +33,44 @@ const ROUNDED_INPUTS = new Map([
     ['sensing_askandwait', 'QUESTION']
 ]);
 
+/**
+ * Inputs that are converted to numbers, compared as numbers, or used as an index. For these, "1.50" is the same as 1.5. In
+ * all other inputs the characters could matter.
+ */
+const NUMBER_INPUTS = new Set([
+    'control_for_each VALUE', 'control_repeat TIMES', 'control_wait DURATION',
+    'data_changevariableby VALUE', 'data_deleteoflist INDEX', 'data_insertatlist INDEX', 'data_itemoflist INDEX',
+    'data_replaceitemoflist INDEX',
+    // Text that is not a number is never equal to one, no matter how it is written.
+    'data_itemnumoflist ITEM', 'data_listcontainsitem ITEM', 'operator_equals OPERAND1', 'operator_equals OPERAND2',
+    'looks_changeeffectby CHANGE', 'looks_changesizeby CHANGE', 'looks_goforwardbackwardlayers NUM',
+    'looks_seteffectto VALUE', 'looks_setsizeto SIZE',
+    'motion_changexby DX', 'motion_changeyby DY', 'motion_glidesecstoxy SECS', 'motion_glidesecstoxy X',
+    'motion_glidesecstoxy Y', 'motion_gotoxy X', 'motion_gotoxy Y', 'motion_movesteps STEPS',
+    'motion_pointindirection DIRECTION', 'motion_setx X', 'motion_sety Y', 'motion_turnleft DEGREES',
+    'motion_turnright DEGREES',
+    'operator_add NUM1', 'operator_add NUM2', 'operator_divide NUM1', 'operator_divide NUM2', 'operator_letter_of LETTER',
+    'operator_mathop NUM', 'operator_mod NUM1', 'operator_mod NUM2', 'operator_multiply NUM1', 'operator_multiply NUM2',
+    'operator_round NUM', 'operator_subtract NUM1', 'operator_subtract NUM2',
+    'pen_changePenColorParamBy VALUE', 'pen_changePenSizeBy SIZE', 'pen_setPenColorParamTo VALUE',
+    'pen_setPenColorToColor COLOR', 'pen_setPenSizeTo SIZE',
+    'sound_changeeffectby VALUE', 'sound_changevolumeby VOLUME', 'sound_seteffectto VALUE', 'sound_setvolumeto VOLUME'
+]);
+
+/**
+ * Inputs from the list above where text that isn't a number could do something else than the number that it is converted
+ * to, which usually is 0. Lists have items like "last".
+ */
+const COMPARED_INPUTS = /^(data_deleteoflist|data_insertatlist|data_itemoflist|data_replaceitemoflist) INDEX$|^(data_itemnumoflist|data_listcontainsitem) ITEM$|^operator_equals |^pen_setPenColorToColor /;
+
+/** Blocks that always report a number */
+const NUMBER_BLOCKS = new Set([
+    'data_itemnumoflist', 'data_lengthoflist', 'math_angle', 'math_integer', 'math_number', 'math_positive_number',
+    'math_whole_number', 'motion_direction', 'motion_xposition', 'motion_yposition', 'operator_add', 'operator_divide',
+    'operator_length', 'operator_mathop', 'operator_mod', 'operator_multiply', 'operator_round', 'operator_subtract',
+    'sensing_mousex', 'sensing_mousey', 'sensing_timer'
+]);
+
 /** Blocks from extensions could do anything with their inputs, except for these. */
 const KNOWN_BLOCKS = /^(argument|control|data|event|looks|math|motion|operator|pen|procedures|sensing|sound)_|^(text|note|colour_picker|matrix)$/;
 
@@ -53,6 +91,10 @@ class Flow {
         this.sensitive = new Set();
         /** @type {Set<string>} Things whose value gets to something that rounds numbers */
         this.rounded = new Set();
+        /** @type {Set<string>} Things whose characters matter, so that "1.50" can't be replaced with 1.5 */
+        this.spelled = new Set();
+        /** @type {Set<string>} Things that are not always converted to a number, not including those in the other sets */
+        this.compared = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -118,6 +160,45 @@ const analyze = (target, runtime) => {
         sources.add(source);
     };
 
+    /**
+     * @param {any} input
+     * @returns {number} The number that is written in the block, or NaN
+     */
+    const constantOf = input => {
+        const block = input && blocks[input.block];
+        if (!block || block.opcode !== 'text') return NaN;
+        const {value} = block.fields.TEXT;
+        return `${value}`.trim() === '' ? NaN : +value;
+    };
+    /**
+     * @param {any} input
+     * @returns {boolean} true if it certainly is a number, or text that is one
+     */
+    const isNumber = input => {
+        const block = input && blocks[input.block];
+        return !!block && (NUMBER_BLOCKS.has(block.opcode) || !Number.isNaN(constantOf(input)));
+    };
+    /** Find inputs whose characters matter. */
+    const addSpelled = ({opcode, inputs}) => {
+        for (const name in inputs) {
+            const source = sourceOf(inputs[name]);
+            if (!source) continue;
+            const other = inputs[name === 'OPERAND1' ? 'OPERAND2' : 'OPERAND1'];
+            const place = `${opcode} ${name}`;
+            if (NUMBER_INPUTS.has(place)) {
+                // Text is never equal to a constant like 5, and neither is 0.
+                if (COMPARED_INPUTS.test(place) && !(opcode === 'operator_equals' && constantOf(other))) {
+                    flow.compared.add(source);
+                }
+            } else if ((opcode === 'operator_lt' || opcode === 'operator_gt') && isNumber(other)) {
+                // Compared with other text, "1.50" could be on the other side than 1.5.
+                flow.compared.add(source);
+            } else {
+                flow.spelled.add(source);
+            }
+        }
+    };
+
     /** @type {Map<string, string>} */
     const sensitiveInputs = new Map();
     for (const id in blocks) {
@@ -126,6 +207,10 @@ const analyze = (target, runtime) => {
         switch (opcode) {
         case 'data_setvariableto':
             addSource(variableUse(nameOf(block.fields.VARIABLE)), inputs.VALUE);
+            continue;
+        case 'data_listcontents':
+        case 'data_showlist':
+            flow.spelled.add(listUse(nameOf(block.fields.LIST)));
             continue;
         case 'data_addtolist':
         case 'data_insertatlist':
@@ -150,6 +235,7 @@ const analyze = (target, runtime) => {
             continue;
         }
         }
+        if (opcode !== 'procedures_prototype') addSpelled(block);
         // Projects have many thousand blocks, but only a few different ones.
         let sensitiveInput = sensitiveInputs.get(opcode);
         if (typeof sensitiveInput === 'undefined') {
@@ -185,11 +271,22 @@ const withoutNumericText = value => {
     return Number.isFinite(number) && `${number}` === value ? number : value;
 };
 
+/**
+ * @param {string} text
+ * @returns {number|null} The number that a text stands for in calculations and comparisons, null if it isn't one
+ */
+const toFiniteNumber = text => {
+    if (text.trim() === '') return null;
+    const number = +text;
+    // -0 can't be saved in a project.
+    return Number.isFinite(number) && !Object.is(number, -0) ? number : null;
+};
+
 /** See variableUse() and so on for what the strings are. */
 class TextUses {
     /**
      * @param {Flow[]} flows
-     * @param {string[]} shown Names of variables with a visible monitor
+     * @param {string[]} shown Variables and lists with a visible monitor
      */
     constructor (flows, shown) {
         this.flows = flows;
@@ -197,7 +294,19 @@ class TextUses {
         /** @type {Set<string>} Everything that has to keep text */
         this.text = this.spread(flow => flow.sensitive, []);
         /** @type {Set<string>} Everything that has to keep the text of fractions, including what is in the other set */
-        this.fractions = this.spread(flow => flow.rounded, [...this.text, ...shown.map(variableUse)]);
+        this.fractions = this.spread(flow => flow.rounded, [...this.text, ...shown]);
+        /** @type {Set<string>} Everything whose characters can matter, including what is in the other sets */
+        this.spelled = this.spread(flow => flow.spelled, [...this.fractions]);
+        // People can look at variables, and would notice if one contains 0 instead of nothing.
+        const stored = [];
+        for (const {sources} of flows) {
+            for (const [use, values] of sources) if (!use.startsWith(argumentUse(''))) stored.push(...values);
+        }
+        /**
+         * @type {Set<string>} Everything else is only used in calculations, where any text can be replaced with the number that
+         * it is converted to. This is not complete for variables and lists.
+         */
+        this.compared = this.spread(flow => flow.compared, [...this.spelled, ...stored]);
     }
 
     /**
@@ -270,7 +379,9 @@ const getTextUses = runtime => {
     }
     const shown = [];
     for (const monitor of runtime.getMonitorState().valueSeq()) {
-        if (monitor.opcode === 'data_variable' && monitor.visible) shown.push(monitor.params.VARIABLE);
+        if (!monitor.visible) continue;
+        if (monitor.opcode === 'data_variable') shown.push(variableUse(monitor.params.VARIABLE));
+        if (monitor.opcode === 'data_listcontents') shown.push(listUse(monitor.params.LIST));
     }
     const old = results.get(runtime);
     const isSame = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -279,7 +390,13 @@ const getTextUses = runtime => {
     results.set(runtime, uses);
     if (old) {
         const isNew = (newUses, oldUses) => Array.from(newUses).some(use => !oldUses.has(use));
-        if (isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions)) forgetCompiledScripts(runtime);
+        if (
+            isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions) || isNew(uses.spelled, old.spelled) ||
+            isNew(uses.compared, old.compared)
+        ) {
+            forgetCompiledScripts(runtime);
+            if (runtime.wasmStore) runtime.wasmStore.restoreSpelling(uses.spelled);
+        }
     }
     return uses;
 };
@@ -315,5 +432,6 @@ module.exports = {
     listUse,
     argumentUse,
     getTextUses,
-    convertLoadedText
+    convertLoadedText,
+    toFiniteNumber
 };

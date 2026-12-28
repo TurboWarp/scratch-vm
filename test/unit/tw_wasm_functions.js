@@ -198,7 +198,8 @@ test('listFind', () => {
     find([], 'a');
 });
 
-test('itemToNumber', () => {
+test('itemToNumber', t => {
+    t.mock.method(store, 'findSpelling', () => null);
     const itemToNumber = getFunction('itemToNumber');
     const listLength = getFunction('listLength');
     const items = [
@@ -222,6 +223,17 @@ test('itemToNumber', () => {
     assert.strictEqual(itemToNumber(header, 'random', '5'), 5);
     assert.strictEqual(itemToNumber(header, 'last', '5'), 5);
     assert.deepStrictEqual(list.value, ['5', '6']);
+
+    // Same without caring about how numbers are written
+    const spelledItemToNumber = getFunction('spelledItemToNumber');
+    list.value = items.slice();
+    listLength(header);
+    items.forEach((item, i) => {
+        assert.strictEqual(spelledItemToNumber(header, i + 1, list.value[i]), Cast.toNumber(item), `${item}`);
+    });
+    assert.deepStrictEqual(list.value, items.map(item => (
+        typeof item === 'string' && item !== '' && item !== '-0' && Number.isFinite(+item) ? +item : item
+    )));
 });
 
 test('lists do the same as arrays', () => {
@@ -336,9 +348,20 @@ test('sin and cos', () => {
     const {sin, cos} = require('../../src/util/tw-trig');
     const wasmSin = getFunction('sin');
     const wasmCos = getFunction('cos');
+    const slot = store.trigSlots.get('test') >>> 3;
+    const both = getFunction('sinAndCosToSlot');
+    const sinToSlot = getFunction('sinToSlot');
+    const cosToSlot = getFunction('cosToSlot');
     const check = angle => {
-        assert.strictEqual(wasmSin(angle), sin(angle), `sin ${angle}`);
-        assert.strictEqual(wasmCos(angle), cos(angle), `cos ${angle}`);
+        const expected = [angle, sin(angle), cos(angle)];
+        assert.strictEqual(wasmSin(angle), expected[1], `sin ${angle}`);
+        assert.strictEqual(wasmCos(angle), expected[2], `cos ${angle}`);
+        both(angle, slot * 8);
+        assert.deepStrictEqual(Array.from(store.F64.subarray(slot, slot + 3)), expected);
+        store.F64.fill(5, slot, slot + 3);
+        assert.strictEqual(sinToSlot(angle, slot * 8), expected[1]);
+        assert.strictEqual(cosToSlot(angle, slot * 8), expected[2]);
+        assert.deepStrictEqual(Array.from(store.F64.subarray(slot, slot + 3)), expected);
     };
     for (const number of NUMBERS) check(number);
     for (let i = -1000; i < 1000; i++) {

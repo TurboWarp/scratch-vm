@@ -3,6 +3,7 @@
 const {I32, I64, F64, VOID, Label, op} = require('./encoder');
 const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, forgetSearches, EMPTY} = require('./values');
 const text = require('./text');
+const trig = require('./trig');
 const L = require('./layout');
 
 /**
@@ -58,82 +59,6 @@ const moveItems = (f, to, from, count) => {
     ];
 };
 
-/**
- * @param {any} m
- * @param {import('./encoder').Func} f
- * @param {boolean} isCos
- */
-const calculateTrig = (m, f, isCos) => {
-    const RADIANS = Math.PI / 180;
-    const ROUND = 6755399441055744;
-    const size = f.local(F64);
-    const step = f.local(F64);
-    const entry = f.local(I32);
-    const x = f.local(F64);
-    const x2 = f.local(F64);
-    const scaled = f.local(F64);
-    const rounded = f.local(F64);
-    const zero = op.f64(0);
-    const sinEntry = [op.get(entry), op.f64load(L.SIN_TABLE)];
-    const cosEntry = [op.get(entry), op.f64load(L.SIN_TABLE + (256 * 8))];
-    return [
-        op.get(0), op.f64abs, op.tee(size), op.f64(2 ** 20), op.f64lt,
-        op.if(VOID, [
-            // Adding ROUND moves the step to the lower bits, which is faster than converting it.
-            op.get(0), op.f64(1024 / 360), op.f64mul, op.f64(ROUND), op.f64add, op.tee(step),
-            op.i64reinterpret, op.i32wrap, op.i32(1023), op.i32and, op.i32(3), op.i32shl, op.set(entry),
-            op.get(0), op.get(step), op.f64(ROUND), op.f64sub, op.f64(360 / 1024), op.f64mul, op.f64sub, op.tee(x),
-            op.get(x), op.f64mul, op.set(x2),
-            // (a * (1 - x2 * (COS_2 - x2 * COS_4))) +- (b * x * (SIN_1 - x2 * SIN_3))
-            isCos ? cosEntry : sinEntry,
-            op.f64(1), op.get(x2), op.f64((RADIANS ** 2) / 2), op.get(x2), op.f64((RADIANS ** 4) / 24),
-            op.f64mul, op.f64sub, op.f64mul, op.f64sub, op.f64mul,
-            isCos ? sinEntry : cosEntry,
-            op.get(x), op.f64mul,
-            op.f64(RADIANS), op.get(x2), op.f64((RADIANS ** 3) / 6), op.f64mul, op.f64sub, op.f64mul,
-            isCos ? op.f64sub : op.f64add,
-            op.tee(scaled), op.f64(ROUND), op.f64add, op.f64(ROUND), op.f64sub, op.tee(rounded),
-            op.f64(0), op.f64ne,
-            op.get(scaled), op.get(rounded), op.f64sub, op.f64abs,
-            op.f64(0.4998), op.get(size), op.f64(5e-8), op.f64mul, op.f64sub, op.f64lt, op.i32and,
-            op.if(VOID, [op.get(rounded), op.f64(1e10), op.f64div, op.return])
-        ]),
-        // The sign of 0 depends on how the angle was rounded when it was converted to radians.
-        op.get(0), op.get(0), op.f64ne, op.if(VOID, [op.f64(NaN), op.return]),
-        isCos ? [
-            op.get(size), op.f64(90), op.f64eq, op.if(VOID, [zero, op.return]),
-            op.get(size), op.f64(270), op.f64eq, op.if(VOID, [op.f64(-0), op.return])
-        ] : [
-            op.get(0), zero, op.f64eq, op.if(VOID, [zero, op.return]),
-            op.get(size), op.f64(180), op.f64eq, op.if(VOID, [zero, op.get(0), op.f64copysign, op.return]),
-            op.get(size), op.f64(360), op.f64eq, op.if(VOID, [zero, op.get(0), op.f64neg, op.f64copysign, op.return])
-        ],
-        op.get(0), op.call(m.js(isCos ? 'cos' : 'sin'))
-    ];
-};
-
-/**
- * Projects often calculate with the same few angles again and again, so remember some results.
- * @param {any} m
- * @param {import('./encoder').Func} f
- * @param {boolean} isCos
- */
-const makeTrig = (m, f, isCos) => {
-    const entry = f.local(I32);
-    const result = f.local(F64);
-    const address = isCos ? L.COS_CACHE : L.SIN_CACHE;
-    return [
-        op.get(0), op.i64reinterpret, op.i64(-0x61c8864680b583ebn), op.i64mul,
-        op.i64(BigInt(64 - L.TRIG_CACHE_BITS)), op.i64shru, op.i32wrap, op.i32(4), op.i32shl, op.tee(entry), op.i64load(address),
-        op.get(0), op.i64reinterpret, op.i64eq,
-        op.if(VOID, [op.get(entry), op.f64load(address + 8), op.return]),
-        op.get(0), op.call(m.use(isCos ? 'calculateCos' : 'calculateSin')), op.set(result),
-        op.get(entry), op.get(0), op.f64store(address),
-        op.get(entry), op.get(result), op.f64store(address + 8),
-        op.get(result)
-    ];
-};
-
 /** @param {any} value code */
 const isObject = value => [highWord(value), op.i32(L.TAG_OBJECT), op.i32eq];
 
@@ -178,8 +103,31 @@ const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName
 };
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
+/**
+ * @param {(number: any) => any} isReplaced Makes code that turns the address of the text's entry into i32: 1 if the number
+ *   does the same
+ */
+const makeItemToNumber = isReplaced => ({
+    params: [I32, F64, F64],
+    results: [F64],
+    make: (m, f) => {
+        const number = f.local(F64);
+        return [
+            op.get(2), op.call(m.use('toNumber')), op.set(number),
+            // An index like "random" could be another item now.
+            highWord(op.get(2)), op.i32(L.TAG_STRING), op.i32eq, op.get(1), op.get(1), op.f64eq, op.i32and,
+            op.if(VOID, [
+                stringEntry(lowWord(op.get(2))), isReplaced(op.get(number)),
+                op.if(VOID, [op.get(0), op.get(1), op.get(number), op.call(m.use('listReplace'))])
+            ]),
+            op.get(number)
+        ];
+    }
+});
+
 const functions = {
     ...text.functions,
+    ...trig.functions,
 
     // Scratch's conversion to number. Never returns NaN.
     toNumber: {
@@ -560,25 +508,6 @@ const functions = {
         }
     },
 
-    // See tw-trig.js. These do the same thing in the same order.
-    sin: {
-        params: [F64], results: [F64],
-        make: (m, f) => makeTrig(m, f, false)
-    },
-    cos: {
-        params: [F64], results: [F64],
-        make: (m, f) => makeTrig(m, f, true)
-    },
-
-    calculateSin: {
-        params: [F64], results: [F64],
-        make: (m, f) => calculateTrig(m, f, false)
-    },
-    calculateCos: {
-        params: [F64], results: [F64],
-        make: (m, f) => calculateTrig(m, f, true)
-    },
-
     // Math.round
     round: {
         params: [F64], results: [F64],
@@ -647,22 +576,13 @@ const functions = {
 
     // (list, index in any form, item with this index) -> the item as a number. If the item is the text of a number, it is
     // replaced with that number, so that this is only slow once. Not for lists that have to keep text, see text-uses.js.
-    itemToNumber: {
-        params: [I32, F64, F64], results: [F64],
-        make: (m, f) => {
-            const number = f.local(F64);
-            return [
-                op.get(2), op.call(m.use('toNumber')), op.set(number),
-                // An index like "random" could be another item now.
-                highWord(op.get(2)), op.i32(L.TAG_STRING), op.i32eq, op.get(1), op.get(1), op.f64eq, op.i32and,
-                op.if(VOID, [
-                    stringEntry(lowWord(op.get(2))), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and,
-                    op.if(VOID, [op.get(0), op.get(1), op.get(number), op.call(m.use('listReplace'))])
-                ]),
-                op.get(number)
-            ];
-        }
-    },
+    itemToNumber: makeItemToNumber(() => [op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and]),
+    // Same, but this also replaces text like 1.50, which JavaScript would write in another way
+    spelledItemToNumber: makeItemToNumber(number => [
+        isFiniteNumber(op.f64load(L.STRING_COMPARE)),
+        // -0 can't be saved in a project.
+        number, op.i64reinterpret, op.i64(-(2n ** 63n)), op.i64ne, op.i32and
+    ]),
 
     // (list, index in any form, value)
     listReplace: {
@@ -910,7 +830,7 @@ const functions = {
                 op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
                 op.if(VOID, [
                     stringEntry(lowWord(op.get(1))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
-                    op.i32(L.STRING_IN_SEARCHES), op.i32or, op.i32store(L.STRING_FLAGS)
+                    op.i32(L.STRING_IS_REMEMBERED), op.i32or, op.i32store(L.STRING_FLAGS)
                 ]),
                 op.get(result)
             ];

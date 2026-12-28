@@ -2,7 +2,6 @@
 
 const Variable = require('../../engine/variable');
 const Keyboard = require('../../io/keyboard');
-const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
@@ -12,6 +11,8 @@ const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
 const createMarker = require('./mark');
+const {TrigSlots, writeTrigNumbers} = require('./trig');
+const {getTextUses, listUse, toFiniteNumber} = require('./text-uses');
 const {globalState} = require('../jsexecute');
 
 /**
@@ -137,7 +138,7 @@ class WasmList extends Variable {
         const version = this._store.getListVersion(this._address);
         const isSame = this._viewVersion === version;
         this._viewVersion = version;
-        return this._store.readList(this._address, this._view, isSame ? this._view.length : 0);
+        return this._store.readList(this._address, this._view, this._spelling, isSame ? this._view.length : 0);
     }
 
     toJSON () {
@@ -215,16 +216,16 @@ class Store {
         this.memory = createMemory();
         this.refreshViews();
 
-        this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
+        writeTrigNumbers(this.F64);
+        this.forgetHandles();
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
-        // The entry for 0 looks as if it was already used. That is only wrong for cos.
-        this.F64[(L.COS_CACHE >>> 3) + 1] = 1;
         this.allocator = new Allocator(this);
         /** @type {any[]} Every list that is attached, by the number in LIST_OWNER */
         this.lists = [];
 
+        this.trigSlots = new TrigSlots(this);
         this.text = new TextMemory(this);
         /**
          * Strings by handle. null if the string is only in memory, see getString(). Also null for unused handles.
@@ -254,6 +255,10 @@ class Store {
         this.growStrings(4096);
         /** @type {Map<string, number>} */
         this.constants = new Map();
+        /** @type {Map<string, number>} */
+        this.monitorStates = new Map();
+        /** @type {Map<string, Map<string, string>>} See getWrongGuesses() */
+        this.wrongGuesses = new Map();
         /** About how many strings were made since the last garbage collection */
         this.stringsMade = 0;
         this.stringsUntilCollection = MIN_STRINGS_UNTIL_COLLECTION;
@@ -299,6 +304,10 @@ class Store {
         // Tests change these to make rare things happen all the time.
         /** Iterations of loops until the next call of check() in index.js */
         this.loopBudget = 1000;
+        /**
+         * After a guess was wrong this many times, a new version of the function is made that doesn't expect the same again.
+         */
+        this.maxWrongGuesses = 200;
         /** Iterations of loops until they check whether they are stuck. JavaScript uses the same number. */
         this.stuckBudget = 100;
         /** Leave and enter functions again whenever check() is called */
@@ -643,6 +652,36 @@ class Store {
     }
 
     /**
+     * @param {string} id of a monitor
+     * @returns {number} Address of an i32 that is MONITOR_VERSION if the monitor certainly is hidden, and
+     *   MONITOR_VERSION + 1 if it certainly is shown
+     */
+    monitorState (id) {
+        let address = this.monitorStates.get(id);
+        if (typeof address === 'undefined') {
+            address = this.alloc(8);
+            this.I32[address >>> 2] = -1;
+            this.monitorStates.set(id, address);
+        }
+        return address;
+    }
+
+    /**
+     * @param {any} script IntermediateScript
+     * @returns {Map<string, string>} What the compiler should not expect to be a whole number in this script. Keys are from
+     *   variableKey(), or 'argument:0' and so on. Values are WRONG_ALWAYS or WRONG_SIGN.
+     */
+    getWrongGuesses (script) {
+        const key = script.procedureVariant || `script ${script.topBlockId}`;
+        let result = this.wrongGuesses.get(key);
+        if (!result) {
+            result = new Map();
+            this.wrongGuesses.set(key, result);
+        }
+        return result;
+    }
+
+    /**
      * Make sure that a string is never garbage.
      * @param {number} handle
      * @returns {number} handle
@@ -718,10 +757,11 @@ class Store {
     /**
      * @param {number} list Address of header
      * @param {any[]} [result] Array to put the items in
+     * @param {Map<number, string|null>|null} [spelling] From findSpelling()
      * @param {number} [first] The items before this one are already there
      * @returns {any[]}
      */
-    readList (list, result = [], first = 0) {
+    readList (list, result = [], spelling = null, first = 0) {
         const data = this.U32[(list + L.LIST_DATA) >>> 2];
         const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
         const F64 = this.F64;
@@ -731,6 +771,14 @@ class Store {
             const value = F64[start + i];
             // The array never has holes, because this makes it one longer at most.
             result[i] = value === value ? value : this.read(data + (i * 8));
+        }
+        if (spelling) {
+            for (let i = first; i < length; i++) {
+                // Maps don't distinguish between 0 and -0.
+                if (typeof result[i] !== 'number' || Object.is(result[i], -0)) continue;
+                const text = spelling.get(result[i]);
+                if (text) result[i] = text;
+            }
         }
         return result;
     }
@@ -743,6 +791,25 @@ class Store {
         const address = (list + L.LIST_SEARCHES) >>> 2;
         if (this.I32[address] === 0) this.I32[address] = ++this.I32[L.LAST_SEARCHES >>> 2];
         return this.I32[address];
+    }
+
+    /**
+     * @param {any} variable List
+     * @returns {boolean} true if many of its items are something else than a number
+     */
+    hasTextItems (variable) {
+        const array = Array.isArray(variable._array) ? variable._array : null;
+        const data = array === null ? this.U32[(variable._address + L.LIST_DATA) >>> 2] >>> 3 : 0;
+        const length = array === null ? this.I32[(variable._address + L.LIST_LENGTH) >>> 2] : array.length;
+        // Some of them are enough to find out.
+        const count = Math.min(length, 32);
+        let found = 0;
+        for (let i = 0; i < count; i++) {
+            const index = Math.floor(i * length / count);
+            const isNumber = array === null ? !Number.isNaN(this.F64[data + index]) : typeof array[index] === 'number';
+            if (!isNumber) found++;
+        }
+        return found * 4 > count;
     }
 
     /** @param {number} list Address of header */
@@ -758,8 +825,45 @@ class Store {
     }
 
     moveListToJS (variable) {
-        variable._array = this.readList(variable._address);
+        variable._array = this.readList(variable._address, [], variable._spelling);
         this.freeListItems(variable._address);
+    }
+
+    /**
+     * Lists from project files often have text like "0.500000" that is only used for calculations. It can be stored as
+     * numbers, but if JavaScript asks, for example to save the project, the text has to be the same as before.
+     * @param {any} variable List
+     * @param {any[]} array Its items
+     * @returns {Map<number, string|null>|null} Which numbers stand for text that is written in another way than JavaScript
+     *   does. null for those that can't because the list also has the number itself or the same number written differently.
+     */
+    findSpelling (variable, array) {
+        const isSpelled = value => (
+            typeof value === 'string' && value.charCodeAt(0) < 65 /* A */ && toFiniteNumber(value) !== null
+        );
+        if (!array.some(isSpelled) || getTextUses(this.runtime).spelled.has(listUse(variable.name))) return null;
+        /** @type {Map<number, string|null>} */
+        const result = new Map();
+        for (const value of array) {
+            if (!isSpelled(value)) continue;
+            const number = +value;
+            const text = result.get(number);
+            if (typeof text === 'undefined') result.set(number, value);
+            else if (text !== value) result.set(number, null);
+        }
+        for (const value of array) if (typeof value === 'number' && result.has(value)) result.set(value, null);
+        return result;
+    }
+
+    /**
+     * Give lists back the text that they were loaded with.
+     * @param {Set<string>} spelled From TextUses
+     */
+    restoreSpelling (spelled) {
+        for (const variable of this.lists) {
+            if (!variable || !variable._spelling || !spelled.has(listUse(variable.name))) continue;
+            if (variable._array === null) this.moveListToJS(variable);
+        }
     }
 
     /** @param {number} list Address of header */
@@ -768,6 +872,7 @@ class Store {
         const array = Array.isArray(variable._array) ? variable._array : [];
         const length = array.length;
         const base = this.alloc(Math.max(length, 3) * 8);
+        const spelling = this.findSpelling(variable, array);
         // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
         /** @type {Map<string, number>} */
         const known = new Map();
@@ -777,6 +882,10 @@ class Store {
             if (typeof value === 'number' && value === value) {
                 this.F64[address >>> 3] = value;
             } else if (typeof value === 'string') {
+                if (spelling !== null && spelling.get(+value) === value) {
+                    this.F64[address >>> 3] = +value;
+                    continue;
+                }
                 let handle = known.get(value);
                 if (typeof handle === 'undefined') {
                     handle = this.string(value);
@@ -798,6 +907,8 @@ class Store {
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
         this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
+        variable._spelling = spelling;
+        variable._viewVersion = -1;
         // At the end, so that nothing is lost if there isn't enough memory
         variable._array = null;
     }
@@ -1446,8 +1557,7 @@ class Store {
         for (const handle of this.pinnedHandles) marks[handle] = 1;
 
         this.motion.forgetCostumeNames();
-        this.U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
-        this.U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));
+        this.forgetHandles();
 
         // Forget strings in JavaScript
         const {text, strings} = this;
@@ -1501,6 +1611,16 @@ class Store {
             MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, live * 64, Math.min(scanned * 16, 2 ** 25), scanned
         );
         if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
+    }
+
+    /** Empty the tables that generated code uses to remember things about handles. */
+    forgetHandles () {
+        const {U8, U32} = this;
+        U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
+        U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));
+        U8.fill(0, L.LETTER_SETS, L.LETTER_SETS + (L.LETTER_SETS_COUNT * 32));
+        // The handle 0 also exists. It is the character with the code 0.
+        U32[(L.LETTER_SETS + 8) >>> 2] = 1;
     }
 
     /**

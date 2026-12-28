@@ -17,7 +17,7 @@ const {
     IntermediateRepresentation
 } = require('./intermediate');
 const oldCompilerCompatiblity = require('./old-compiler-compatibility.js');
-const {getTextUses, variableUse, listUse, argumentUse} = require('./wasm/text-uses');
+const {getTextUses, toFiniteNumber, variableUse, listUse, argumentUse} = require('./wasm/text-uses');
 
 /**
  * @fileoverview Generate intermediate representations from Scratch blocks.
@@ -226,6 +226,32 @@ class ScriptTreeGenerator {
     needsText (use) {
         if (!this.runtime.compilerOptions.wasm) return true;
         return this.projectInfo.textUses.text.has(use);
+    }
+
+    /**
+     * @param {IntermediateInput} input Something that will be stored
+     * @param {string} use See text-uses.js
+     * @returns {IntermediateInput} A number if the input is text like ".50" and that makes no difference, otherwise the
+     *   same input
+     * @private
+     */
+    withoutSpelling (input, use) {
+        if (input.opcode !== InputOpcode.CONSTANT || typeof input.inputs.value !== 'string') return input;
+        if (!this.runtime.compilerOptions.wasm || this.projectInfo.textUses.spelled.has(use)) return input;
+        const number = toFiniteNumber(input.inputs.value);
+        if (number === null) return input;
+        return new IntermediateInput(InputOpcode.CONSTANT, IntermediateInput.getNumberInputType(number), {value: number});
+    }
+
+    /**
+     * @param {any} block
+     * @param {string} inputName
+     * @param {string} use What the input is stored in, see text-uses.js
+     * @returns {IntermediateInput}
+     * @private
+     */
+    descendStoredInput (block, inputName, use) {
+        return this.withoutSpelling(this.descendInputOfBlock(block, inputName, this.needsText(use)), use);
     }
 
     /**
@@ -738,7 +764,7 @@ class ScriptTreeGenerator {
             const list = this.descendVariable(block, 'LIST', LIST_TYPE);
             return new IntermediateStackBlock(StackOpcode.LIST_ADD, {
                 list,
-                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
+                item: this.descendStoredInput(block, 'ITEM', listUse(list.name))
             });
         }
         case 'data_changevariableby': {
@@ -780,7 +806,7 @@ class ScriptTreeGenerator {
             return new IntermediateStackBlock(StackOpcode.LIST_INSERT, {
                 list,
                 index: this.descendInputOfBlock(block, 'INDEX'),
-                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
+                item: this.descendStoredInput(block, 'ITEM', listUse(list.name))
             });
         }
         case 'data_replaceitemoflist': {
@@ -788,15 +814,16 @@ class ScriptTreeGenerator {
             return new IntermediateStackBlock(StackOpcode.LIST_REPLACE, {
                 list,
                 index: this.descendInputOfBlock(block, 'INDEX'),
-                item: this.descendInputOfBlock(block, 'ITEM', this.needsText(listUse(list.name)))
+                item: this.descendStoredInput(block, 'ITEM', listUse(list.name))
             });
         }
         case 'data_setvariableto': {
             const variable = this.descendVariable(block, 'VARIABLE', SCALAR_TYPE);
-            const needsText = variable.isCloud || this.needsText(variableUse(variable.name));
             return new IntermediateStackBlock(StackOpcode.VAR_SET, {
                 variable,
-                value: this.descendInputOfBlock(block, 'VALUE', needsText)
+                value: variable.isCloud ?
+                    this.descendInputOfBlock(block, 'VALUE', true) :
+                    this.descendStoredInput(block, 'VALUE', variableUse(variable.name))
             });
         }
         case 'data_showlist':
@@ -1146,11 +1173,11 @@ class ScriptTreeGenerator {
         const args = [];
         for (let i = 0; i < paramIds.length; i++) {
             let value;
-            const needsText = this.needsText(argumentUse(paramNames[i]));
+            const use = argumentUse(paramNames[i]);
             if (block.inputs[paramIds[i]] && block.inputs[paramIds[i]].block) {
-                value = this.descendInputOfBlock(block, paramIds[i], needsText);
+                value = this.descendStoredInput(block, paramIds[i], use);
             } else {
-                value = this.createConstantInput(paramDefaults[i], needsText);
+                value = this.withoutSpelling(this.createConstantInput(paramDefaults[i], this.needsText(use)), use);
             }
             args.push(value);
         }

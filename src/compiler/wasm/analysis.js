@@ -33,6 +33,28 @@ const variableKey = variable => {
     return variable.variableKey;
 };
 
+/** Longer descriptions aren't worth it. */
+const MAX_DESCRIPTION = 200;
+
+/**
+ * @param {any} input
+ * @returns {string} Usually the same if two inputs have the same value at the same time, and different if they don't
+ */
+const describe = input => {
+    const {opcode, inputs} = input;
+    if (opcode === InputOpcode.VAR_GET) return variableKey(inputs.variable);
+    if (opcode === InputOpcode.CAST_NUMBER) return describe(inputs.target);
+    let result = opcode;
+    for (const name in inputs) {
+        const value = inputs[name];
+        if (value instanceof IntermediateInput) result += `(${describe(value)})`;
+        else if (name === 'list') result += `(${listKey(value)})`;
+        else if (typeof value !== 'object') result += `(${value})`;
+        if (result.length > MAX_DESCRIPTION) break;
+    }
+    return result;
+};
+
 /** Blocks that by themselves only decide what runs next */
 const UNCHANGING_BLOCKS = new Set([
     StackOpcode.NOP,
@@ -183,6 +205,13 @@ class Analysis {
         this.effects = new Map();
         /** @type {Map<any, ScriptInfo>} */
         this.scripts = new Map();
+        /** @type {Map<any, string>} Descriptions of the angles of sine and cosine blocks */
+        this.angles = new Map();
+        /** Descriptions of angles whose sine is needed, and those whose cosine is needed */
+        this.sines = new Set();
+        this.cosines = new Set();
+        /** Arguments of different custom blocks aren't the same. */
+        this.currentScript = '';
         this.analyzeScripts([...scripts, ...Object.values(procedures)]);
     }
 
@@ -231,6 +260,8 @@ class Analysis {
         }
 
         result.size++;
+
+        if (opcode === InputOpcode.OP_SIN || opcode === InputOpcode.OP_COS) this.addAngle(node);
 
         const isStacked = node instanceof IntermediateStackBlock;
         if (isStacked ? !UNCHANGING_BLOCKS.has(opcode) : CHANGING_INPUTS.has(opcode)) {
@@ -320,9 +351,22 @@ class Analysis {
         return result;
     }
 
+    /**
+     * @param {any} input OP_SIN or OP_COS
+     * @returns {string} Description of the angle
+     */
+    addAngle (input) {
+        const angle = `${this.currentScript} ${describe(input.inputs.value)}`;
+        this.angles.set(input, angle);
+        (input.opcode === InputOpcode.OP_SIN ? this.sines : this.cosines).add(angle);
+        return angle;
+    }
+
     /** @param {any[]} scripts */
     analyzeScripts (scripts) {
+        const variants = new Map(Object.entries(this.procedures).map(([variant, script]) => [script, variant]));
         for (const script of scripts) {
+            this.currentScript = variants.get(script) || '';
             const effects = script.stack ? this.effectsOf(script.stack) : new Effects();
             // Loops that are not in warp always pause.
             const pauses = effects.pauses || (effects.loops && !script.isWarp);

@@ -28,6 +28,8 @@ class Usage {
         this.indexes = new Set();
         /** @type {Set<string>} Variables that have to be converted to numbers */
         this.numbers = new Set();
+        /** @type {Set<string>} Variables whose letters or length are used */
+        this.texts = new Set();
     }
 
     /** @param {Usage} other */
@@ -37,11 +39,13 @@ class Usage {
         for (const i of other.calls) this.calls.push(i);
         for (const i of other.indexes) this.indexes.add(i);
         for (const i of other.numbers) this.numbers.add(i);
+        for (const i of other.texts) this.texts.add(i);
     }
 
     isEmpty () {
         return (
-            this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0 && this.numbers.size === 0
+            this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0 &&
+            this.numbers.size === 0 && this.texts.size === 0
         );
     }
 }
@@ -58,6 +62,9 @@ const keyOf = input => {
     if (input.opcode === InputOpcode.PROCEDURE_ARGUMENT) return `argument:${input.inputs.index}`;
     return null;
 };
+
+/** @param {any} input */
+const withoutStringCast = input => (input.opcode === InputOpcode.CAST_STRING ? input.inputs.target : input);
 
 /**
  * @param {any} input Used as an index
@@ -117,6 +124,11 @@ const isAppending = (key, value) => {
     }
     return first.opcode === InputOpcode.VAR_GET && variableKey(first.inputs.variable) === key;
 };
+
+/** What Store.getWrongGuesses() can contain: it often is something else than a whole number that isn't too large */
+const WRONG_ALWAYS = 'always';
+/** It often is negative */
+const WRONG_SIGN = 'sign';
 
 class LoopAnalysis {
     /** @param {Record<string, any>} procedures IntermediateScripts by variant */
@@ -236,6 +248,13 @@ class LoopAnalysis {
             if (key) result.numbers.add(key);
             break;
         }
+        case InputOpcode.OP_LETTER_OF:
+        case InputOpcode.OP_CONTAINS:
+        case InputOpcode.OP_LENGTH: {
+            const key = keyOf(withoutStringCast(inputs.string));
+            if (key) result.texts.add(key);
+            break;
+        }
         case InputOpcode.LIST_GET:
         case StackOpcode.LIST_REPLACE:
             addIndexes(inputs.index, result.indexes);
@@ -257,12 +276,15 @@ class LoopAnalysis {
      * @param {any} script IntermediateScript of a custom block
      * @param {any[]} scripts All scripts that could use it
      * @param {Set<string>} inlined Custom blocks that are written into it
+     * @param {Map<string, string>} wrong From Store.getWrongGuesses()
      * @returns {number[]} Indexes of arguments that probably are whole numbers and used as indexes of lists
      */
-    guessArguments (script, scripts, inlined) {
+    guessArguments (script, scripts, inlined, wrong) {
         const {indexes} = this.collect([script.stack], inlined)[0].usage;
         const result = [];
-        for (let i = 0; i < script.arguments.length; i++) if (indexes.has(`argument:${i}`)) result.push(i);
+        for (let i = 0; i < script.arguments.length; i++) {
+            if (indexes.has(`argument:${i}`) && !wrong.has(`argument:${i}`)) result.push(i);
+        }
         if (result.length === 0) return result;
         const calls = scripts.filter(i => i.stack).flatMap(i => this.usageOf(i.stack).calls)
             .filter(i => i.variant === script.procedureVariant);
@@ -333,14 +355,28 @@ class LoopAnalysis {
     /**
      * @param {any[]} nodes Everything that runs in the loop
      * @param {Set<string>} inlined Custom blocks that are written into the loop
+     * @returns {Set<string>} Variables and arguments whose letters or length are used
+     */
+    textsIn (nodes, inlined) {
+        const result = new Set();
+        for (const {variant, usage} of this.collect(nodes, inlined)) {
+            for (const key of usage.texts) if (variant === null || !key.startsWith('argument:')) result.add(key);
+        }
+        return result;
+    }
+
+    /**
+     * @param {any[]} nodes Everything that runs in the loop
+     * @param {Set<string>} inlined Custom blocks that are written into the loop
      * @param {Iterable<string>} keys Variables that are in local variables during the loop
      * @param {Map<string, Fact>} known What is certain when the loop starts
      * @param {Array<Fact|undefined>} args Facts about the arguments of the custom block with the loop
      * @param {(key: string) => boolean} canBeNumber false for variables that probably contain text
+     * @param {Map<string, string>} wrong From Store.getWrongGuesses()
      * @returns {{facts: Map<string, Fact>, whole: Set<string>}} Facts for the start of each iteration, and variables
      * that should be integers
      */
-    guess (nodes, inlined, keys, known, args, canBeNumber) {
+    guess (nodes, inlined, keys, known, args, canBeNumber, wrong) {
         const parts = this.collect(nodes, inlined);
         const indexes = new Set();
         const assigned = new Set();
@@ -360,12 +396,12 @@ class LoopAnalysis {
             } else if (
                 isWhole(fact) ||
                 // If something was calculated that is not certain to be a whole number, it often isn't one.
-                (indexes.has(key) && (fact.type === ANYTHING.type ? canBeNumber(key) : (
+                (indexes.has(key) && wrong.get(key) !== WRONG_ALWAYS && (fact.type === ANYTHING.type ? canBeNumber(key) : (
                     (fact.type & COUNTER.type) !== 0 && (fact.type & InputType.NUMBER_FRACT) === 0
                 )))
             ) {
                 // Negative indexes don't exist
-                const isPositive = isWhole(fact) ? fact.low >= 0 : indexes.has(key);
+                const isPositive = isWhole(fact) ? fact.low >= 0 : !wrong.has(key);
                 facts.set(key, isPositive ? POSITIVE_COUNTER : COUNTER);
                 whole.add(key);
             } else if ((fact.type & ~ANY_NUMBER.type) === 0) {
@@ -438,5 +474,8 @@ class LoopAnalysis {
 
 module.exports = {
     LoopAnalysis,
-    isAppending
+    isAppending,
+    WRONG_ALWAYS,
+    WRONG_SIGN,
+    withoutStringCast
 };
