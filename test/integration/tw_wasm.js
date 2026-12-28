@@ -565,6 +565,21 @@ for (const names of [['a', '10', 'b', '2.5'], ['a', 'b', 'c', 'd']]) {
     });
 }
 
+same('setting a variable to itself keeps text', [{variables: {x: 5, y: 5, z: 5}}, {scripts: [[
+    flag(),
+    setVariable('x', ''),
+    setVariable('x', variable('x')),
+    setVariable('y', 'abc'),
+    setVariable('y', variable('y')),
+    setVariable('z', '12'),
+    setVariable('z', variable('z')),
+    changeVariable('z', 1)
+]]}], ({targets}) => {
+    assert.strictEqual(targets[0]['variable x'], '');
+    assert.strictEqual(targets[0]['variable y'], 'abc');
+    assert.strictEqual(targets[0]['variable z'], 13);
+});
+
 // Names are found with a hash of their characters, which reads several of them at once.
 {
     const names = [];
