@@ -403,6 +403,7 @@ const functions = {
             const costume = f.local(I32);
             const min = f.local(F64);
             const max = f.local(F64);
+            const scale = f.local(F64);
             const width = [op.get(costume), op.f64load(L.COSTUME_WIDTH)];
             const height = [op.get(costume), op.f64load(L.COSTUME_HEIGHT)];
             return [
@@ -411,16 +412,27 @@ const functions = {
                     self, op.get(1), op.call(m.js('setSizeSlow')), op.i32eqz, op.if(VOID, op.return)
                 ]),
                 op.f64(Infinity), op.set(max),
+                op.get(1), op.f64(100), op.f64div, op.set(scale),
                 op.i32(0), op.i32load(L.FENCING),
                 op.if(VOID, [
                     self, op.call(m.use('costume')), op.set(costume),
-                    op.f64(5), width, op.f64div, op.f64(5), height, op.f64div, op.f64max, op.f64(1), op.f64min,
-                    op.set(min),
-                    op.i32(0), op.f64load(L.MAX_WIDTH), width, op.f64div,
-                    op.i32(0), op.f64load(L.MAX_HEIGHT), height, op.f64div, op.f64min, op.set(max)
+                    // Most sizes are far away from the limits. Finding that out doesn't need the slow divisions.
+                    op.get(scale), op.f64(1), op.f64ge,
+                    op.get(scale), width, op.f64mul, op.f64(5.01), op.f64ge,
+                    op.get(scale), height, op.f64mul, op.f64(5.01), op.f64ge, op.i32and, op.i32or,
+                    op.get(scale), width, op.f64mul, op.f64(1.01), op.f64mul,
+                    op.i32(0), op.f64load(L.MAX_WIDTH), op.f64le, op.i32and,
+                    op.get(scale), height, op.f64mul, op.f64(1.01), op.f64mul,
+                    op.i32(0), op.f64load(L.MAX_HEIGHT), op.f64le, op.i32and,
+                    op.if(VOID, [], [
+                        op.f64(5), width, op.f64div, op.f64(5), height, op.f64div, op.f64max, op.f64(1), op.f64min,
+                        op.set(min),
+                        op.i32(0), op.f64load(L.MAX_WIDTH), width, op.f64div,
+                        op.i32(0), op.f64load(L.MAX_HEIGHT), height, op.f64div, op.f64min, op.set(max)
+                    ])
                 ]),
                 self,
-                op.get(1), op.f64(100), op.f64div, op.get(min), op.f64max, op.get(max), op.f64min,
+                op.get(scale), op.get(min), op.f64max, op.get(max), op.f64min,
                 op.f64(100), op.f64mul, op.tee(max), op.f64store(L.TARGET_SIZE),
                 // Everything else is about how large the target is now.
                 forgetShape,
@@ -434,6 +446,7 @@ const functions = {
         params: [I32, F64], results: [],
         make: (m, f) => {
             const count = f.local(F64);
+            const whole = f.local(I32);
             const skinOf = index => [
                 self, op.i32load(L.TARGET_COSTUMES), index, op.i32truncs, op.i32(L.COSTUME_SIZE), op.i32mul, op.i32add,
                 op.i32load(L.COSTUMES_FIRST + L.COSTUME_SKIN)
@@ -443,12 +456,18 @@ const functions = {
                 op.ifUnlikely(VOID, [
                     self, op.get(1), op.call(m.js('setCostumeSlow')), op.i32eqz, op.if(VOID, op.return)
                 ]),
-                isFiniteNumber(op.get(1)),
-                op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
-                self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
-                // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
-                op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
-                op.f64(0), op.f64add, op.set(1),
+                // Usually this is the index of a costume.
+                op.get(1), op.i32truncs, op.tee(whole), op.f64converts, op.get(1), op.f64eq,
+                op.get(whole), self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.i32ltu, op.i32and,
+                // Changes -0 to 0
+                op.ifLikely(VOID, [op.get(whole), op.f64converts, op.set(1)], [
+                    isFiniteNumber(op.get(1)),
+                    op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
+                    self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
+                    // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
+                    op.get(1), op.get(1), op.get(count), op.f64div, op.f64floor, op.get(count), op.f64mul, op.f64sub,
+                    op.f64(0), op.f64add, op.set(1)
+                ]),
                 op.get(1), self, op.f64load(L.TARGET_COSTUME), op.f64ne,
                 op.if(VOID, [
                     self, op.i32load(L.TARGET_DIRTY), op.i32(L.DIRTY_COSTUME), op.i32and,
@@ -481,11 +500,15 @@ const functions = {
         make: (m, f) => {
             const handle = f.local(I32);
             const chars = f.local(I32);
-            const end = f.local(I32);
-            const hash = f.local(I32);
+            const length = f.local(I32);
+            const last = f.local(I32);
+            const hash = f.local(I64);
             const entry = f.local(I32);
-            const start = new Label();
-            const done = new Label();
+            const next = new Label();
+            // The factor is 2^64 divided by the golden ratio
+            const addToHash = part => [
+                op.get(hash), part, op.i64xor, op.i64(-7046029254386353131n), op.i64mul, op.set(hash)
+            ];
             const lookUp = [
                 op.get(entry), op.i32load(), op.get(handle), op.call(m.use('isSameName')),
                 op.if(VOID, [
@@ -496,16 +519,35 @@ const functions = {
                 isString(op.get(1)),
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
                 op.if(VOID, [
-                    lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.tee(chars),
-                    stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
-                    op.block(done, VOID, op.loop(start, VOID,
-                        op.get(chars), op.get(end), op.i32geu, op.brIf(done),
-                        op.get(hash), op.i32(31), op.i32mul, op.get(chars), op.i32load16u(), op.i32add, op.set(hash),
-                        op.get(chars), op.i32(2), op.i32add, op.set(chars),
-                        op.br(start)
-                    )),
+                    lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.set(chars),
+                    stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH), op.tee(length), op.i64extendu, op.set(hash),
+                    op.get(chars), op.get(length), op.i32(1), op.i32shl, op.i32add, op.i32(8), op.i32sub, op.set(last),
+                    // Four characters at once. The last ones can overlap with the ones before them.
+                    op.get(length), op.i32(4), op.i32geu,
+                    op.if(VOID, [
+                        op.loop(next, VOID,
+                            op.get(chars), op.get(last), op.i32ltu,
+                            op.if(VOID, [
+                                addToHash([op.get(chars), op.i64load()]),
+                                op.get(chars), op.i32(8), op.i32add, op.set(chars),
+                                op.br(next)
+                            ])
+                        ),
+                        addToHash([op.get(last), op.i64load()])
+                    ], [
+                        op.loop(next, VOID,
+                            op.get(length),
+                            op.if(VOID, [
+                                addToHash([op.get(chars), op.i32load16u(), op.i64extendu]),
+                                op.get(chars), op.i32(2), op.i32add, op.set(chars),
+                                op.get(length), op.i32(1), op.i32sub, op.set(length),
+                                op.br(next)
+                            ])
+                        )
+                    ]),
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES),
-                    op.get(hash), op.get(hash), op.i32(16), op.i32shru, op.i32xor,
+                    // The upper bits depend on all characters.
+                    op.get(hash), op.i64(48n), op.i64shru, op.i32wrap,
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES_MASK), op.i32and,
                     op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.set(entry),
 

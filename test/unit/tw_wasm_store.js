@@ -1040,15 +1040,19 @@ test('projects that need too much memory run as JavaScript', async t => {
 });
 
 test('a project is JavaScript after it needed too much memory', async () => {
-    const {vm, runtime, store} = await load([{variables: {i: 0}, lists: {list: ['1.0']}}, {
+    const {vm, runtime, store} = await load([{variables: {i: 0, ticks: 0}, lists: {list: ['1.0']}}, {
         scripts: [define('grow', [], [block('control_repeat', {TIMES: 600000, SUBSTACK: [addToList('list', variable('i'))]})], {
             warp: true
-        }), [flag(), changeVariable('i', 1), call('grow')]]
+        }), [flag(), changeVariable('i', 1), call('grow')], [flag(), forever([changeVariable('ticks', 1)])]]
     }]);
     vm.greenFlag();
     store.allocator.reserve = () => false;
-    assert.throws(() => runtime._step(), /out of memory/);
-    const {i, list} = runtime.getTargetForStage().variables;
+    // Only the script that needs the memory stops. Before the fix, it started again in every frame.
+    for (let k = 0; k < 4; k++) runtime._step();
+    const {i, ticks, list} = runtime.getTargetForStage().variables;
+    assert.ok(ticks.value >= 3);
+    assert.strictEqual(i.value, 1);
+    assert.strictEqual(runtime.threads.length, 1);
     const length = list.peek().length;
     assert.ok(length > 1 && length < 600001);
     vm.greenFlag();
@@ -1057,5 +1061,36 @@ test('a project is JavaScript after it needed too much memory', async () => {
     assert.strictEqual(list.value.length, length + 600000);
     assert.strictEqual(list.value[0], '1.0');
     const scripts = [...runtime.targets[1].blocks._cache.compiledScripts.values()];
-    assert.ok(scripts.length === 1 && !scripts[0].isWasm);
+    assert.ok(scripts.length === 2 && scripts.every(script => !script.isWasm));
+});
+
+test('scripts of clones that need too much memory stop one by one', async () => {
+    const {vm, runtime, store} = await load([{variables: {ticks: 0}, lists: {list: []}}, {
+        scripts: [
+            [flag(), block('control_repeat', {TIMES: 5, SUBSTACK: [cloneMyself()]}), forever([changeVariable('ticks', 1)])],
+            define('grow', [], [block('control_repeat', {TIMES: 20000, SUBSTACK: [addToList('list', 1)]})], {warp: true}),
+            [block('control_start_as_clone'), forever([call('grow')])]
+        ]
+    }]);
+    vm.greenFlag();
+    for (let k = 0; k < 3; k++) runtime._step();
+    store.allocator.reserve = () => false;
+    for (let k = 0; k < 400 && runtime.threads.length > 1; k++) runtime._step();
+    assert.strictEqual(runtime.threads.length, 1);
+    assert.strictEqual(runtime.targets.length, 7);
+    assert.ok(store.isFull);
+    const {ticks} = runtime.getTargetForStage().variables;
+    const before = ticks.value;
+    for (let k = 0; k < 5; k++) runtime._step();
+    assert.strictEqual(ticks.value, before + 5);
+});
+
+test('other errors are not hidden when the memory is full', async () => {
+    const {vm, runtime, store} = await load([{variables: {i: 0}}, {scripts: [[flag(), changeVariable('i', 1)]]}]);
+    vm.greenFlag();
+    store.isFull = true;
+    runtime.sequencer.stepThreads = () => {
+        throw new RangeError('something else');
+    };
+    assert.throws(() => runtime._step(), /something else/);
 });

@@ -63,9 +63,6 @@ const NUMBER_INPUTS = new Set([
  */
 const COMPARED_INPUTS = /^(data_deleteoflist|data_insertatlist|data_itemoflist|data_replaceitemoflist) INDEX$|^(data_itemnumoflist|data_listcontainsitem) ITEM$|^operator_equals |^pen_setPenColorToColor /;
 
-/** Text that is an index for a random item */
-const RANDOM = /^(random|any)$/;
-
 /** Blocks that always report a number */
 const NUMBER_BLOCKS = new Set([
     'data_itemnumoflist', 'data_lengthoflist', 'math_angle', 'math_integer', 'math_number', 'math_positive_number',
@@ -105,8 +102,6 @@ class Flow {
         this.calculated = new Set();
         /** @type {Set<string>} Arguments that are used for something else than calling a custom block */
         this.used = new Set();
-        /** Whether the text "random" or "any" is somewhere else than directly in the index of an item */
-        this.hasRandom = false;
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -157,20 +152,6 @@ const constantOf = (blocks, input) => {
 const isNumber = (blocks, input) => {
     const block = input && blocks[input.block];
     return !!block && (NUMBER_BLOCKS.has(block.opcode) || !Number.isNaN(constantOf(blocks, input)));
-};
-
-/**
- * @param {Record<string, any>} blocks
- * @param {any} block
- * @returns {boolean} true if an input is text like "random", except for the index of an item
- */
-const hasRandomText = (blocks, {opcode, inputs}) => {
-    for (const name in inputs) {
-        if (name === 'INDEX' && opcode.startsWith('data_')) continue;
-        const text = blocks[inputs[name].block];
-        if (text && text.opcode === 'text' && RANDOM.test(text.fields.TEXT.value)) return true;
-    }
-    return false;
 };
 
 /**
@@ -269,7 +250,6 @@ const analyze = (target, runtime) => {
         const block = blocks[id];
         const {opcode, inputs} = block;
         if (opcode !== 'procedures_call') addUsed(inputs);
-        if (hasRandomText(blocks, block)) flow.hasRandom = true;
         switch (opcode) {
         case 'data_setvariableto':
             addSource(variableUse(nameOf(block.fields.VARIABLE)), inputs.VALUE);
@@ -369,11 +349,6 @@ class TextUses {
         this.calculated = this.spread(flow => flow.calculated, []);
         /** @type {Set<string>} All arguments that can make a difference, and other things that don't matter */
         this.used = this.spread(flow => flow.used, []);
-        /**
-         * false if using a variable twice as the index of an item certainly finds the same item. Ignores that lists and
-         * variables could contain these words when the project is loaded, or that a script could put them together.
-         */
-        this.hasRandom = flows.some(flow => flow.hasRandom);
         // People can look at variables, and would notice if one contains 0 instead of nothing.
         const stored = [];
         for (const {sources} of flows) {
@@ -469,7 +444,7 @@ const getTextUses = runtime => {
         const isNew = (newUses, oldUses) => Array.from(newUses).some(use => !oldUses.has(use));
         if (
             isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions) || isNew(uses.spelled, old.spelled) ||
-            isNew(uses.compared, old.compared) || (uses.hasRandom && !old.hasRandom)
+            isNew(uses.compared, old.compared)
         ) {
             forgetCompiledScripts(runtime);
             if (runtime.wasmStore) runtime.wasmStore.restoreSpelling(uses.spelled);

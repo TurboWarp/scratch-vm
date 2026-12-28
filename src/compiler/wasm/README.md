@@ -21,6 +21,7 @@ Why this is faster than JavaScript:
 | `index.js` | Entry point: compiles a script and makes its other versions when they are needed |
 | `wasmgen.js` | The code generator. `WasmGenerator` makes a module, `FunctionGenerator` one function in it |
 | `analysis.js`, `loops.js`, `facts.js` | What scripts do to variables, what to guess about them, and what is certain |
+| `merge.js` | Makes one calculation from blocks that change the same variable one after another |
 | `text-uses.js` | Finds out where a project could tell a number from its text |
 | `encoder.js` | Writes the binary format. `op` has all instructions |
 | `layout.js` | All addresses, offsets, tags and flags, usually imported as `L` |
@@ -32,6 +33,7 @@ Why this is faster than JavaScript:
 | `motion.js`, `motion-helpers.js`, `target.js` | The JavaScript side of sprites: when to tell the renderer, slow cases, the class for targets |
 | `store.js` | Owner of the memory: strings, variables, lists, targets, garbage collection |
 | `allocator.js`, `text-memory.js`, `mark.js` | Parts of that: space for anything, space for characters, finding strings that are used |
+| `list-index.js` | Where values are in long lists that are searched often |
 | `variables.js`, `list-proxy.js` | What JavaScript sees when it uses variables and lists |
 | `environment.js`, `sites.js` | What modules import, and blocks that can pause |
 | `running-script.js`, `scheduler.js` | Running scripts one at a time, and many at once |
