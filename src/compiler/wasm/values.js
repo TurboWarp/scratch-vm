@@ -40,7 +40,15 @@ const noteListItem = (base, value, offset = 0) => [
     value, value, op.f64ne, op.if(VOID, [base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)])
 ];
 
+/**
+ * Has to be used whenever items change, except for adding some at the end.
+ * @param {any} base code for the list's address
+ * @param {number} [offset] added to the address
+ */
+const forgetSearches = (base, offset = 0) => [base, op.i32(0), op.i32store(offset + L.LIST_SEARCHES)];
+
 module.exports = {
+    forgetSearches,
     noteListItem,
     highWord,
     lowWord,

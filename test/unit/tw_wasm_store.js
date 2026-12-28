@@ -578,7 +578,7 @@ test('garbage collection', () => {
         assert.strictEqual(store.I32[entry + (L.STRING_LENGTH >>> 2)], 2);
         assert.strictEqual(store.I32[entry + (L.STRING_CHARS >>> 2)], 0);
         assert.strictEqual(store.I32[entry + (L.STRING_BUFFER >>> 2)], 0);
-        assert.strictEqual(store.I32[entry + (L.STRING_FLAGS >>> 2)], 0);
+        assert.strictEqual(store.I32[entry + (L.STRING_FLAGS >>> 2)], L.STRING_IN_JS);
 
         assert.strictEqual(text.value, 'a scalar');
         assert.deepStrictEqual(list.peek(), ['in memory', 5, true]);

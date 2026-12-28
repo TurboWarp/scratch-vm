@@ -7,13 +7,13 @@ const {IntermediateInput} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
-const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, forgetSearches, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
     isWhole, fitsI32, either, isInRange, implies, factOf
 } = require('./facts');
-const {LoopAnalysis} = require('./loops');
+const {LoopAnalysis, isAppending} = require('./loops');
 const blocks = require('./blocks');
 const motion = require('./motion-functions');
 const sensing = require('./sensing');
@@ -614,6 +614,19 @@ class FunctionGenerator {
         this.numberLocals = new Map();
         /** @type {number[]} Those that are not used anymore */
         this.freeIndexLocals = [];
+        /**
+         * For variables that this function adds text to: local variables with the handle of a string that nothing except
+         * for the variable uses, if it is still the variable's value. Otherwise with something that is not the variable's
+         * handle. See append().
+         * @type {Map<string, number>}
+         */
+        this.owned = new Map();
+        // It has to be known from the start, because in loops something can run before what is compiled earlier.
+        for (const key of generator.loopAnalysis.findAppended(script, variant => !this.analysis.procedure(variant).exits)) {
+            this.owned.set(key, func.local(I32));
+        }
+        /** What is currently compiled uses the text of variables, but doesn't put it anywhere else. */
+        this.isOnlyLooking = false;
         this.state = new VariableState();
 
         /** @type {Atom[]} Atoms that have to run before the rest of what is currently being compiled. */
@@ -745,9 +758,87 @@ class FunctionGenerator {
         const key = variableKey(variable);
         const slot = this.slot(variable);
         if (this.state.stale.delete(key)) return [op.get(slot.whole), op.f64converts, op.tee(slot.local)];
-        if (this.state.valid.has(key)) return op.get(slot.local);
+        const share = this.isOnlyLooking ? [] : this.share(key);
+        if (this.state.valid.has(key)) return [share, op.get(slot.local)];
         this.state.valid.add(key);
-        return [slot.base, op.f64load(slot.offset), op.tee(slot.local)];
+        return [share, slot.base, op.f64load(slot.offset), op.tee(slot.local)];
+    }
+
+    /**
+     * Something else will use the string in a variable too.
+     * @param {string} key
+     * @returns {any} code
+     */
+    share (key) {
+        const owned = this.owned.get(key);
+        return typeof owned === 'undefined' ? [] : [op.i32(-1), op.set(owned)];
+    }
+
+    /**
+     * @template T
+     * @param {IntermediateInput} input
+     * @param {() => T} callback Compiles the input to something that is not one of the strings in it.
+     * @returns {T}
+     */
+    lookAt (input, callback) {
+        // Custom blocks can change variables while others look at the text.
+        if (this.isOnlyLooking || this.hasEffects(input)) return callback();
+        this.isOnlyLooking = true;
+        const result = callback();
+        this.isOnlyLooking = false;
+        return result;
+    }
+
+    /**
+     * Projects often make text by adding letters to a variable. If nothing else uses the variable's string, it can
+     * get longer in place. That is faster, and makes less garbage, than a new string for each letter.
+     *
+     * To know that, a local variable has the handle of the last string that was made here. It is changed to something else
+     * wherever the variable is used in a way that could put the string somewhere else (share), including by other
+     * functions (prepareFor). Local variables are also reset when the function pauses, so handles that garbage collection
+     * freed are never in there.
+     * @param {any} variable
+     * @param {IntermediateInput} input The new value of the variable
+     * @returns {any} code that leaves f64, or null if this isn't possible
+     */
+    append (variable, input) {
+        const key = variableKey(variable);
+        const owned = this.owned.get(key);
+        if (typeof owned === 'undefined' || !isAppending(key, input) || this.hasEffects(input)) return null;
+        const [first, ...others] = this.joinedParts(input);
+        if (others.length === 0) return null;
+        const text = this.lookAt(first, () => this.value(first));
+
+        const {generator} = this;
+        const next = others[0];
+        const target = next.opcode === InputOpcode.CAST_STRING ? next.inputs.target : next;
+        if (others.length === 1 && target.opcode === InputOpcode.OP_LETTER_OF) {
+            return boxString([
+                text, this.letter(target, 'letterCode'), op.get(owned),
+                op.call(generator.use('appendCode')), op.tee(owned)
+            ]);
+        }
+        if (others.length === 1) {
+            return boxString([
+                text, this.value(next), op.get(owned), op.call(generator.use('appendText')), op.tee(owned)
+            ]);
+        }
+        // Others can also use the variable, so get all of them before it changes.
+        const old = this.temporary(F64);
+        const codes = [text, op.set(old)];
+        const locals = others.map(part => {
+            const local = this.temporary(F64);
+            codes.push(this.value(part), op.set(local));
+            return local;
+        });
+        return [
+            codes,
+            locals.map((local, i) => [
+                i === 0 ? op.get(old) : boxString(op.get(owned)), op.get(local), op.get(owned),
+                op.call(generator.use('appendText')), op.set(owned)
+            ]),
+            boxString(op.get(owned))
+        ];
     }
 
     /**
@@ -778,6 +869,8 @@ class FunctionGenerator {
      */
     setVariable (variable, input) {
         const fact = this.factOf(input);
+        const appended = this.append(variable, input);
+        if (appended) return this.writeVariable(variable, appended, fact);
         const integer = this.canBeIdle ? null : this.integer(input, false);
         if (!integer) return this.writeVariable(variable, this.storedValue(input, useOf(variable)), fact);
         const key = variableKey(variable);
@@ -850,10 +943,13 @@ class FunctionGenerator {
     prepareFor (effects) {
         const {state} = this;
         state.positions.clear();
+        const shared = [...this.owned.keys()].filter(key => (
+            effects.readsAll || effects.writesAll || effects.reads.has(key) || effects.writes.has(key)
+        )).map(key => this.share(key));
         if (effects.writesAll) {
             const code = this.flush();
             state.forgetAll();
-            return code;
+            return [shared, code];
         }
         const needed = [];
         for (const key of state.dirty) {
@@ -866,7 +962,7 @@ class FunctionGenerator {
             // Reading .value of a list moves it to JavaScript
             for (const key of state.valid) if (key.startsWith('list:')) state.valid.delete(key);
         }
-        return code;
+        return [shared, code];
     }
 
     /**
@@ -1782,6 +1878,14 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64
      */
     number (input) {
+        return this.lookAt(input, () => this.numberCode(input));
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any}
+     */
+    numberCode (input) {
         const {inputs} = input;
         const {generator} = this;
         if (ARITHMETIC.has(input.opcode)) {
@@ -1954,6 +2058,14 @@ class FunctionGenerator {
      * @returns {any} code that leaves i32: 0 or 1
      */
     boolean (input) {
+        return this.lookAt(input, () => this.booleanCode(input));
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any}
+     */
+    booleanCode (input) {
         const {inputs} = input;
         const {generator} = this;
         switch (input.opcode) {
@@ -2002,14 +2114,30 @@ class FunctionGenerator {
                 this.equalsLetter(inputs.right, inputs.left) ||
                 this.compare(inputs.left, inputs.right, op.f64eq, 'equal')
             );
-        case InputOpcode.OP_LESS: return this.compare(inputs.left, inputs.right, op.f64lt, 'less');
-        case InputOpcode.OP_GREATER: return this.compare(inputs.left, inputs.right, op.f64gt, 'greater');
+        case InputOpcode.OP_LESS:
+            return (
+                this.isNotEmpty(inputs.right, inputs.left) ||
+                this.compare(inputs.left, inputs.right, op.f64lt, 'less')
+            );
+        case InputOpcode.OP_GREATER:
+            return (
+                this.isNotEmpty(inputs.left, inputs.right) ||
+                this.compare(inputs.left, inputs.right, op.f64gt, 'greater')
+            );
 
         case InputOpcode.SENSING_MOUSE_DOWN:
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.i32load(L.MOUSE_DOWN)];
 
         case InputOpcode.OP_CONTAINS: {
+            const {contains} = inputs;
+            const other = contains.opcode === InputOpcode.CAST_STRING ? contains.inputs.target : contains;
+            if (other.opcode === InputOpcode.OP_LETTER_OF && !this.hasEffects(input)) {
+                return [
+                    this.string(inputs.string), this.letter(other, 'letterCode'),
+                    op.call(generator.use('containsCode'))
+                ];
+            }
             const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);
             return [string, part, op.call(generator.use('containsText'))];
         }
@@ -2199,6 +2327,19 @@ class FunctionGenerator {
     }
 
     /**
+     * Compile whether something is greater than empty text. That is true for all other text.
+     * @param {IntermediateInput} input
+     * @param {IntermediateInput} other
+     * @returns {any} code that leaves i32, or null if the other one isn't empty text or this isn't known to be simpler
+     */
+    isNotEmpty (input, other) {
+        const constant = this.constantOf(other);
+        if (constant === null || constant.inputs.value !== '') return null;
+        const isEmpty = this.equalsLetter(input, constant);
+        return isEmpty && [isEmpty, op.i32eqz];
+    }
+
+    /**
      * @param {any} code that leaves i32
      * @param {number[]} values
      * @returns {any} code that leaves i32: 0 or 1
@@ -2220,12 +2361,37 @@ class FunctionGenerator {
      * @returns {any} code that leaves i32: the result of that function
      */
     letter (input, func) {
+        return this.lookAt(input, () => this.letterCode(input, func));
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @param {string} func
+     * @returns {any}
+     */
+    letterCode (input, func) {
         const {inputs} = input;
         const parts = this.joinedParts(inputs.string);
         const call = op.call(this.generator.use(func));
         if (parts.length < 2 || parts.length > 4) {
             const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
-            return [string, letter, op.i32(1), op.i32sub, call];
+            if (func !== 'letterCode' || this.loops.length === 0) return [string, letter, op.i32(1), op.i32sub, call];
+            // Same as the function, but without calling it if possible
+            const handle = this.temporary(I32);
+            const index = this.temporary(I32);
+            const entry = this.temporary(I32);
+            const chars = this.temporary(I32);
+            return [
+                string, op.set(handle), letter, op.i32(1), op.i32sub, op.set(index),
+                op.get(index), stringEntry(op.get(handle)), op.tee(entry), op.i32load(L.STRING_LENGTH), op.i32ltu,
+                op.if(I32, [
+                    op.get(entry), op.i32load(L.STRING_CHARS), op.tee(chars),
+                    op.ifLikely(
+                        I32, [op.get(chars), op.get(index), op.i32(1), op.i32shl, op.i32add, op.i32load16u()],
+                        [op.get(handle), op.get(index), call]
+                    )
+                ], op.i32(-1))
+            ];
         }
         // Find the part with this letter instead of making a string.
         const codes = this.operands([
@@ -2320,7 +2486,7 @@ class FunctionGenerator {
             const parts = this.joinedParts(input);
             if (parts.length === 0) return op.i32(L.HANDLE_EMPTY);
             if (parts.length === 1) return this.string(parts[0]);
-            const values = this.operands(parts.map(i => [i, 'v']));
+            const values = this.lookAt(input, () => this.operands(parts.map(i => [i, 'v'])));
             let code = [];
             for (let i = 0; i < values.length;) {
                 // Joins what there is so far with the next ones
@@ -3357,6 +3523,7 @@ class FunctionGenerator {
             const {length, prepare} = this.listLocals(inputs.list);
             return [
                 prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH),
+                forgetSearches(base, offset),
                 // Nothing was added, but the text that was in it is garbage now.
                 base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)
             ];
@@ -3368,6 +3535,7 @@ class FunctionGenerator {
                 return [
                     prepare, op.get(length),
                     op.if(VOID, [
+                        forgetSearches(base, offset),
                         base, op.get(length), op.i32(1), op.i32sub, op.tee(length), op.i32store(offset + L.LIST_LENGTH)
                     ])
                 ];
@@ -3413,7 +3581,7 @@ class FunctionGenerator {
                     prepare,
                     isInside(op.get(length)),
                     op.ifLikely(VOID, [
-                        this.noteListItem(inputs.list, inputs.item, item),
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ])
                 ];
@@ -3439,7 +3607,7 @@ class FunctionGenerator {
                     quick, op.set(at), value, op.set(item), prepare,
                     op.get(at), op.get(length), op.i32ltu,
                     op.ifLikely(VOID, [
-                        this.noteListItem(inputs.list, inputs.item, item),
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
@@ -3452,7 +3620,8 @@ class FunctionGenerator {
                 index, op.set(local), value, op.set(item),
                 this.listItem(
                     inputs.list, local, VOID, address => [
-                        this.noteListItem(inputs.list, inputs.item, item), address, op.get(item), op.f64store()
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
+                        address, op.get(item), op.f64store()
                     ],
                     [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
                 )

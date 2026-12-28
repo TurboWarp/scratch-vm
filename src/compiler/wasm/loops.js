@@ -104,6 +104,20 @@ const canBeWhole = input => {
     return !FRACTIONS.has(opcode);
 };
 
+/**
+ * @param {string} key Key of a variable
+ * @param {any} value IntermediateInput that the variable is set to
+ * @returns {boolean} true if this is the same text as before with something added to its end
+ */
+const isAppending = (key, value) => {
+    if (value.opcode !== InputOpcode.OP_JOIN) return false;
+    let first = value;
+    while (first.opcode === InputOpcode.OP_JOIN || first.opcode === InputOpcode.CAST_STRING) {
+        first = first.opcode === InputOpcode.OP_JOIN ? first.inputs.left : first.inputs.target;
+    }
+    return first.opcode === InputOpcode.VAR_GET && variableKey(first.inputs.variable) === key;
+};
+
 class LoopAnalysis {
     /** @param {Record<string, any>} procedures IntermediateScripts by variant */
     constructor (procedures) {
@@ -146,6 +160,29 @@ class LoopAnalysis {
             }
         }
         return this.assigned.has(key);
+    }
+
+    /**
+     * @param {any} script
+     * @param {(variant: string) => boolean} canInline false if a custom block will not become a part of the same function
+     * @returns {Set<string>} Keys of variables that the script adds text to, including custom blocks that might be written
+     * into its function
+     */
+    findAppended (script, canInline) {
+        const result = new Set();
+        const visited = new Set();
+        const visit = stack => {
+            if (!stack) return;
+            const {assignments, calls} = this.usageOf(stack);
+            for (const {key, value} of assignments) if (value && isAppending(key, value)) result.add(key);
+            for (const {variant} of calls) {
+                if (visited.has(variant)) continue;
+                visited.add(variant);
+                if (canInline(variant)) visit(this.procedures[variant].stack);
+            }
+        };
+        visit(script.stack);
+        return result;
     }
 
     /**
@@ -400,5 +437,6 @@ class LoopAnalysis {
 }
 
 module.exports = {
-    LoopAnalysis
+    LoopAnalysis,
+    isAppending
 };

@@ -637,3 +637,121 @@ for (const [name, options] of [['', {}], [' with warp timer', {warpTimer: true}]
         assert.deepStrictEqual(state.targets[0]['list log'], [1, 2, 3, 4, 5, 1, 1, 2, 2, 'end']);
     }, options);
 }
+
+/** Blocks for adding text to variables, where WebAssembly makes the string longer in place if nothing else uses it */
+const join = (a, b) => block('operator_join', {STRING1: a, STRING2: b});
+const append = (name, value) => setVariable(name, join(variable(name), value));
+const nothing = Array.from({length: 70}, () => changeVariable('steps', 0));
+const inWarp = (name, start, body, check) => same(name, [{
+    variables: {steps: 0, i: 0, x: '', y: '', z: ''}, lists: {log: []}
+}, {
+    // Custom blocks with many blocks are not written into the ones that use them, unless there is only one of those.
+    scripts: [
+        define('keep', [], [...nothing, setVariable('y', variable('x'))], {warp: true}),
+        define('add', [], [...nothing, append('x', '+')], {warp: true}),
+        define('get', [], [append('x', '!'), returns(variable('x'))], {warp: true}),
+        define('main', [], [call('keep'), call('add'), setVariable('x', start), block('control_repeat', {TIMES: 4, SUBSTACK: body})], {warp: true}),
+        [flag(), call('main')]
+    ]
+}], check);
+const log = state => state.targets[0]['list log'];
+
+inWarp('text that is added to after another custom block used it', '', [
+    call('keep'), append('x', 'ab'), append('x', 'c'), addToList('log', variable('y'))
+], state => {
+    assert.deepStrictEqual(log(state), ['', 'abc', 'abcabc', 'abcabcabc']);
+});
+
+inWarp('text that is added to after it was put into a list', '', [
+    append('x', 'ab'), append('x', 'c'), addToList('log', variable('x')), append('x', 'd')
+], state => {
+    assert.deepStrictEqual(log(state), ['abc', 'abcdabc', 'abcdabcdabc', 'abcdabcdabcdabc']);
+});
+
+inWarp('text that is used as a number and then added to', '', [
+    append('x', '1'), append('x', '2'),
+    addToList('log', block('operator_add', {NUM1: variable('x'), NUM2: 1})),
+    append('x', 3),
+    addToList('log', block('operator_gt', {OPERAND1: variable('x'), OPERAND2: 100})),
+    addToList('log', block('operator_add', {NUM1: variable('x'), NUM2: 0}))
+], state => {
+    assert.deepStrictEqual(log(state).slice(0, 6), [13, true, 123, 12313, true, 123123]);
+});
+
+for (const [length, start] of [['short', 'ab'], ['long', 'ab'.repeat(300)]]) {
+    inWarp(`${length} text that something else is also made from`, start, [
+        append('x', 'c'), append('x', 'd'),
+        setVariable('y', join(variable('x'), 'q')), setVariable('z', join(variable('x'), 'rst')),
+        append('x', 'e'), append('x', join(variable('x'), 'f')), append('y', 'g'),
+        setVariable('x', block('operator_letter_of', {LETTER: 3, STRING: variable('x')})),
+        addToList('log', variable('y')), addToList('log', variable('z')), setVariable('x', join(start, variable('i'))),
+        changeVariable('i', 1)
+    ], state => {
+        const items = log(state);
+        assert.strictEqual(items[0], `${start}cdqg`);
+        assert.strictEqual(items[1], `${start}cdrst`);
+    });
+}
+
+inWarp('text that JavaScript already has', '', [
+    append('x', '\u0130'), append('x', 'b'),
+    // Only JavaScript can convert this to lower case.
+    addToList('log', block('operator_contains', {STRING1: variable('x'), STRING2: '\u0130'})),
+    append('x', 'c'), append('x', 'd')
+], state => {
+    assert.strictEqual(state.targets[0]['variable x'], '\u0130bcd'.repeat(4));
+});
+
+inWarp('inputs that change the variable they are added to', '', [
+    append('x', 'ab'), append('x', 'c'),
+    append('x', call('get')), append('x', 'd'),
+    addToList('log', block('operator_letter_of', {
+        LETTER: block('operator_length', {STRING: call('get')}), STRING: variable('x')
+    })),
+    call('add'), addToList('log', variable('x'))
+], state => {
+    assert.strictEqual(log(state)[1], 'abcabc!d!+');
+});
+
+inWarp('numbers and booleans that are added to text', '', [
+    append('x', '='), append('x', 0.1), append('x', block('operator_divide', {NUM1: -1, NUM2: 0})),
+    append('x', block('operator_multiply', {NUM1: -1, NUM2: 0})), append('x', 1e21), append('x', 7),
+    append('x', block('operator_gt', {OPERAND1: 2, OPERAND2: 1})),
+    append('x', block('operator_letter_of', {LETTER: 100, STRING: 'abc'})),
+    append('x', block('operator_letter_of', {LETTER: 1, STRING: '\u65e5'}))
+], state => {
+    assert.strictEqual(state.targets[0]['variable x'], '=0.1-Infinity01e+217true\u65e5'.repeat(4));
+});
+
+/** WebAssembly remembers where things are in lists. See LIST_SEARCHES in layout.js */
+const words = Array.from({length: 20}, (_, i) => `word${i}`);
+const find = value => block('data_itemnumoflist', {ITEM: value}, {LIST: 'words'});
+const searching = (name, blocks, expected) => same(name, [{
+    variables: {steps: 0, i: 0, x: '', y: '', z: ''}, lists: {log: [], words}
+}, {
+    scripts: [define('main', [], blocks, {warp: true}), [
+        flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [call('main'), changeVariable('i', 1)]})
+    ]]
+}], state => {
+    assert.deepStrictEqual(log(state), expected);
+});
+
+searching('text that is added to after searching for it', [
+    setVariable('x', ''), append('x', 'wor'), append('x', 'd'), append('x', 1),
+    addToList('log', find(variable('x'))), append('x', 2), addToList('log', find(variable('x')))
+], [2, 13, 2, 13, 2, 13]);
+
+searching('text with the same handle as garbage that was searched for', [
+    addToList('log', find(join('wor', join('d', block('operator_add', {NUM1: variable('i'), NUM2: 3})))))
+], [4, 5, 6]);
+
+searching('searching in lists that change', [
+    setVariable('z', 'word19'),
+    addToList('log', find(variable('z'))), addToList('words', 'new'), addToList('log', find('new')),
+    block('data_replaceitemoflist', {INDEX: 5, ITEM: 'WORD19'}, {LIST: 'words'}),
+    addToList('log', find(variable('z'))), addToList('log', find('later')), addToList('words', 'Later'),
+    addToList('log', find('later')), block('data_deleteoflist', {INDEX: 'last'}, {LIST: 'words'}),
+    addToList('log', find('later')),
+    block('data_replaceitemoflist', {INDEX: 5, ITEM: 7}, {LIST: 'words'}),
+    addToList('log', find(variable('z'))), addToList('log', find('7')), addToList('log', find(' 7.0'))
+], Array.from({length: 3}, (_, i) => [20, 21, 5, 0, 22 + i, 0, 20, 5, 5]).flat());

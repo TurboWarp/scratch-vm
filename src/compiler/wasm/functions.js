@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, I64, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, forgetSearches, EMPTY} = require('./values');
 const text = require('./text');
 const L = require('./layout');
 
@@ -11,6 +11,9 @@ const L = require('./layout');
  *
  * Every function is called with (m, f): m.use(name) gets another one of these, m.js(name) a function from blocks.js.
  */
+
+/** It isn't worth it to remember where something is in shorter lists. */
+const MIN_REMEMBERED_LENGTH = 9;
 
 /** @param {any} value code for f64 */
 const isEmpty = value => [value, op.i64reinterpret, EMPTY, op.i64reinterpret, op.i64eq];
@@ -670,6 +673,7 @@ const functions = {
                 op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32ne,
                 op.if(VOID, [
                     noteListItem(op.get(0), op.get(2)),
+                    forgetSearches(op.get(0)),
                     op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add,
                     op.get(2), op.f64store()
                 ])
@@ -709,6 +713,7 @@ const functions = {
                 op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.return]),
                 op.get(0), op.i32load(L.LIST_LENGTH), op.set(length),
                 noteListItem(op.get(0), op.get(2)),
+                forgetSearches(op.get(0)),
 
                 // Move what is in front of the new item if that is less
                 op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
@@ -758,6 +763,7 @@ const functions = {
                 op.get(0), op.get(0), op.i32load(L.LIST_LENGTH), op.get(2), op.i32sub, op.tee(length),
                 op.i32store(L.LIST_LENGTH),
                 op.get(2), op.i32(3), op.i32shl, op.set(size),
+                forgetSearches(op.get(0)),
 
                 // Move what is in front of the items if that is less
                 op.get(1), op.i32(1), op.i32shl, op.get(length), op.i32ltu,
@@ -831,6 +837,7 @@ const functions = {
                     op.return
                 ]),
                 noteListItem(op.get(0), op.get(2)),
+                forgetSearches(op.get(0)),
                 // The number of items stays the same, so only those between the two have to be moved.
                 op.get(3), op.get(1), op.i32gts,
                 op.if(VOID, [
@@ -856,13 +863,63 @@ const functions = {
         make: m => [
             op.get(0), op.call(m.use('listLength')), op.drop,
             op.get(0), op.i32(0), op.i32store(L.LIST_LENGTH),
-            op.get(0), op.i32(1), op.i32store(L.LIST_CHANGED)
+            op.get(0), op.i32(1), op.i32store(L.LIST_CHANGED),
+            forgetSearches(op.get(0))
         ]
     },
 
     // (list, value) -> index starting at 1 or 0
     listFind: {
         params: [I32, F64], results: [I32],
+        make: (m, f) => {
+            const length = f.local(I32);
+            const searches = f.local(I32);
+            const known = f.local(I32);
+            const result = f.local(I32);
+            const tag = f.local(I32);
+            const entry = f.local(I32);
+            return [
+                op.get(0), op.i32load(L.LIST_IN_JS), op.if(VOID, [op.get(0), op.call(m.js('listLoad'))]),
+                op.get(0), op.i32load(L.LIST_LENGTH), op.tee(length), op.i32(MIN_REMEMBERED_LENGTH), op.i32ltu,
+                highWord(op.get(1)), op.tee(tag), op.i32(L.TAG_OBJECT), op.i32eq, op.i32or,
+                op.if(VOID, [op.get(0), op.get(1), op.i32(0), op.call(m.use('listSearch')), op.return]),
+
+                op.get(0), op.i32load(L.LIST_SEARCHES), op.tee(searches), op.i32eqz,
+                op.if(VOID, [
+                    op.i32(0), op.i32(0), op.i32load(L.LAST_SEARCHES), op.i32(1), op.i32add, op.tee(searches),
+                    op.i32store(L.LAST_SEARCHES),
+                    op.get(0), op.get(searches), op.i32store(L.LIST_SEARCHES)
+                ]),
+                lowWord(op.get(1)), op.get(tag), op.i32(31), op.i32mul, op.i32add,
+                op.i32(0x9e3779b1 | 0), op.i32mul, op.get(searches), op.i32xor, op.i32(0x9e3779b1 | 0), op.i32mul,
+                op.i32(32 - Math.log2(L.SEARCHES_COUNT)), op.i32shru, op.i32(4), op.i32shl, op.set(known),
+                op.get(known), op.i32load(L.SEARCHES + 8), op.get(searches), op.i32eq,
+                op.get(known), op.i64load(L.SEARCHES), op.get(1), op.i64reinterpret, op.i64eq, op.i32and,
+                op.if(VOID, [
+                    op.get(known), op.i32load(L.SEARCHES + 12), op.tee(result), op.i32(0), op.i32gts,
+                    op.if(VOID, [op.get(result), op.return]),
+                    // Only look at what was added since the last time.
+                    op.i32(0), op.get(result), op.i32sub, op.tee(result), op.get(length), op.i32eq,
+                    op.if(VOID, [op.i32(0), op.return])
+                ]),
+                op.get(0), op.get(1), op.get(result), op.call(m.use('listSearch')), op.set(result),
+                op.get(known), op.get(1), op.i64reinterpret, op.i64store(L.SEARCHES),
+                op.get(known), op.get(searches), op.i32store(L.SEARCHES + 8),
+                op.get(known), op.get(result), op.i32(0), op.get(length), op.i32sub, op.get(result), op.select,
+                op.i32store(L.SEARCHES + 12),
+                op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(1))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
+                    op.i32(L.STRING_IN_SEARCHES), op.i32or, op.i32store(L.STRING_FLAGS)
+                ]),
+                op.get(result)
+            ];
+        }
+    },
+
+    // (list, value, index of the item to start at, starting at 0) -> index starting at 1 or 0
+    listSearch: {
+        params: [I32, F64, I32], results: [I32],
         make: (m, f) => {
             const at = f.local(I32);
             const start = f.local(I32);
@@ -875,9 +932,9 @@ const functions = {
             const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
             const comparable = f.local(F64);
             return [
-                op.get(0), op.i32load(L.LIST_IN_JS), op.if(VOID, [op.get(0), op.call(m.js('listLoad'))]),
-                op.get(0), op.i32load(L.LIST_DATA), op.tee(at), op.tee(start),
-                op.get(0), op.i32load(L.LIST_LENGTH), op.i32(3), op.i32shl, op.i32add, op.set(end),
+                op.get(0), op.i32load(L.LIST_DATA), op.tee(start),
+                op.get(2), op.i32(3), op.i32shl, op.i32add, op.set(at),
+                op.get(start), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(3), op.i32shl, op.i32add, op.set(end),
                 op.block(done, VOID,
                     op.block(found, VOID,
                         highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
