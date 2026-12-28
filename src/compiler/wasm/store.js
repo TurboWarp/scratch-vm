@@ -190,8 +190,19 @@ class TargetMemory {
         this.variables = new Map();
         /** Never free the address, because it is in the code of other targets' scripts. */
         this.keep = false;
+        /**
+         * What clones of this target copied last
+         * @type {CopiedVariables|null}
+         */
+        this.copied = null;
     }
 }
+
+/**
+ * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order.
+ * @typedef {Array<{id: string, original: any, slot: {id: string, type: string, chunk: number, offset: number}}>}
+ * CopiedVariables
+ */
 
 class Store {
     constructor (runtime) {
@@ -908,17 +919,9 @@ class Store {
             Object.defineProperty(sprite, '_wasmLayout', {value: layout, writable: true, configurable: true});
         }
 
-        const bytes = L.TARGET_VARIABLES + layout.capacity;
-        const address = this.alloc(bytes);
-        this.I32.fill(0, address >>> 2, (address + bytes) >>> 2);
-        const memory = new TargetMemory(target, address, layout);
-        const index = this.freeTargets.length > 0 ? /** @type {number} */ (this.freeTargets.pop()) : this.targets.length;
-        this.targets[index] = memory;
-        this.I32[(address + L.TARGET_INDEX) >>> 2] = index;
         // The option could have been switched on after this target was made.
         if (!(target instanceof WasmRenderedTarget)) WasmRenderedTarget.convert(target);
-        target.moveProperties(this, address);
-        Object.defineProperty(target, '_wasmMemory', {value: memory, writable: true, configurable: true});
+        const memory = this.makeTargetMemory(target, layout);
 
         for (const slot of layout.slots.values()) this.attachSlot(memory, slot);
         for (const id of Object.keys(target.variables)) {
@@ -927,6 +930,137 @@ class Store {
             }
         }
         return memory;
+    }
+
+    /**
+     * @param {any} target
+     * @param {SpriteLayout} layout
+     * @returns {TargetMemory}
+     */
+    makeTargetMemory (target, layout) {
+        const bytes = L.TARGET_VARIABLES + layout.capacity;
+        const address = this.alloc(bytes);
+        this.I32.fill(0, address >>> 2, (address + bytes) >>> 2);
+        const memory = new TargetMemory(target, address, layout);
+        const index = this.freeTargets.length > 0 ? /** @type {number} */ (this.freeTargets.pop()) : this.targets.length;
+        this.targets[index] = memory;
+        this.I32[(address + L.TARGET_INDEX) >>> 2] = index;
+        target.moveProperties(this, address);
+        target._wasmMemory = memory;
+        return memory;
+    }
+
+    /**
+     * @param {any} source
+     * @returns {CopiedVariables|null} null if not all variables are in memory, or if there are others in memory
+     */
+    getCopiedVariables (source) {
+        // It is a clone too, and nothing changed its variables since then.
+        if (source._copiedVariables !== null) return source._copiedVariables;
+        const {layout, variables: attached, copied} = source._wasmMemory;
+        const {variables} = source;
+        const ids = Object.keys(variables);
+        if (ids.length !== attached.size || ids.length !== layout.slots.size) return null;
+        let isSame = copied !== null && copied.length === ids.length;
+        for (let i = 0; i < ids.length; i++) {
+            const variable = variables[ids[i]];
+            if (attached.get(ids[i]) !== variable) return null;
+            if (isSame && copied[i].original !== variable) isSame = false;
+        }
+        if (isSame) return copied;
+        source._wasmMemory.copied = ids.map(id => ({id, original: variables[id], slot: layout.slots.get(id)}));
+        return source._wasmMemory.copied;
+    }
+
+    /**
+     * Give a clone copies of all variables without making objects for them. See WasmRenderedTarget.variables
+     * @param {any} source
+     * @param {any} target New target without memory
+     * @returns {boolean} false if that isn't possible
+     */
+    copyVariables (source, target) {
+        const from = source._wasmMemory;
+        if (!from || target._wasmMemory || !(target instanceof WasmRenderedTarget)) return false;
+        const copied = this.getCopiedVariables(source);
+        if (copied === null) return false;
+
+        const {layout} = from;
+        const to = this.makeTargetMemory(target, layout);
+        this.U8.copyWithin(
+            to.address + L.TARGET_VARIABLES,
+            from.address + L.TARGET_VARIABLES,
+            from.address + L.TARGET_VARIABLES + layout.used
+        );
+        for (const slot of layout.slots.values()) if (slot.chunk !== -1) this.addressOf(to, slot);
+        for (let i = 0; i < to.chunks.length; i++) {
+            this.U8.copyWithin(to.chunks[i], from.chunks[i], from.chunks[i] + layout.chunkUsed[i]);
+        }
+        for (const {id, original, slot} of copied) {
+            if (slot.type === Variable.LIST_TYPE) to.variables.set(id, this.copyList(original, from, to, slot));
+        }
+        target.variables = null;
+        target._copiedVariables = copied;
+        return true;
+    }
+
+    /**
+     * @param {any} original A list of the target that was cloned, or of the one that it is a clone of
+     * @param {TargetMemory} from
+     * @param {TargetMemory} to
+     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     * @returns {any} The clone's list
+     */
+    copyList (original, from, to, slot) {
+        const {id, name, type, isCloud} = original;
+        const variable = Variable.createSibling(original, id, name, type, isCloud);
+        const oldList = /** @type {any} */ (from.variables.get(slot.id));
+        const address = this.addressOf(to, slot);
+        // This puts the empty array of a new list there.
+        this.attachVariable(variable, address);
+        if (oldList._array !== null) {
+            variable.value = oldList._array.slice();
+            return variable;
+        }
+        const oldHeader = oldList._address >>> 2;
+        const length = this.I32[oldHeader + (L.LIST_LENGTH >>> 2)];
+        const base = this.alloc(Math.max(length, 3) * 8);
+        const data = this.U32[oldHeader + (L.LIST_DATA >>> 2)];
+        this.U8.copyWithin(base, data, data + (length * 8));
+        const header = address >>> 2;
+        this.U32[header + (L.LIST_DATA >>> 2)] = base;
+        this.U32[header + (L.LIST_BASE >>> 2)] = base;
+        this.I32[header + (L.LIST_LENGTH >>> 2)] = length;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
+        this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
+        this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
+        variable._array = null;
+        return variable;
+    }
+
+    /**
+     * Something in JavaScript wants to use the variables that copyVariables() made.
+     * @param {any} target
+     * @param {CopiedVariables} copied
+     * @returns {Record<string, any>}
+     */
+    makeCopiedVariables (target, copied) {
+        const memory = target._wasmMemory;
+        /** @type {Record<string, any>} */
+        const variables = {};
+        for (const {id, original, slot} of copied) {
+            // If the target was removed, its values are gone.
+            let variable = memory && memory.variables.get(id);
+            if (!variable) {
+                variable = Variable.createSibling(original, id, original.name, original.type, original.isCloud);
+                if (memory) {
+                    variable._store = this;
+                    variable._address = this.addressOf(memory, slot);
+                    memory.variables.set(id, variable);
+                }
+            }
+            variables[id] = variable;
+        }
+        return variables;
     }
 
     /**
@@ -948,6 +1082,9 @@ class Store {
             }
         }
         const others = this.targets.filter(other => other && other.layout === memory.layout);
+        // Make objects for variables that were only copied so far.
+         
+        for (const other of others) other.target.variables;
         if (existing && others.some(({variables, target}) => (
             variables.has(id) && variables.get(id) === target.variables[id]
         ))) {

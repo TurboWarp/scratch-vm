@@ -970,11 +970,19 @@ class RenderedTarget extends Target {
         newClone.currentCostume = this.currentCostume;
         newClone.rotationStyle = this.rotationStyle;
         newClone.effects = Clone.simple(this.effects);
-        newClone.variables = this.duplicateVariables();
+        this.copyVariablesTo(newClone);
         newClone._edgeActivatedHatValues = Clone.simple(this._edgeActivatedHatValues);
         newClone.initDrawable(StageLayering.SPRITE_LAYER);
         newClone.updateAllDrawableProperties();
         return newClone;
+    }
+
+    /**
+     * Give a new clone of this target its variables. For subclasses that store them elsewhere.
+     * @param {RenderedTarget} newClone
+     */
+    copyVariablesTo (newClone) {
+        newClone.variables = this.duplicateVariables();
     }
 
     /**

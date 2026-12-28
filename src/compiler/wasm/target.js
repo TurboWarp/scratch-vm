@@ -19,6 +19,7 @@ class PrivateMemory {
 }
 
 const originalIsTouchingSprite = RenderedTarget.prototype.isTouchingSprite;
+const originalDuplicateVariables = RenderedTarget.prototype.duplicateVariables;
 
 /**
  * The last sprite that was found by its name in each runtime. Most projects ask about the same one again and again.
@@ -108,6 +109,11 @@ class WasmRenderedTarget extends RenderedTarget {
         /** @type {any} */
         this._penColor = null;
         this._rotationStyle = '';
+        /**
+         * Owned by Store
+         * @type {any}
+         */
+        this._wasmMemory = null;
     }
 
     /**
@@ -117,8 +123,11 @@ class WasmRenderedTarget extends RenderedTarget {
         /** @type {any} */
         const anyTarget = target;
         const values = MOVED_PROPERTIES.map(name => anyTarget[name]);
+        const {variables} = anyTarget;
         for (const name of MOVED_PROPERTIES) delete anyTarget[name];
+        delete anyTarget.variables;
         Object.setPrototypeOf(target, WasmRenderedTarget.prototype);
+        anyTarget.variables = variables;
         anyTarget.initProperties();
         MOVED_PROPERTIES.forEach((name, i) => {
             anyTarget[name] = values[i];
@@ -309,6 +318,40 @@ class WasmRenderedTarget extends RenderedTarget {
             if (!looks || listener !== looks._onTargetChanged) this.noteForeignCode();
         }
         this.forgetReach();
+    }
+
+    // @ts-ignore
+    get variables () {
+        // Most clones are never asked.
+        if (this._copiedVariables !== null) {
+            const copied = this._copiedVariables;
+            this._copiedVariables = null;
+            this._variables = this.runtime.wasmStore.makeCopiedVariables(this, copied);
+        }
+        return this._variables;
+    }
+    set variables (variables) {
+        this._variables = variables;
+        /**
+         * Variables of the target that this is a clone of, if there are no objects for this target's variables yet.
+         * @type {import('./store').CopiedVariables|null}
+         */
+        this._copiedVariables = null;
+    }
+
+    /**
+     * @param {any} newClone
+     * @override
+     */
+    copyVariablesTo (newClone) {
+        const store = this.runtime.wasmStore;
+        if (
+            !store ||
+            RenderedTarget.prototype.duplicateVariables !== originalDuplicateVariables ||
+            !store.copyVariables(this, newClone)
+        ) {
+            super.copyVariablesTo(newClone);
+        }
     }
 
     /** The text bubble might have changed, see prepareSilent in motion.js. */
