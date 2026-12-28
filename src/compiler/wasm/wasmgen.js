@@ -2870,7 +2870,18 @@ class FunctionGenerator {
             }
         });
         const isTrue = [op.get(aLocal), op.get(bLocal), instruction];
-        const slow = [originals, op.call(this.generator.use(slowName))];
+        let slow = [originals, op.call(this.generator.use(slowName))];
+        if (slowName === 'equal') {
+            const numbers = [left, right].map(i => (
+                i.opcode === InputOpcode.CONSTANT && typeof i.inputs.value === 'number' ? i.inputs.value : numberOf(i)
+            ));
+            const constant = numbers.findIndex(Number.isFinite);
+            if (constant !== -1) {
+                slow = [
+                    originals[1 - constant], op.f64(numbers[constant]), op.call(this.generator.use('equalToNumber'))
+                ];
+            }
+        }
         const code = [start, isTrue, op.if(I32, op.i32(1), [isOpposite, op.ifLikely(I32, op.i32(0), slow)])];
         this.lastComparison = {code, start, isTrue, isOpposite, slow};
         return code;
@@ -2925,7 +2936,10 @@ class FunctionGenerator {
             op.if(I32, [
                 stringEntry(lowWord(op.get(value))), op.i32load(L.STRING_FLAGS),
                 op.i32(L.STRING_CONSTANT_SHIFT), op.i32shru
-            ], op.i32(0)), op.tee(known),
+            ], [
+                // A number is never equal to this. No constant has the number -1. Infinity is not in here because of "infinity".
+                op.i32(-1), op.i32(0), op.get(value), op.f64abs, op.f64(Infinity), op.f64lt, op.select
+            ]), op.tee(known),
             op.if(I32, [op.get(known), op.i32(number), op.i32eq], [
                 op.get(value), this.constantHandle(text),
                 quick ? [
@@ -3240,6 +3254,21 @@ class FunctionGenerator {
         }
         case InputOpcode.LIST_GET:
             return this.listGet(input);
+        case InputOpcode.OP_LETTER_OF: {
+            if (input.isAlwaysType(InputType.STRING)) break;
+            const code = this.letter(input, 'letterCode');
+            const letter = this.temporary(I32);
+            const digit = this.temporary(I32);
+            return [
+                code, op.tee(letter), op.i32('0'.charCodeAt(0)), op.i32sub, op.tee(digit), op.i32(10), op.i32ltu,
+                op.if(F64, [op.get(digit), op.f64convertu], boxString([
+                    op.get(letter), op.i32(256), op.i32ltu,
+                    op.ifLikely(I32, op.get(letter), [
+                        op.get(letter), op.call(this.generator.use('characterOrNothing'))
+                    ])
+                ]))
+            ];
+        }
         case InputOpcode.PROCEDURE_CALL:
             return this.call(input, true);
         case InputOpcode.COMPATIBILITY_LAYER:

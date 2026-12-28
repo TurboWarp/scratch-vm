@@ -1762,3 +1762,70 @@ for (const [a, b] of [[2, 3], ['5', ''], ['Infinity', '-Infinity'], [0, 'x'], ['
         assert.strictEqual(state.targets[0]['list log'].length, 30);
     });
 }
+
+{
+    const equals = (left, right) => block('operator_equals', {OPERAND1: left, OPERAND2: right});
+    const constants = [
+        '1', 1, '1.0', ' 1 ', '0', '-0', '', ' ', 'true', 'false', 'FALSE', '12', '012', '1e1', 'Infinity', 'x', '1023', '0x10'
+    ];
+    const values = [
+        ...constants, true, false, 'True', '10', 10, 12, 1023, 16, 0, 'NaN', '1 2', '\t1', 'infinity', '1E1'
+    ];
+    same('comparing with constants', [{
+        variables: {i: 1, yes: 0}, lists: {log: [], values}
+    }, {
+        scripts: [
+            define('all %s %b', ['text', 'bool'], [
+                block('control_if', {CONDITION: argument('bool', true), SUBSTACK: [addToList('log', 'bool')]}),
+                addToList('log', argument('bool', true)),
+                setVariable('yes', block('operator_gt', {OPERAND1: variable('i'), OPERAND2: 3})),
+                ...constants.flatMap(constant => [
+                    addToList('log', equals(argument('text'), constant)), addToList('log', equals(constant, variable('yes')))
+                ])
+            ], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: values.length, SUBSTACK: [
+                call('all %s %b', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'values'}), 'false'),
+                call('all %s %b', variable('i'), block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'values'})),
+                changeVariable('i', 1)
+            ]}), ...[[0, 0], [1, 0], [-1, 0], [0, -1]].map(([left, right]) => (
+                call('all %s %b', binary('operator_divide', left, right), binary('operator_divide', left, right))
+            ))]
+        ]
+    }], state => {
+        assert.ok(state.targets[0]['list log'].length > values.length * 2 * constants.length);
+    });
+}
+
+{
+    const letter = (index, string) => block('operator_letter_of', {LETTER: index, STRING: string});
+    const equals = (left, right) => block('operator_equals', {OPERAND1: left, OPERAND2: right});
+    const text = '0189a. -\u0663\u4e00é';
+    same('storing letters that can be digits', [{
+        variables: {i: 0, a: '', b: '', shown: '', sum: 0, text}, lists: {log: [], letters: [], key: []}
+    }, {
+        scripts: [
+            define('add %s', ['digit'], [
+                changeVariable('sum', argument('digit')), addToList('log', equals(argument('digit'), 1)),
+                addToList('log', equals(argument('digit'), 'a')), addToList('log', equals(argument('digit'), ''))
+            ], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: text.length + 2, SUBSTACK: [
+                setVariable('a', letter(variable('i'), variable('text'))),
+                setVariable('b', letter(binary('operator_add', variable('i'), 1), '10x')),
+                addToList('letters', letter(variable('i'), variable('text'))),
+                addToList('log', binary('operator_add', binary('operator_multiply', variable('a'), 2), variable('b'))),
+                addToList('log', block('operator_join', {STRING1: variable('a'), STRING2: variable('b')})),
+                addToList('log', equals(variable('a'), variable('b'))),
+                ...[0, '1', 'a', '.', '', ' ', 'A', '\u4e00', '01', 'infinity'].map(i => addToList('log', equals(variable('a'), i))),
+                addToList('log', block('data_itemoflist', {INDEX: variable('a')}, {LIST: 'letters'})),
+                addToList('log', binary('operator_add', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'letters'}), 1)),
+                addToList('log', block('operator_length', {STRING: variable('a')})),
+                addToList('log', block('operator_gt', {OPERAND1: variable('a'), OPERAND2: variable('b')})),
+                call('add %s', letter(variable('i'), variable('text'))),
+                changeVariable('i', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable sum'], 18);
+    });
+}

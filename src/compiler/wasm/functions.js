@@ -259,6 +259,22 @@ const functions = {
         }
     },
 
+    // (something that isn't a number that compares equal, finite number) -> whether Scratch says that they are equal
+    equalToNumber: {
+        params: [F64, F64], results: [I32],
+        make: (m, f) => {
+            const tag = f.local(I32);
+            return [
+                highWord(op.get(0)), op.tee(tag), op.i32(L.TAG_BOOLEAN), op.i32eq,
+                op.if(VOID, [lowWord(op.get(0)), op.f64convertu, op.get(1), op.f64eq, op.return]),
+                op.get(tag), op.i32(L.TAG_OBJECT), op.i32eq,
+                op.ifUnlikely(VOID, [op.get(0), op.get(1), op.call(m.use('equal')), op.return]),
+                // Text that isn't a number is never the same as the text of a number.
+                op.get(0), op.call(m.use('toComparable')), op.get(1), op.f64eq
+            ];
+        }
+    },
+
     // (value, handle of ASCII text that isn't a number, length of that text, bits that turn its first 4 characters into
     // lower case, those characters in lower case but moved to the end of 64 bits)
     equalToASCII: {

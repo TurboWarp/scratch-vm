@@ -274,11 +274,16 @@ class ScriptTreeGenerator {
     /**
      * @param {IntermediateInput} input Something that will be stored
      * @param {string} use See text-uses.js
-     * @returns {IntermediateInput} A number if the input is text like ".50" and that makes no difference, otherwise the
-     *   same input
+     * @returns {IntermediateInput} The same input, but if that makes no difference, text like ".50" is a number and a
+     *   letter of something can be one
      * @private
      */
     withoutSpelling (input, use) {
+        if (input.opcode === InputOpcode.OP_LETTER_OF && !this.needsText(use)) {
+            if (!this.projectInfo.textUses.calculated.has(use)) return input;
+            // Digits will be numbers
+            return new IntermediateInput(input.opcode, InputType.ANY, input.inputs, input.yields);
+        }
         if (input.opcode !== InputOpcode.CONSTANT || typeof input.inputs.value !== 'string') return input;
         if (!this.runtime.compilerOptions.wasm || this.projectInfo.textUses.spelled.has(use)) return input;
         const number = toFiniteNumber(input.inputs.value);
