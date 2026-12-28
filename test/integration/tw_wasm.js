@@ -1103,6 +1103,81 @@ inWarp('looking for characters that are written in the script', '', [
     });
 }
 
+for (const [name, special] of [
+    ['text', 'text'],
+    ['infinity', block('operator_divide', {NUM1: 1, NUM2: 0})],
+    ['a boolean', block('operator_not')],
+    ['NaN', block('operator_divide', {NUM1: 0, NUM2: 0})]
+]) {
+    const items = Array.from({length: 2500}, (_, i) => [
+        `Word ${i % 2000}`, i, `${i}.50`, `É${i}`, i / 4, `0x${i.toString(16)}`, -i, `${i},${i + 1}`
+    ][i % 8]).concat(['', ' ', '\u212a', '-0', 'nan', ...(name === 'text' ? [] : ['infinity', '1e999']), 'x', 'x']);
+    const questions = [
+        'word 8', 'WORD 1992', 1, '1.0', '2.5', 2.5, '2.50', 'é3', 'É11', 0.5, '.5', '0x5', 5, '-14', '7,8', '8,9', '', ' ', 0, -0,
+        '0', 'k', 'K', '\u212a', 'NaN', 'Infinity', 'infinity', '1e999', '1e3', 1000, 'x', 'missing', 'new', 99999
+    ];
+    const find = value => [
+        addToList('log', block('data_itemnumoflist', {ITEM: value}, {LIST: 'list'})),
+        addToList('log', block('data_listcontainsitem', {ITEM: value}, {LIST: 'list'}))
+    ];
+    const findAll = () => [
+        setVariable('i', 0), block('control_repeat', {TIMES: questions.length, SUBSTACK: [
+            changeVariable('i', 1), ...find(block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'questions'}))
+        ]})
+    ];
+    // Text like "missing 5" is different each time, so that results that are remembered don't help.
+    const searchOften = () => block('control_repeat', {TIMES: 600, SUBSTACK: [
+        changeVariable('n', 1), addToList('log', block('operator_add', {
+            NUM1: block('data_itemnumoflist', {ITEM: join('missing ', variable('n'))}, {LIST: 'list'}),
+            NUM2: block('data_itemnumoflist', {ITEM: block('operator_divide', {NUM1: variable('n'), NUM2: 4})}, {LIST: 'list'})
+        }))
+    ]});
+    same(`searching a long list with ${name} often`, [{
+        variables: {i: 0, n: 0}, lists: {log: [], list: items, questions}
+    }, {
+        scripts: [
+            define('all', [], [
+                addToList('list', special), ...findAll(), searchOften(), ...findAll(),
+                block('data_addtolist', {ITEM: 'New'}, {LIST: 'list'}), block('data_addtolist', {ITEM: 99999}, {LIST: 'list'}),
+                ...findAll(),
+                block('data_replaceitemoflist', {INDEX: 1, ITEM: 'missing'}, {LIST: 'list'}), ...findAll(), searchOften(),
+                block('data_deleteoflist', {INDEX: 2}, {LIST: 'list'}), ...findAll(), searchOften(), ...findAll(),
+                block('data_insertatlist', {INDEX: 5, ITEM: 'x'}, {LIST: 'list'}), searchOften(), ...findAll()
+            ], {warp: true}),
+            [flag(), call('all'), block('data_deletealloflist', {}, {LIST: 'log'}), call('all')]
+        ]
+    }], (state, {vm}) => {
+        assert(state.targets[0]['list log'].length > 1000);
+        const isUsed = [...vm.runtime.wasmStore.listIndexes.values()].some(i => i.length > 2000);
+        assert.strictEqual(isUsed, name === 'text');
+    }, {frames: 20});
+}
+
+{
+    const contents = () => block('data_listcontents', {}, {LIST: 'list'});
+    const note = () => [
+        addToList('log', contents()), addToList('log', block('operator_equals', {OPERAND1: contents(), OPERAND2: contents()})),
+        append('all', contents()), setVariable('x', contents()), append('x', '!'), append('x', '?'), addToList('log', contents())
+    ];
+    same('text of a list that is used often', [{
+        variables: {all: '', x: '', i: 0}, lists: {log: [], list: []}
+    }, {
+        scripts: [
+            define('all', [], [
+                ...note(), block('data_addtolist', {ITEM: 'a'}, {LIST: 'list'}), ...note(),
+                block('data_addtolist', {ITEM: 5}, {LIST: 'list'}), ...note(),
+                block('data_addtolist', {ITEM: 'two words'}, {LIST: 'list'}), ...note(),
+                block('data_replaceitemoflist', {INDEX: 1, ITEM: '\u00e9'}, {LIST: 'list'}), ...note(),
+                block('data_deleteoflist', {INDEX: 3}, {LIST: 'list'}), ...note(),
+                block('data_insertatlist', {INDEX: 1, ITEM: block('operator_not')}, {LIST: 'list'}), ...note(),
+                block('data_deletealloflist', {}, {LIST: 'list'}), ...note(), addToList('log', variable('x')),
+                setVariable('all', '')
+            ], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 4, SUBSTACK: [call('all')]})]
+        ]
+    }], state => assert.strictEqual(state.targets[0]['list log'].length, 4 * ((8 * 3) + 1)));
+}
+
 inWarp('random numbers with text', '', [
     ...['1.0', '-0.5', '.5', '1.', '1', 'a.b', 'abc', '', '1e3', '1e-3'].flatMap(text => [setVariable('x', text), ...[
         [text, 5], [5, text], [variable('x'), 7], [variable('x'), '7.0'], [variable('x'), variable('x')],

@@ -19,6 +19,15 @@ const L = require('./layout');
 /** It isn't worth it to remember where something is in shorter lists. */
 const MIN_REMEMBERED_LENGTH = 9;
 
+/**
+ * Searching so many items for text or a number takes longer than calling JavaScript to use a ListIndex. Making one takes
+ * about as long as MAX_SCANS / TEXT_SCANS searches for text, or MAX_SCANS searches for a number.
+ */
+const MIN_INDEXED_TEXT = 200;
+const MIN_INDEXED_NUMBERS = 2000;
+const TEXT_SCANS = 8;
+const MAX_SCANS = 512;
+
 /** @param {any} value code for f64 */
 const isEmpty = value => [value, op.i64reinterpret, EMPTY, op.i64reinterpret, op.i64eq];
 
@@ -821,7 +830,8 @@ const functions = {
                 op.if(VOID, [
                     op.i32(0), op.i32(0), op.i32load(L.LAST_SEARCHES), op.i32(1), op.i32add, op.tee(searches),
                     op.i32store(L.LAST_SEARCHES),
-                    op.get(0), op.get(searches), op.i32store(L.LIST_SEARCHES)
+                    op.get(0), op.get(searches), op.i32store(L.LIST_SEARCHES),
+                    op.get(0), op.i32(0), op.i32store(L.LIST_SCANS)
                 ]),
                 // Projects often make the same text again and again, so different handles have to find the same result.
                 op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
@@ -849,7 +859,26 @@ const functions = {
                     op.i32(0), op.get(result), op.i32sub, op.tee(result), op.get(length), op.i32eq,
                     op.if(VOID, [op.i32(0), op.return])
                 ]),
-                op.get(0), op.get(1), op.get(result), op.call(m.use('listSearch')), op.set(result),
+                op.i32(-1), op.set(entry),
+                op.get(length), op.get(result), op.i32sub,
+                op.i32(MIN_INDEXED_TEXT), op.i32(MIN_INDEXED_NUMBERS), op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.select, op.i32geu,
+                op.if(VOID, [
+                    op.get(0), op.i32load(L.LIST_SCANS), op.i32(MAX_SCANS), op.i32gts,
+                    op.if(VOID, [
+                        storeArg(0, op.get(1)), op.get(0), op.call(m.js('listIndexOf')), op.set(entry)
+                    ], [
+                        op.get(0), op.get(0), op.i32load(L.LIST_SCANS),
+                        op.i32(TEXT_SCANS), op.i32(1), op.get(tag), op.i32(L.TAG_STRING), op.i32eq, op.select, op.i32add,
+                        op.i32store(L.LIST_SCANS)
+                    ])
+                ]),
+                op.get(entry), op.i32(-1), op.i32eq,
+                op.if(I32,
+                    [op.get(0), op.get(1), op.get(result), op.call(m.use('listSearch'))],
+                    op.get(entry)
+                ),
+                op.set(result),
                 op.get(known), op.get(1), op.i64reinterpret, op.i64store(L.SEARCHES),
                 op.get(known), op.get(searches), op.i32store(L.SEARCHES + 8),
                 op.get(known), op.get(result), op.i32(0), op.get(length), op.i32sub, op.get(result), op.select,
