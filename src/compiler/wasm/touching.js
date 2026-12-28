@@ -235,6 +235,7 @@ class SpriteTouching {
         }
         if (!entry.hasPixels && !this.startMask(entry)) return;
         if (!touching.shape.prepare(address, target, shape, renderer, true)) return;
+        store.I32[(entry.address + L.TOUCHING_SPRITE_ASKER) >>> 2] = address;
         store.I32[(entry.address + L.TOUCHING_SPRITE_STATE) >>> 2] = store.I32[L.TOUCHING_STATE >>> 2];
     }
 
@@ -444,6 +445,7 @@ const lookAtMask = (m, f, useBoxes) => {
     return [
         op.get(1), op.i32load(L.TOUCHING_SPRITE_STATE), global(L.TOUCHING_STATE), op.i32ne, op.brIf(useBoxes),
         global(L.TOUCHING_SHAPE), self, op.i32ne, op.brIf(useBoxes),
+        op.get(1), op.i32load(L.TOUCHING_SPRITE_ASKER), self, op.i32ne, op.brIf(useBoxes),
         global(L.CAN_TOUCH), op.i32eqz, op.brIf(useBoxes),
         self, op.i32load(L.TARGET_CAN_TOUCH), op.i32eqz, op.brIf(useBoxes),
         self, op.i32load(L.TARGET_VISIBLE), op.i32eqz, op.brIf(useBoxes),
