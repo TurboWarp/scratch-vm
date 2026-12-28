@@ -2374,6 +2374,7 @@ class Runtime extends EventEmitter {
         if (target.isOriginal) {
             // Compiled scripts may have outdated cross-target references.
             this.resetAllCaches();
+            if (this.wasmStore) this.wasmStore.spriteTouching.forgetAll();
         }
     }
 

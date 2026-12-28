@@ -187,6 +187,7 @@ class WasmRenderedTarget extends RenderedTarget {
         I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
         I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
         I32[(this._address + L.TARGET_HULL) >>> 2] = 0;
+        I32[(this._address + L.TARGET_CAN_TOUCH) >>> 2] = 0;
     }
 
     noteForeignCode () {
@@ -236,6 +237,18 @@ class WasmRenderedTarget extends RenderedTarget {
      */
     onHullChanged () {
         this._memory.I32[(this._address + L.TARGET_HULL) >>> 2] = 0;
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onVisibleChanged () {
+        if (!this.runtime.wasmStore.motion.isFlushing) this.forgetVisible();
+    }
+
+    /** The Drawable could be visible while the target isn't. */
+    forgetVisible () {
+        this._memory.I32[(this._address + L.TARGET_CAN_TOUCH) >>> 2] = 0;
     }
 
     /** The Drawable might be somewhere else now. */
@@ -296,6 +309,7 @@ class WasmRenderedTarget extends RenderedTarget {
     }
     set visible (value) {
         this._memory.I32[(this._address + L.TARGET_VISIBLE) >>> 2] = value ? 1 : 0;
+        this.forgetVisible();
     }
 
     // @ts-ignore
@@ -382,6 +396,13 @@ class WasmRenderedTarget extends RenderedTarget {
         }
     }
 
+    /** @returns {boolean} false if an extension replaced isTouchingSprite() of this class */
+    static hasNormalTouching () {
+        return WasmRenderedTarget.prototype.isTouchingSprite === originalWasmIsTouchingSprite &&
+            WasmRenderedTarget.prototype.isTouchingObject === RenderedTarget.prototype.isTouchingObject &&
+            WasmRenderedTarget.prototype.isTouchingPoint === RenderedTarget.prototype.isTouchingPoint;
+    }
+
     /** The text bubble might have changed, see prepareSilent in motion.js. */
     forgetBubble () {
         this._memory.I32[(this._address + L.TARGET_IS_SILENT) >>> 2] = 0;
@@ -451,6 +472,8 @@ class WasmRenderedTarget extends RenderedTarget {
         return true;
     }
 }
+
+const originalWasmIsTouchingSprite = WasmRenderedTarget.prototype.isTouchingSprite;
 
 // Extensions replace these functions for all targets or for a single one, at any time. This finds out right away if it's
 // a single one. motion.js looks for the others.
@@ -726,6 +749,7 @@ Object.defineProperties(CopiedPenAttributes.prototype, ATTRIBUTE_PROPERTIES);
 
 module.exports = {
     WasmRenderedTarget,
+    findSprite,
     MOVING_FUNCTIONS,
     attachPenState,
     isPenStateAttached

@@ -149,6 +149,13 @@ module.exports = {
     TOUCHING_LAYERS_END: 2708,
     /** i32: code of the color where nothing is */
     TOUCHING_BACKGROUND: 2712,
+    // See touching.js
+    /** i32: 1 if WebAssembly can answer questions about touching sprites and the mouse */
+    CAN_TOUCH: 2716,
+    /** f64[4]: middle and half of the size of the box that is touched if something touches the mouse */
+    MOUSE_BOX: 2720,
+    /** i32: 1 if that is right */
+    MOUSE_BOX_READY: 2752,
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,
@@ -391,12 +398,17 @@ module.exports = {
     TARGET_HULL: 332,
     /** Same as the 8 words from EFFECTS to MOSAIC in scratch-render's StampBuffer: i32 with bits, and then f32[7] */
     TARGET_STAMP_EFFECTS: 336,
-    TARGET_PROPERTIES_END: 368,
+    /**
+     * i32: 1 if WebAssembly knows how large this target is for touching blocks, and the Drawable is visible if this is, apart
+     * from what flush() still has to do. Then TARGET_COSTUMES isn't 0.
+     */
+    TARGET_CAN_TOUCH: 368,
+    TARGET_PROPERTIES_END: 376,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
-    TARGET_CHUNK_POINTERS: 368,
+    TARGET_CHUNK_POINTERS: 376,
     TARGET_CHUNKS: 16,
     /** Variables start here */
-    TARGET_VARIABLES: 432,
+    TARGET_VARIABLES: 440,
 
     DIRTY_POSITION: 1,
     /** Direction or size */
@@ -429,7 +441,7 @@ module.exports = {
     COSTUME_NAME_SIZE: 16,
     /** The costumes start here */
     COSTUMES_FIRST: 16,
-    COSTUME_SIZE: 64,
+    COSTUME_SIZE: 80,
     /** f64: size of the skin */
     COSTUME_WIDTH: 0,
     COSTUME_HEIGHT: 8,
@@ -445,6 +457,19 @@ module.exports = {
     /** f64: it has a texture if the scale is above the first one and at most the second one. See getStampRange */
     COSTUME_STAMP_LOW: 48,
     COSTUME_STAMP_HIGH: 56,
+    /**
+     * f64: touching blocks don't make a texture for sizes above the first one and up to the second one. The first one is
+     * Infinity if that isn't known.
+     */
+    COSTUME_TOUCH_LOW: 64,
+    COSTUME_TOUCH_HIGH: 72,
+
+    // A sprite that something asks about, see touching.js
+    /** i32: how many targets it has, or -1 if that isn't known */
+    TOUCHING_SPRITE_COUNT: 0,
+    /** i32: address of i32[] with their addresses */
+    TOUCHING_SPRITE_LIST: 4,
+    TOUCHING_SPRITE_SIZE: 8,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

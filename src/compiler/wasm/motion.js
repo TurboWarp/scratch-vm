@@ -60,6 +60,8 @@ const isPatched = (object, expected) => {
 
 const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, MOVING_FUNCTIONS);
 
+const TOUCHING_FUNCTIONS = originals(RenderedTarget.prototype, ['isTouchingObject', 'isTouchingSprite', 'isTouchingPoint']);
+
 const EDGE_FUNCTIONS = originals(RenderedTarget.prototype, ['isTouchingObject', 'isTouchingEdge', 'getBounds']);
 
 const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, [
@@ -212,6 +214,11 @@ class Motion {
             typeof renderer.hasNormalBounds === 'function' && renderer.hasNormalBounds() &&
             !isPatched(RenderedTarget.prototype, EDGE_FUNCTIONS) &&
             !isPatched(WasmRenderedTarget.prototype, EDGE_FUNCTIONS);
+        this.store.spriteTouching.setUsual(
+            canMove && typeof renderer.hasNormalTouching === 'function' && renderer.hasNormalTouching() &&
+            !isPatched(RenderedTarget.prototype, TOUCHING_FUNCTIONS) && WasmRenderedTarget.hasNormalTouching() &&
+            !Object.prototype.hasOwnProperty.call(runtime, 'getSpriteTargetByName')
+        );
         const canUsePen = canMove && pen !== null && !isPenPatched &&
             typeof renderer.canDrawPenLines === 'function' &&
             renderer.canDrawPenLines(pen._penSkinId);
@@ -232,9 +239,20 @@ class Motion {
         this.checkSettings();
     }
 
+    /**
+     * @param {any} target
+     * @returns {boolean} false if a function for touching blocks was replaced only for this target
+     */
+    hasNormalTouching (target) {
+        return !['isTouchingObject', 'isTouchingSprite', 'isTouchingPoint'].some(name => (
+            Object.prototype.hasOwnProperty.call(target, name)
+        ));
+    }
+
     /** Runs before each frame. */
     beforeFrame () {
         this.checkFunctions();
+        this.store.spriteTouching.beforeFrame();
         for (const sprite of this.sprites) {
             // Extensions can change the array of costumes directly.
             const count = this.store.I32[(sprite._wasmCostumes + L.COSTUMES_COUNT) >>> 2];
@@ -540,6 +558,8 @@ class Motion {
         // Not known
         F64[(address + L.COSTUME_STAMP_LOW) >>> 3] = Infinity;
         F64[(address + L.COSTUME_STAMP_HIGH) >>> 3] = -Infinity;
+        F64[(address + L.COSTUME_TOUCH_LOW) >>> 3] = Infinity;
+        F64[(address + L.COSTUME_TOUCH_HIGH) >>> 3] = -Infinity;
     }
 
     /**

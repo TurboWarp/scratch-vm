@@ -46,6 +46,8 @@ class Sprite {
          * @type {Map<string, number>|null}
          */
         this.costumeIndex_ = null;
+        /** @type {{forgetSprite: function(Sprite): void}|null} Wants to know when this.clones changes */
+        this._wasmTouching = null;
         /**
          * List of sounds for this sprite.
         */
@@ -118,6 +120,14 @@ class Sprite {
         const deletedCostume = this.costumes.splice(index, 1)[0];
         this.onCostumesChanged();
         return deletedCostume;
+    }
+
+    /**
+     * Has to be called when this.clones changed.
+     */
+    onClonesChanged () {
+        // Set by compiler/wasm/touching.js
+        if (this._wasmTouching) this._wasmTouching.forgetSprite(this);
     }
 
     _buildCostumeIndex () {
@@ -210,6 +220,7 @@ class Sprite {
             new RenderedTarget(this, this.runtime);
         newClone.isOriginal = this.clones.length === 0;
         this.clones.push(newClone);
+        this.onClonesChanged();
         newClone.initAudio();
         if (newClone.isOriginal) {
             // Default to the sprite layer group if optLayerGroup is not provided
@@ -232,6 +243,7 @@ class Sprite {
         const cloneIndex = this.clones.indexOf(clone);
         if (cloneIndex >= 0) {
             this.clones.splice(cloneIndex, 1);
+            this.onClonesChanged();
         }
         if (this.clones.length === 0) {
             this.dispose();

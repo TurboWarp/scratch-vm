@@ -5,6 +5,7 @@ const Keyboard = require('../../io/keyboard');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
+const {SpriteTouching} = require('./touching');
 const {WasmRenderedTarget} = require('./target');
 const {UnsupportedError} = require('./wasmgen');
 const L = require('./layout');
@@ -313,6 +314,7 @@ class Store {
         /** See MAX_BUDGET in list-proxy.js */
         this.maximumBudget = listProxy.MAX_BUDGET;
         this.touching = new Touching(this);
+        this.spriteTouching = new SpriteTouching(this);
         this.motion = new Motion(this);
     }
 
@@ -386,6 +388,7 @@ class Store {
     /** Get the current state of keyboard and mouse. Call this whenever it could have changed. */
     updateInput () {
         const {mouse, keyboard} = this.runtime.ioDevices;
+        this.spriteTouching.forgetMouse();
         if (this.watchedKeys.size > 0) {
             // Usually no key is pressed.
             const isReplaced = keyboard.getKeyIsDown !== Keyboard.prototype.getKeyIsDown;

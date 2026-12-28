@@ -3,6 +3,7 @@
 const RenderedTarget = require('../../sprites/rendered-target');
 const {I32, F64, VOID, Label, op} = require('./encoder');
 const {drawnPosition} = require('./target-code');
+const touching = require('./touching');
 const L = require('./layout');
 
 /**
@@ -410,6 +411,8 @@ const fround = [op.f32demote, op.f64promote];
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: any) => any}>} */
 const functions = {
+    ...touching.functions,
+
     // (target, 0xRRGGBB) -> i32: 0 or 1
     touchingColor: {
         params: [I32, I32], results: [I32],
@@ -717,6 +720,8 @@ const functions = {
 };
 
 const helpers = {
+    ...touching.helpers,
+
     // (target, 0xRRGGBB) -> i32
     touchingColor: {
         params: 'ii', result: 'i',
@@ -727,5 +732,6 @@ const helpers = {
 module.exports = {
     Touching,
     functions,
-    helpers
+    helpers,
+    compileTouching: touching.compileTouching
 };
