@@ -297,7 +297,7 @@ module.exports = {
     LIST_BASE: 16,
     /** i32: index in store.lists */
     LIST_OWNER: 20,
-    /** i32: 1 if text could have been put into the list since the last garbage collection, see store.markLists() */
+    /** i32: 1 if text could have been put into the list since the last garbage collection, see Marker.markLists() */
     LIST_CHANGED: 24,
     /**
      * i32: a number that no other list had, for finding results in SEARCHES. Everything that changes items sets it to 0,

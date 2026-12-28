@@ -330,7 +330,7 @@ test('moving back only writes what changed', () => {
     };
     // Now it counts as a list that never changes.
     for (let i = 0; i < 5; i++) store.collect();
-    assert.ok(store.stableLists.has(list));
+    assert.ok(store.marker.stableLists.has(list));
     const version = store.getListVersion(list._address);
     const before = words();
     move(() => {});

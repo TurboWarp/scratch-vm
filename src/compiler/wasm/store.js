@@ -11,7 +11,7 @@ const L = require('./layout');
 const listProxy = require('./list-proxy');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
-const createMarker = require('./mark');
+const {Marker} = require('./mark');
 const {TrigSlots, writeTrigNumbers} = require('./trig');
 const {getTextUses, listUse, toFiniteNumber} = require('./text-uses');
 const {globalState} = require('../jsexecute');
@@ -27,8 +27,6 @@ const MAX_BUFFER_LENGTH = 2 ** 26;
 /** Small enough that everything about strings which are only used for a short time stays in the CPU's cache */
 const MIN_STRINGS_UNTIL_COLLECTION = 16384;
 const MIN_TEXT_UNTIL_COLLECTION = 2 ** 22;
-/** Shorter lists don't take long to look at. */
-const MIN_STABLE_LENGTH = 1024;
 /** How many functions that no script uses can stay in the table */
 const MAX_UNUSED_SCRIPTS = 256;
 /** Lists with less space than this always keep it. */
@@ -216,6 +214,13 @@ class TargetMemory {
          */
         this.copied = null;
     }
+
+    /** @param {(start: number, end: number) => void} callback Called for each part of the memory that has variables */
+    forEachRange (callback) {
+        const start = this.address + L.TARGET_VARIABLES;
+        callback(start, start + this.layout.used);
+        this.chunks.forEach((chunk, i) => callback(chunk, chunk + chunkSize(i)));
+    }
 }
 
 /**
@@ -294,14 +299,7 @@ class Store {
          * @type {number[]}
          */
         this.freeRanges = [];
-        /** 1 for each handle that is used, only while garbage is collected */
-        this.marks = new Uint8Array(0);
-        /** @type {ReturnType<typeof createMarker>|null} */
-        this.mark = null;
-        /** @type {Set<any>} Lists that didn't change for a while */
-        this.stableLists = new Set();
-        /** 1 for all handles that are, or were, in one of them */
-        this.stableMarks = new Uint8Array(0);
+        this.marker = new Marker(this);
         this.stringCapacity = 0;
         this.stringTable = 0;
         this.growStrings(4096);
@@ -1670,66 +1668,6 @@ class Store {
     }
 
     /**
-     * Mark the strings in all lists. Often there are long lists that never change, so remember what is in those.
-     * @param {(start: number, end: number, isStable?: boolean) => void} markRange
-     * @returns {boolean} true if everything in stableMarks has to be marked too
-     */
-    markLists (markRange) {
-        const {marks, stableLists} = this;
-        const header = list => list._address >>> 2;
-        const isChanged = list => (
-            list._array !== null || !list._address || this.lists[this.I32[header(list) + (L.LIST_OWNER >>> 2)]] !== list ||
-            this.I32[header(list) + (L.LIST_CHANGED >>> 2)] !== 0
-        );
-        if (this.stableMarks.length < marks.length) {
-            const oldMarks = this.stableMarks;
-            this.stableMarks = new Uint8Array(marks.length);
-            this.stableMarks.set(oldMarks);
-        }
-        let isValid = true;
-        for (const list of stableLists) {
-            if (isChanged(list)) {
-                isValid = false;
-                // Every time this happens it takes longer until the list is considered to be stable again.
-                list._changes = Math.min(10, (list._changes || 0) + 1);
-            }
-        }
-        if (!isValid) {
-            this.stableMarks.fill(0);
-            stableLists.clear();
-        }
-
-        for (const list of this.lists) {
-            if (list && list._copy) markRange(list._copy.data, list._copy.data + (list._copy.length * 8));
-            if (!list || list._array !== null || stableLists.has(list)) continue;
-            const data = this.U32[header(list) + (L.LIST_DATA >>> 2)];
-            const length = this.U32[header(list) + (L.LIST_LENGTH >>> 2)];
-            // Collections since the last change
-            list._quiet = isChanged(list) ? 0 : (list._quiet || 0) + 1;
-            const isStable = length >= MIN_STABLE_LENGTH && list._quiet >= 2 ** (list._changes || 0);
-            markRange(data, data + (length * 8), isStable);
-            if (isStable) stableLists.add(list);
-            this.I32[header(list) + (L.LIST_CHANGED >>> 2)] = 0;
-        }
-        return stableLists.size > 0;
-    }
-
-    /**
-     * Same as the function from mark.js, but doesn't need space in the memory.
-     * @param {number} start
-     * @param {number} end
-     * @param {Uint8Array} marks
-     */
-    markSlowly (start, end, marks) {
-        const {U32} = this;
-        const count = this.strings.length;
-        for (let i = start >>> 2; i < end >>> 2; i += 2) {
-            const tag = U32[i + 1];
-            if ((tag === L.TAG_STRING || tag === L.TAG_OBJECT) && U32[i] < count) marks[U32[i]] = 1;
-        }
-    }
-
-    /**
      * Only call this when no script is running or the only one is paused, as strings can be in local variables, and
      * characters move.
      */
@@ -1741,71 +1679,7 @@ class Store {
             if (list._copy.isOld) this.forgetCopy(list);
             else list._copy.isOld = true;
         }
-        const count = this.strings.length;
-        if (this.marks.length < count) this.marks = new Uint8Array((this.stringCapacity + 3) & ~3);
-        if (this.mark === null) this.mark = createMarker(this.memory);
-        const {marks, mark} = this;
-        // Second half: marks that will be added to stableMarks
-        const half = (count + 7) & ~7;
-        let marksInMemory = 0;
-        try {
-            marksInMemory = this.alloc(half * 2);
-        } catch (e) {
-            // The memory is full. This is when garbage collection is needed the most, so do it slowly.
-            log.warn('wasm: no space for finding garbage', e);
-        }
-        let hasNewStable = false;
-        // Not earlier, because the memory could have grown.
-        const {U8, U32} = this;
-        if (marksInMemory === 0) marks.fill(0);
-        else U8.fill(0, marksInMemory, marksInMemory + count);
-        /** How many values were looked at */
-        let scanned = 0;
-        /**
-         * @param {number} start
-         * @param {number} end
-         * @param {boolean} [isStable]
-         */
-        const markRange = (start, end, isStable = false) => {
-            scanned += (end - start) >>> 3;
-            if (marksInMemory === 0) {
-                this.markSlowly(start, end, isStable ? this.stableMarks : marks);
-                return;
-            }
-            if (isStable && !hasNewStable) {
-                hasNewStable = true;
-                U8.fill(0, marksInMemory + half, marksInMemory + (half * 2));
-            }
-            mark(start, end, isStable ? marksInMemory + half : marksInMemory, count);
-        };
-        for (const memory of this.targets) {
-            if (!memory) continue;
-            markRange(memory.address + L.TARGET_VARIABLES, memory.address + L.TARGET_VARIABLES + memory.layout.used);
-            memory.chunks.forEach((chunk, i) => markRange(chunk, chunk + chunkSize(i)));
-        }
-        const hasStableLists = this.markLists(markRange);
-        for (const script of this.scripts) {
-            if (script === null) continue;
-            const {address} = script;
-            markRange(address + L.SCRIPT_HEADER, address + U32[(address + L.SCRIPT_USED) >>> 2]);
-        }
-        markRange(L.RESULT, L.RESULT + 8);
-        // What follows can make the memory grow.
-        if (marksInMemory !== 0) marks.set(U8.subarray(marksInMemory, marksInMemory + count));
-        if (hasNewStable) {
-            const {stableMarks} = this;
-            const from = marksInMemory + half;
-            for (let i = 0; i < count; i++) stableMarks[i] |= U8[from + i];
-        }
-        if (marksInMemory !== 0) this.free(marksInMemory);
-        if (hasStableLists) {
-            // Four at once
-            const from = new Uint32Array(this.stableMarks.buffer, 0, marks.length >>> 2);
-            const to = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
-            const end = (count + 3) >>> 2;
-            for (let i = 0; i < end; i++) to[i] |= from[i];
-        }
-        for (const handle of this.pinnedHandles) marks[handle] = 1;
+        const {marks, scanned} = this.marker.mark();
 
         this.motion.forgetCostumeNames();
         this.forgetHandles();
@@ -1819,8 +1693,30 @@ class Store {
         }
         this.handlesInJS.length = inJS;
 
-        // Find out which handles and characters are still used. Garbage takes nearly no time here.
         text.startCollection();
+        const liveHandles = this.sweep(marks);
+        const sparse = text.findSparse();
+        if (sparse !== null) this.moveCharacters(sparse, liveHandles);
+        const live = liveHandles.length;
+        text.finishCollection(sparse);
+
+        // The time this takes should be small compared to what was done since the last time.
+        this.stringsMade = 0;
+        // But with a list of 50 million items, that must not mean that a GB of garbage is allowed.
+        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, Math.min(scanned / 2, 500000), scanned / 32);
+        this.textUntilCollection = Math.max(
+            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, live * 64, Math.min(scanned * 16, 2 ** 25), scanned
+        );
+        if (this.runtime.debug) log.info(`wasm: ${live} of ${strings.length} strings are used`);
+    }
+
+    /**
+     * Find out which handles and characters are still used. Garbage takes nearly no time here.
+     * @param {Uint8Array} marks From Marker
+     * @returns {number[]} The handles
+     */
+    sweep (marks) {
+        const {text, U32} = this;
         /** @type {number[]} */
         const ranges = [];
         const table = this.stringTable >>> 2;
@@ -1828,7 +1724,7 @@ class Store {
         const liveHandles = [];
         const groups = new Uint32Array(marks.buffer, 0, marks.length >>> 2);
         // Handles below FIRST_FREE_HANDLE are always in use.
-        for (let handle = count - 1; handle >= L.FIRST_FREE_HANDLE;) {
+        for (let handle = this.strings.length - 1; handle >= L.FIRST_FREE_HANDLE;) {
             const end = handle + 1;
             while (marks[handle] === 0) {
                 // Most of them often are garbage. Handles below FIRST_FREE_HANDLE stop this.
@@ -1848,20 +1744,7 @@ class Store {
         U32[L.FREE_HANDLE >>> 2] = 0;
         U32[L.FREE_HANDLES_END >>> 2] = 0;
         U32[L.FREE_RANGE >>> 2] = 0;
-
-        const sparse = text.findSparse();
-        if (sparse !== null) this.moveCharacters(sparse, liveHandles);
-        const live = liveHandles.length;
-        text.finishCollection(sparse);
-
-        // The time this takes should be small compared to what was done since the last time.
-        this.stringsMade = 0;
-        // But with a list of 50 million items, that must not mean that a GB of garbage is allowed.
-        this.stringsUntilCollection = Math.max(this.minimumGarbage, live, Math.min(scanned / 2, 500000), scanned / 32);
-        this.textUntilCollection = Math.max(
-            MIN_TEXT_UNTIL_COLLECTION, text.bytesUsed, live * 64, Math.min(scanned * 16, 2 ** 25), scanned
-        );
-        if (this.runtime.debug) log.info(`wasm: ${live} of ${count} strings are used`);
+        return liveHandles;
     }
 
     /** Empty the tables that generated code uses to remember things about handles. */

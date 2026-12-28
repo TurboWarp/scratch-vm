@@ -5,7 +5,7 @@ const Variable = require('../../src/engine/variable');
 const Runtime = require('../../src/engine/runtime');
 const {Store} = require('../../src/compiler/wasm/store');
 const L = require('../../src/compiler/wasm/layout');
-const createMarker = require('../../src/compiler/wasm/mark');
+const {createMarker} = require('../../src/compiler/wasm/mark');
 const {getStore} = require('../../src/compiler/wasm');
 const {
     block, variable, changeVariable, addToList, define, call, flag, project
@@ -728,9 +728,9 @@ test('garbage collection remembers what is in long lists that do not change', ()
         store.moveListToWasm(list._address);
     }
     check();
-    assert.strictEqual(store.stableLists.size, 0);
+    assert.strictEqual(store.marker.stableLists.size, 0);
     check();
-    assert.strictEqual(store.stableLists.size, 2);
+    assert.strictEqual(store.marker.stableLists.size, 2);
     check();
 
     // Same as code from noteListItem()
@@ -742,19 +742,19 @@ test('garbage collection remembers what is in long lists that do not change', ()
     const oldHandle = store.U32[(store.U32[header(one) + (L.LIST_DATA >>> 2)] + 40) >>> 2];
     change(one, 5, 'new text');
     check();
-    assert.strictEqual(store.stableLists.size, 1);
+    assert.strictEqual(store.marker.stableLists.size, 1);
     assert.strictEqual(store.strings[oldHandle], null);
     check();
     // It has to stay the same for longer this time
-    assert.strictEqual(store.stableLists.size, 1);
+    assert.strictEqual(store.marker.stableLists.size, 1);
     check();
-    assert.strictEqual(store.stableLists.size, 2);
+    assert.strictEqual(store.marker.stableLists.size, 2);
     // The list is replaced, and there are more handles than before
     two.value = two.expected = words('something else').concat(words('more'));
     store.moveListToWasm(two._address);
     two.expected = two.expected.slice();
     for (let i = 0; i < 4; i++) check();
-    assert.strictEqual(store.stableLists.size, 2);
+    assert.strictEqual(store.marker.stableLists.size, 2);
 });
 
 test('memory of deleted sprites is used again', async () => {
