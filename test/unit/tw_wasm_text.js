@@ -418,6 +418,10 @@ test('finding items', () => {
             store.U32[(header + L.LIST_LENGTH) >>> 2] = length;
             const expected = array.slice(0, length).findIndex(value => Cast.compare(value, item) === 0) + 1;
             same(wasm.listFind(header, item), expected, 'listFind', [item, length, ...array]);
+            // Something else that can be in the same place of the table
+            const other = pick([similar, randomValue])(item);
+            const expectedOther = array.slice(0, length).findIndex(value => Cast.compare(value, other) === 0) + 1;
+            same(wasm.listFind(header, other), expectedOther, 'listFind', [other, length, ...array]);
         }
         store.free(items);
         collectSometimes();

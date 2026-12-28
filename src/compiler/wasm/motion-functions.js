@@ -439,33 +439,6 @@ const functions = {
         }
     },
 
-    // (handle, handle) -> are they identical? Unlike equalText, this cares about upper case.
-    isSameName: {
-        params: [I32, I32], results: [I32],
-        make: (m, f) => {
-            const a = f.local(I32);
-            const b = f.local(I32);
-            const end = f.local(I32);
-            const next = new Label();
-            const length = handle => [stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH)];
-            return [
-                op.get(0), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
-                length(0), length(1), op.i32ne, op.if(VOID, [op.i32(0), op.return]),
-                length(0), op.i32eqz, op.if(VOID, [op.i32(1), op.return]),
-                op.get(1), op.call(m.use('chars')), op.set(b),
-                op.get(0), op.call(m.use('chars')), op.tee(a),
-                length(0), op.i32(1), op.i32shl, op.i32add, op.set(end),
-                op.loop(next, VOID,
-                    op.get(a), op.i32load16u(), op.get(b), op.i32load16u(), op.i32ne,
-                    op.if(VOID, [op.i32(0), op.return]),
-                    op.get(b), op.i32(2), op.i32add, op.set(b),
-                    op.get(a), op.i32(2), op.i32add, op.tee(a), op.get(end), op.i32ltu, op.brIf(next)
-                ),
-                op.i32(1)
-            ];
-        }
-    },
-
     // (target) -> name of its costume, as f64
     costumeName: {
         params: [I32], results: [F64],

@@ -746,6 +746,18 @@ searching('text with the same handle as garbage that was searched for', [
     addToList('log', find(join('wor', join('d', block('operator_add', {NUM1: variable('i'), NUM2: 3})))))
 ], [4, 5, 6]);
 
+// More than what fits into the table, so different text gets the same place there.
+searching('searching for a lot of different text', [
+    setVariable('y', 0), setVariable('steps', 0),
+    block('control_repeat', {TIMES: 1500, SUBSTACK: [
+        changeVariable('steps', 1),
+        changeVariable('y', block('operator_multiply', {
+            NUM1: find(join('wo', join('rd', variable('steps')))), NUM2: variable('steps')
+        }))
+    ]}),
+    addToList('log', variable('y'))
+], Array.from({length: 3}, () => words.reduce((sum, _, i) => sum + (i * (i + 1)), 0)));
+
 searching('searching in lists that change', [
     setVariable('z', 'word19'),
     addToList('log', find(variable('z'))), addToList('words', 'new'), addToList('log', find('new')),
@@ -756,6 +768,14 @@ searching('searching in lists that change', [
     block('data_replaceitemoflist', {INDEX: 5, ITEM: 7}, {LIST: 'words'}),
     addToList('log', find(variable('z'))), addToList('log', find('7')), addToList('log', find(' 7.0'))
 ], Array.from({length: 3}, (_, i) => [20, 21, 5, 0, 22 + i, 0, 20, 5, 5]).flat());
+
+searching('searching for numbers between a lot of equal text', [
+    block('data_deletealloflist', {}, {LIST: 'words'}),
+    block('control_repeat', {TIMES: 6, SUBSTACK: [addToList('words', 'x')]}),
+    block('control_repeat', {TIMES: 6, SUBSTACK: [addToList('words', '')]}),
+    addToList('log', find(3)), addToList('words', ' 3 '), addToList('words', ' 3 '), addToList('log', find(3)),
+    addToList('log', find(0)), addToList('words', 'x'), addToList('words', '0x0'), addToList('log', find(0))
+], Array.from({length: 3}, () => [0, 13, 0, 16]).flat());
 
 const showVariable = name => block('data_showvariable', {}, {VARIABLE: name});
 const hideVariable = name => block('data_hidevariable', {}, {VARIABLE: name});
