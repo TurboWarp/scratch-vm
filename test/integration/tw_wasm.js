@@ -1071,3 +1071,37 @@ same('comparing with many constants', [{
     // 'Stone' and 'stone' twice each, 'STONE BRICKS', 'kELVIN' twice, ' ', 'true' twice, 'Été', 'infinity', and 3 more
     assert.strictEqual(state.targets[0]['list log'].length, 3 * (4 + 1 + 2 + 1 + 2 + 1 + 1 + 3));
 });
+
+for (const start of [1, '2', 0.5, '', -0, 'x', 2 ** 28, -1]) {
+    const multiply = (left, right) => binary('operator_multiply', left, right);
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const get = (value, factor, more) => (
+        addToList('log', item(binary('operator_add', factor ? multiply(value, factor) : multiply(3, value), more)))
+    );
+    same(`indexes in lists of groups: ${JSON.stringify(start)}`, [{
+        variables: {i: 0, j: 0}, lists: {log: [], list: Array.from({length: 40}, (_, i) => i / 2), order: [start, 3, '1', 2.5, 1]}
+    }, {
+        scripts: [
+            define('group %s', ['p'], [
+                get(argument('p'), 3, -2), get(argument('p'), 3, -1), get(argument('p'), '3', 0), get(argument('p'), 0, 1),
+                block('data_replaceitemoflist', {INDEX: multiply(argument('p'), 3), ITEM: variable('j')}, {LIST: 'list'})
+            ], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: 6, SUBSTACK: [
+                changeVariable('i', 1),
+                setVariable('j', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'order'})),
+                get(variable('j'), 4, -3), get(variable('j'), 4, -2),
+                block('control_repeat', {TIMES: 2, SUBSTACK: [get(variable('j'), 4, 1), get(variable('j'), 3, 1)]}),
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    get(variable('j'), 4, 1), changeVariable('j', 1), get(variable('j'), 4, 1)
+                ]}),
+                call('group %s', variable('j')),
+                call('group %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'order'})),
+                get(variable('j'), 4, variable('i')),
+                addToList('log', item(binary('operator_subtract', multiply(variable('j'), 4), multiply(variable('i'), 5))))
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, 6 * (2 + 4 + 6 + 8 + 2));
+    });
+}

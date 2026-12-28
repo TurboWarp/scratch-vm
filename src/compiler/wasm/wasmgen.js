@@ -478,6 +478,24 @@ class WasmGenerator {
 }
 
 /**
+ * Lists often contain groups of items, and then a variable is always multiplied with the same number before it is used as an
+ * index. The product gets a key too.
+ * @param {string} key of a variable or argument
+ * @param {number} factor
+ * @returns {string} Key for VariableState.indexes
+ */
+const productKey = (key, factor) => `${key}\0${factor}`;
+
+/**
+ * @param {string} key from VariableState.indexes
+ * @returns {string} Key of the variable or argument that it depends on
+ */
+const factorlessKey = key => {
+    const end = key.indexOf('\0');
+    return end === -1 ? key : key.substring(0, end);
+};
+
+/**
  * Which variables are in local variables at some point of a function.
  */
 class VariableState {
@@ -492,7 +510,10 @@ class VariableState {
         this.whole = new Set();
         /** @type {Set<string>} Only that one has the current value. */
         this.stale = new Set();
-        /** @type {Set<string>} Variables and arguments with a valid local variable for using them as an index */
+        /**
+         * @type {Set<string>} Variables, arguments and products of them (see productKey) with a valid local variable for using
+         * them as an index
+         */
         this.indexes = new Set();
         /**
          * Variables and arguments with a valid local variable for using them as a number. Only for those that probably are
@@ -524,7 +545,7 @@ class VariableState {
         this.facts.delete(key);
         this.whole.delete(key);
         this.stale.delete(key);
-        this.indexes.delete(key);
+        for (const index of this.indexes) if (factorlessKey(index) === key) this.indexes.delete(index);
         this.numbers.delete(key);
         for (const [input, variables] of this.repeated) if (variables.has(key)) this.repeated.delete(input);
         this.texts.delete(key);
@@ -599,6 +620,9 @@ const powerOfTwo = input => {
     const result = Math.log2(Cast.toNumber(input.inputs.value));
     return Number.isInteger(result) && result >= 1 && result <= 52 ? result : 0;
 };
+
+/** @param {IntermediateInput} input */
+const withoutNumberCast = input => (input.opcode === InputOpcode.CAST_NUMBER ? input.inputs.target : input);
 
 /** @param {import('./facts').Fact|undefined} fact */
 const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
@@ -3177,9 +3201,26 @@ class FunctionGenerator {
             if (typeof local === 'undefined') local = this.func.local(I32);
             this.indexLocals.set(key, local);
         }
-        const variable = this.variables.get(key);
+        const base = factorlessKey(key);
+        const variable = this.variables.get(base);
         const value = variable ? op.get(variable.local) :
-            this.argumentCode[+key.substring(this.argumentPrefix.length)];
+            this.argumentCode[+base.substring(this.argumentPrefix.length)];
+        if (base !== key) {
+            const product = this.temporary(F64);
+            return [
+                value, op.f64(+key.substring(base.length + 1)), op.f64mul, op.set(product),
+                this.toIndex(op.get(product), local)
+            ];
+        }
+        return this.toIndex(value, local);
+    }
+
+    /**
+     * @param {any} value code that leaves f64 and has no effects
+     * @param {number} local
+     * @returns {any} code that sets the local variable to the value, or NO_INDEX if it can't be an index
+     */
+    toIndex (value, local) {
         return [
             value, TO_I32, op.tee(local), op.i32(NO_INDEX),
             op.get(local), op.f64converts, value, op.f64eq,
@@ -3368,6 +3409,29 @@ class FunctionGenerator {
                 const key = isVariable ? variableKey(inputs.variable) : `${this.argumentPrefix}${inputs.index}`;
                 if (!this.state.indexes.has(key)) {
                     if (isVariable) before.push(this.readVariable(inputs.variable), op.drop);
+                    before.push(this.updateIndex(key));
+                    this.state.indexes.add(key);
+                }
+                return op.get(/** @type {number} */ (this.indexLocals.get(key)));
+            }
+            case InputOpcode.OP_MULTIPLY: {
+                const isRight = this.constantOf(withoutNumberCast(inputs.right)) !== null;
+                const [value, constant] = (isRight ? [inputs.left, inputs.right] : [inputs.right, inputs.left])
+                    .map(withoutNumberCast);
+                const factor = this.constantOf(constant);
+                const isVariable = value.opcode === InputOpcode.VAR_GET;
+                if (
+                    !factor || this.constantOf(value) || !(isVariable || value.opcode === InputOpcode.PROCEDURE_ARGUMENT)
+                ) return null;
+                const number = Cast.toNumber(factor.inputs.value);
+                if (!Number.isInteger(number) || number < 2 || number > MAX_INDEX) return null;
+                uncertain++;
+                if (isNegative) isSubtracted = true;
+                const key = productKey(
+                    isVariable ? variableKey(value.inputs.variable) : `${this.argumentPrefix}${value.inputs.index}`, number
+                );
+                if (!this.state.indexes.has(key)) {
+                    if (isVariable) before.push(this.readVariable(value.inputs.variable), op.drop);
                     before.push(this.updateIndex(key));
                     this.state.indexes.add(key);
                 }
@@ -4562,8 +4626,9 @@ class FunctionGenerator {
         if (canKeep) {
             const indexes = this.ownKeys(this.generator.loopAnalysis.indexesIn(nodes, inlined));
             for (const key of new Set([...indexes, ...state.indexes])) {
+                const base = factorlessKey(key);
                 const isArgument = key.startsWith(this.argumentPrefix);
-                if (isArgument || (next.valid.has(key) && !sets.has(key) && !next.whole.has(key))) {
+                if (isArgument || (next.valid.has(base) && !sets.has(base) && !next.whole.has(base))) {
                     next.indexes.add(key);
                 }
             }
