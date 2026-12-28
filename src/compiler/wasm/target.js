@@ -186,6 +186,7 @@ class WasmRenderedTarget extends RenderedTarget {
         I32[(this._address + L.TARGET_COSTUMES) >>> 2] = 0;
         I32[(this._address + L.TARGET_IN_PLACE) >>> 2] = 0;
         I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
+        I32[(this._address + L.TARGET_HULL) >>> 2] = 0;
     }
 
     noteForeignCode () {
@@ -228,6 +229,13 @@ class WasmRenderedTarget extends RenderedTarget {
         if (!this.runtime.wasmStore.motion.isFlushing) {
             this._memory.I32[(this._address + L.TARGET_CAN_STAMP) >>> 2] = 0;
         }
+    }
+
+    /**
+     * Called by scratch-render's Drawable
+     */
+    onHullChanged () {
+        this._memory.I32[(this._address + L.TARGET_HULL) >>> 2] = 0;
     }
 
     /** The Drawable might be somewhere else now. */

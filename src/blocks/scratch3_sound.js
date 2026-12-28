@@ -303,11 +303,44 @@ class Scratch3SoundBlocks {
         this.runtime.requestRedraw();
     }
 
+    /**
+     * @param {Target} target
+     * @returns {boolean} true if the audio engine already has the current volume and effects of the target
+     */
+    _isSynced (target) {
+        const last = target._lastSoundSync;
+        if (
+            !last ||
+            last.soundBank !== target.sprite.soundBank ||
+            last.volume !== target.volume ||
+            this._getSoundState(target).effects !== target.soundEffects
+        ) {
+            return false;
+        }
+        for (const name in target.soundEffects) {
+            if (last.effects[name] !== target.soundEffects[name]) return false;
+        }
+        return true;
+    }
+
     _syncEffectsForTarget (target) {
         if (!target || !target.sprite.soundBank) return;
-        target.soundEffects = this._getSoundState(target).effects;
+        const {soundBank} = target.sprite;
+        const {effects} = this._getSoundState(target);
+        target.soundEffects = effects;
 
-        target.sprite.soundBank.setEffects(target);
+        // Some projects set the same volume and effects thousands of times per second. Sounds that start get the current
+        // values, so there is nothing to do if none of them changed since the last time.
+        if (this._isSynced(target)) return;
+        const last = target._lastSoundSync;
+        if (last && last.soundBank === soundBank) {
+            last.volume = target.volume;
+            Object.assign(last.effects, effects);
+        } else {
+            target._lastSoundSync = {soundBank, volume: target.volume, effects: Object.assign({}, effects)};
+        }
+
+        soundBank.setEffects(target);
     }
 
     clearEffects (args, util) {
@@ -369,5 +402,40 @@ class Scratch3SoundBlocks {
         return args.EFFECT;
     }
 }
+
+const RANGES = Scratch3SoundBlocks.LARGER_EFFECT_RANGE;
+
+/*
+ * Compiled scripts use these to find out whether a block would do nothing except for requesting a redraw, so that they don't
+ * have to run it. They are properties of the functions because extensions and addons can replace those.
+ */
+
+/**
+ * @param {Target} target
+ * @param {number} value The number that is in the block
+ * @returns {boolean}
+ */
+Scratch3SoundBlocks.prototype.setVolume.isSet = function (target, value) {
+    return (
+        // Otherwise the block waits
+        !this.runtime.runtimeOptions.miscLimits &&
+        MathUtil.clamp(value, 0, 100) === target.volume &&
+        this._isSynced(target)
+    );
+};
+
+/**
+ * @param {Target} target
+ * @param {number} value The number that is in the block
+ * @param {{EFFECT: string}} fields
+ * @returns {boolean}
+ */
+Scratch3SoundBlocks.prototype.setEffect.isSet = function (target, value, fields) {
+    if (this.runtime.runtimeOptions.miscLimits || !this._isSynced(target)) return false;
+    const effect = `${fields.EFFECT}`.toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(RANGES, effect)) return false;
+    const {min, max} = RANGES[effect];
+    return target.soundEffects[effect] === MathUtil.clamp(value, min, max);
+};
 
 module.exports = Scratch3SoundBlocks;

@@ -61,6 +61,11 @@ const isPatched = (object, expected) => {
 
 const TARGET_FUNCTIONS = originals(RenderedTarget.prototype, MOVING_FUNCTIONS);
 
+const EDGE_FUNCTIONS = originals(RenderedTarget.prototype, ['isTouchingObject', 'isTouchingEdge', 'getBounds']);
+
+/** How many convex hulls to keep in memory */
+const MAX_HULLS = 500;
+
 const LOOKS_FUNCTIONS = originals(Scratch3LooksBlocks.prototype, [
     '_setCostume',
     'clampEffect',
@@ -130,6 +135,13 @@ class Motion {
         this.fenceShape = new Float64Array(4);
         /** flush() is telling the renderer about changes that are already in memory. */
         this.isFlushing = false;
+        /** WebAssembly can find out whether sprites touch the edge. */
+        this.canFindEdge = false;
+        /**
+         * Convex hulls in memory, see TARGET_HULL. Drawables that look the same share the array, and it never changes.
+         * @type {Map<any, number>}
+         */
+        this.hulls = new Map();
         /** @type {Set<any>} Sprites whose costumes are in memory, as _wasmCostumes */
         this.sprites = new Set();
 
@@ -197,17 +209,23 @@ class Motion {
         if (isMotionPatched || isPenPatched) this.noteForeignCode();
         const canMove = !!renderer && !!motion && !!looks && !isMotionPatched;
         const canFence = canMove && typeof renderer.hasNormalFencing === 'function' && renderer.hasNormalFencing();
+        const canFindEdge = canMove &&
+            typeof renderer.hasNormalBounds === 'function' && renderer.hasNormalBounds() &&
+            !isPatched(RenderedTarget.prototype, EDGE_FUNCTIONS) &&
+            !isPatched(WasmRenderedTarget.prototype, EDGE_FUNCTIONS);
         const canUsePen = canMove && pen !== null && !isPenPatched &&
             typeof renderer.canDrawPenLines === 'function' &&
             renderer.canDrawPenLines(pen._penSkinId);
         if (
             canMove !== this.canMove ||
             canFence !== this.canFence ||
+            canFindEdge !== this.canFindEdge ||
             canUsePen !== this.canUsePen ||
             pen !== this.penExtension
         ) {
             this.canMove = canMove;
             this.canFence = canFence;
+            this.canFindEdge = canFindEdge;
             this.canUsePen = canUsePen;
             this.penExtension = pen;
             this.forgetEverything();
@@ -605,9 +623,18 @@ class Motion {
     watchSites (control, sites) {
         const {startSite, resumeSite} = control;
         control.startSite = (target, index) => {
+            const site = sites[index];
+            if (site.isSet) {
+                const {store} = this;
+                const value = store.F64[L.ARGS >>> 3];
+                // Anything that isn't a number is NaN here.
+                if (value === value && site.isSet(store.targets[store.I32[target >>> 2]].target, value, site.fields)) {
+                    this.runtime.requestRedraw();
+                    return 0;
+                }
+            }
             this.flush();
             const status = startSite(target, index);
-            const site = sites[index];
             if (site.hasRun) {
                 // Blocks that Scratch comes with don't change settings.
                 if (!site.isCore) {
@@ -682,6 +709,51 @@ class Motion {
         }
         I32[(address + L.TARGET_IN_PLACE) >>> 2] = 1;
         return true;
+    }
+
+    /**
+     * Allow WebAssembly to find out whether a target touches the edge if possible. This never calculates a convex hull,
+     * because that has an effect on other blocks. Call flush() before.
+     * @param {any} target
+     * @param {number} address
+     */
+    prepareEdge (target, address) {
+        const {store, runtime, renderer} = this;
+        if (
+            !this.canFindEdge ||
+            !this.prepareSimple(target, address) ||
+            store.I32[(address + L.TARGET_COSTUMES) >>> 2] === 0 ||
+            isPatched(target, EDGE_FUNCTIONS) ||
+            // isTouchingEdge uses the size of the stage, and WebAssembly only knows the one that the renderer has.
+            runtime.stageWidth !== 2 * this.right || runtime.stageHeight !== 2 * this.top
+        ) {
+            return;
+        }
+        const points = renderer.getHull(target.drawableID);
+        if (points === null) return;
+        let hull = this.hulls.get(points);
+        if (typeof hull === 'undefined') {
+            if (this.hulls.size >= MAX_HULLS) this.forgetHulls();
+            hull = store.alloc((points.length + 1) * 16);
+            this.hulls.set(points, hull);
+            const [width, height] = target._drawable._skin.size;
+            const {I32, F64} = store;
+            I32[hull >>> 2] = points.length;
+            points.forEach((point, i) => {
+                // See Drawable._getTransformedHullPoints
+                const to = (hull >>> 3) + ((i + 1) * 2);
+                F64[to] = 0.5 - ((point[0] + 0.5) / width);
+                F64[to + 1] = ((point[1] + 0.5) / height) - 0.5;
+            });
+        }
+        store.I32[(address + L.TARGET_HULL) >>> 2] = hull;
+    }
+
+    forgetHulls () {
+        const {store} = this;
+        for (const memory of store.targets) if (memory) store.I32[(memory.address + L.TARGET_HULL) >>> 2] = 0;
+        for (const hull of this.hulls.values()) store.free(hull);
+        this.hulls.clear();
     }
 
     /**
@@ -859,6 +931,18 @@ const helpers = {
             return 0;
         }
     },
+    // Is it touching the edge? WebAssembly might be able to find that out next time.
+    touchingEdgeSlow: {
+        params: 'i', result: 'i',
+        make: ({store, target}) => T => {
+            const {motion} = store;
+            motion.flush();
+            const self = target(T);
+            const result = self.isTouchingObject('_edge_');
+            motion.prepareEdge(self, T);
+            return result ? 1 : 0;
+        }
+    },
     // Returns 0 if it was done, 1 if WebAssembly can do it now.
     moveStepsSlow: {
         params: 'if', result: 'i',
@@ -871,16 +955,15 @@ const helpers = {
             return 0;
         }
     },
-    // The first half of _moveSteps
-    turned: {
-        params: 'i', result: '',
-        make: ({store}) => T => {
+    // The first half of _moveSteps. Browsers don't agree on the last bits of these, so WebAssembly can't calculate them.
+    calculateTurn: {
+        params: 'if', result: '',
+        make: ({store}) => (turn, direction) => {
             const {F64} = store;
-            const direction = F64[(T + L.TARGET_DIRECTION) >>> 3];
             const radians = (90 - direction) * Math.PI / 180;
-            F64[(T + L.TARGET_TURNED) >>> 3] = direction;
-            F64[(T + L.TARGET_COS) >>> 3] = Math.cos(radians);
-            F64[(T + L.TARGET_SIN) >>> 3] = Math.sin(radians);
+            F64[turn >>> 3] = direction;
+            F64[(turn + 8) >>> 3] = Math.cos(radians);
+            F64[(turn + 16) >>> 3] = Math.sin(radians);
         }
     },
 
@@ -1091,5 +1174,6 @@ module.exports = {
     LEGACY_CHANGE,
     LEGACY_SHADE,
     EFFECTS,
+    SHAPE_EFFECTS,
     helpers
 };

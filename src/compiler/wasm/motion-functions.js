@@ -1,9 +1,9 @@
 // @ts-check
 
 const {StackOpcode, InputOpcode} = require('../enums');
-const {I32, F64, VOID, Label, op} = require('./encoder');
+const {I32, I64, F64, VOID, Label, op} = require('./encoder');
 const {lowWord, highWord, boxString, stringEntry, storeArg} = require('./values');
-const {PEN_PARAMS, EFFECTS, LEGACY_CHANGE, LEGACY_SHADE} = require('./motion');
+const {PEN_PARAMS, EFFECTS, SHAPE_EFFECTS, LEGACY_CHANGE, LEGACY_SHADE} = require('./motion');
 const L = require('./layout');
 
 /**
@@ -36,6 +36,11 @@ const canBeFenced = size => [
     self, op.f64load(L.TARGET_Y), op.f64abs, op.f64(1e6), op.f64le, op.i32and
 ];
 
+/** Changes after which the Drawable has another convex hull */
+const HULL_CHANGES = (
+    L.DIRTY_COSTUME | L.DIRTY_SHAPE | L.DIRTY_VISIBLE | L.DIRTY_CLEARED | (L.DIRTY_EFFECT * SHAPE_EFFECTS)
+);
+
 const requestRedraw = [op.i32(0), op.i32(1), op.i32store(L.REDRAW)];
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: any) => any}>} */
@@ -55,6 +60,8 @@ const functions = {
                     self, op.i32load(L.TARGET_VISIBLE),
                     op.if(VOID, requestRedraw)
                 ]),
+                op.get(1), op.i32(HULL_CHANGES), op.i32and,
+                op.if(VOID, [self, op.i32(0), op.i32store(L.TARGET_HULL)]),
                 self, op.get(dirty), op.get(1), op.i32or, op.i32store(L.TARGET_DIRTY)
             ];
         }
@@ -307,6 +314,92 @@ const functions = {
                 op.f64add, op.f64store(L.FENCE_Y),
                 self, op.i32(1), op.i32store(L.FENCE_READY),
                 op.i32(1)
+            ];
+        }
+    },
+
+    // (target) -> whether it is touching the edge, like RenderedTarget.isTouchingEdge
+    touchingEdge: {
+        params: [I32], results: [I32],
+        make: (m, f) => {
+            const hull = f.local(I32);
+            const end = f.local(I32);
+            const costume = f.local(I32);
+            const style = f.local(I32);
+            const scaleX = f.local(F64);
+            const scaleY = f.local(F64);
+            const cos = f.local(F64);
+            const sin = f.local(F64);
+            const centerX = f.local(F64);
+            const centerY = f.local(F64);
+            const x = f.local(F64);
+            const y = f.local(F64);
+            const pointX = f.local(F64);
+            const pointY = f.local(F64);
+            // How far away something is from the middle of the stage at most
+            const farX = f.local(F64);
+            const farY = f.local(F64);
+            const outside = f.local(F64);
+            const margin = f.local(F64);
+            const next = new Label();
+            const slow = new Label();
+            const drawn = property => [
+                op.i32(0), op.i32load(L.HIGH_QUALITY),
+                op.if(F64, [self, op.f64load(property)], [self, op.f64load(property), op.call(m.use('round'))])
+            ];
+            const inCostume = (property, scale) => [op.get(costume), op.f64load(property), op.get(scale), op.f64mul];
+            return [
+                op.block(slow, VOID,
+                    self, op.i32load(L.TARGET_HULL), op.tee(hull), op.i32eqz, op.brIf(slow),
+
+                    // RenderedTarget._getRenderedDirectionAndScale
+                    self, op.i32load(L.TARGET_ROTATION_STYLE), op.set(style),
+                    self, op.f64load(L.TARGET_SIZE), op.f64(100), op.f64div, op.tee(scaleX), op.set(scaleY),
+                    op.get(style),
+                    op.if(VOID, [
+                        op.get(style), op.i32(L.ROTATION_LEFT_RIGHT), op.i32eq,
+                        self, op.f64load(L.TARGET_DIRECTION), op.f64(0), op.f64lt, op.i32and,
+                        op.if(VOID, [op.get(scaleX), op.f64neg, op.set(scaleX)]),
+                        op.f64(-1), op.set(cos)
+                    ], [
+                        self, op.f64load(L.TARGET_TURNED), self, op.f64load(L.TARGET_DIRECTION), op.f64ne,
+                        op.if(VOID, [self, op.call(m.use('turn'))]),
+                        // Drawables turn by 270 - direction, and "move steps" uses 90 - direction.
+                        self, op.f64load(L.TARGET_COS), op.f64neg, op.set(cos),
+                        self, op.f64load(L.TARGET_SIN), op.f64neg, op.set(sin)
+                    ]),
+
+                    // Drawable._updateSkinScale
+                    self, op.call(m.use('costume')), op.set(costume),
+                    inCostume(L.COSTUME_X, scaleX), op.set(centerX),
+                    inCostume(L.COSTUME_Y, scaleY), op.f64neg, op.set(centerY),
+                    inCostume(L.COSTUME_WIDTH, scaleX), op.set(scaleX),
+                    inCostume(L.COSTUME_HEIGHT, scaleY), op.set(scaleY),
+                    drawn(L.TARGET_X), op.set(x),
+                    drawn(L.TARGET_Y), op.set(y),
+
+                    op.get(hull), op.get(hull), op.i32load(), op.i32(4), op.i32shl, op.i32add, op.set(end),
+                    op.loop(next, VOID,
+                        op.get(hull), op.f64load(16), op.get(scaleX), op.f64mul, op.get(centerX), op.f64add, op.set(pointX),
+                        op.get(hull), op.f64load(24), op.get(scaleY), op.f64mul, op.get(centerY), op.f64add, op.set(pointY),
+                        op.get(pointX), op.get(cos), op.f64mul, op.get(pointY), op.get(sin), op.f64mul, op.f64sub,
+                        op.get(x), op.f64add, op.f64abs, op.get(farX), op.f64max, op.set(farX),
+                        op.get(pointX), op.get(sin), op.f64mul, op.get(pointY), op.get(cos), op.f64mul, op.f64add,
+                        op.get(y), op.f64add, op.f64abs, op.get(farY), op.f64max, op.set(farY),
+                        op.get(hull), op.i32(16), op.i32add, op.tee(hull), op.get(end), op.i32ltu, op.brIf(next)
+                    ),
+
+                    op.get(farX), op.i32(0), op.f64load(L.STAGE_RIGHT), op.f64sub,
+                    op.get(farY), op.i32(0), op.f64load(L.STAGE_TOP), op.f64sub, op.f64max, op.set(outside),
+                    // Drawables have 32 bit floats, so JavaScript has to decide if it is close.
+                    op.get(scaleX), op.f64abs, op.get(scaleY), op.f64abs, op.f64add, op.get(centerX), op.f64abs, op.f64add,
+                    op.get(centerY), op.f64abs, op.f64add, op.get(x), op.f64abs, op.f64add, op.get(y), op.f64abs, op.f64add,
+                    op.f64(1e-5), op.f64mul, op.f64(0.01), op.f64add, op.set(margin),
+                    // This also is false if something is NaN.
+                    op.get(outside), op.f64abs, op.get(margin), op.f64gt, op.get(margin), op.f64(1), op.f64lt, op.i32and,
+                    op.if(VOID, [op.get(outside), op.f64(0), op.f64gt, op.return])
+                ),
+                self, op.call(m.js('touchingEdgeSlow'))
             ];
         }
     },
@@ -642,6 +735,27 @@ const functions = {
         ]
     },
 
+    // (target): make TARGET_COS and TARGET_SIN right for its direction
+    turn: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const direction = f.local(F64);
+            const bits = f.local(I64);
+            const turn = f.local(I32);
+            return [
+                self, op.f64load(L.TARGET_DIRECTION), op.tee(direction), op.i64reinterpret, op.tee(bits), op.i32wrap,
+                op.get(bits), op.i64(32n), op.i64shru, op.i32wrap, op.i32xor,
+                op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.TURNS_COUNT)), op.i32shru,
+                op.i32(5), op.i32shl, op.i32(L.TURNS), op.i32add, op.set(turn),
+                op.get(turn), op.f64load(), op.get(direction), op.f64ne,
+                op.ifUnlikely(VOID, [op.get(turn), op.get(direction), op.call(m.js('calculateTurn'))]),
+                self, op.get(direction), op.f64store(L.TARGET_TURNED),
+                self, op.get(turn), op.f64load(8), op.f64store(L.TARGET_COS),
+                self, op.get(turn), op.f64load(16), op.f64store(L.TARGET_SIN)
+            ];
+        }
+    },
+
     // Scratch3MotionBlocks._moveSteps
     moveSteps: {
         params: [I32, F64], results: [],
@@ -651,7 +765,7 @@ const functions = {
                 self, op.get(1), op.call(m.js('moveStepsSlow')), op.i32eqz, op.if(VOID, op.return)
             ]),
             self, op.f64load(L.TARGET_TURNED), self, op.f64load(L.TARGET_DIRECTION), op.f64ne,
-            op.if(VOID, [self, op.call(m.js('turned'))]),
+            op.ifUnlikely(VOID, [self, op.call(m.use('turn'))]),
             self,
             self, op.f64load(L.TARGET_X), op.get(1), self, op.f64load(L.TARGET_COS), op.f64mul, op.f64add,
             self, op.f64load(L.TARGET_Y), op.get(1), self, op.f64load(L.TARGET_SIN), op.f64mul, op.f64add,

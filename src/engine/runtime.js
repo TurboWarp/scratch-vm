@@ -1022,8 +1022,11 @@ class Runtime extends EventEmitter {
                     const packagePrimitives = packageObject.getPrimitives();
                     for (const op in packagePrimitives) {
                         if (Object.prototype.hasOwnProperty.call(packagePrimitives, op)) {
-                            this._primitives[op] =
-                                packagePrimitives[op].bind(packageObject);
+                            const primitive = packagePrimitives[op].bind(packageObject);
+                            // See the end of scratch3_sound.js
+                            const {isSet} = packagePrimitives[op];
+                            if (isSet) primitive.isSet = isSet.bind(packageObject);
+                            this._primitives[op] = primitive;
                         }
                     }
                 }

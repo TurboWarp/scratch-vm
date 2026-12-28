@@ -1163,3 +1163,47 @@ same('arguments that are the text "last"', [{
     assert.deepStrictEqual(state.targets[0]['list deleted'], [1, 2]);
     assert.deepStrictEqual(state.targets[0]['list log'], ['x']);
 });
+
+for (const miscLimits of [false, true]) {
+    test(`sound blocks that change nothing, ${miscLimits ? 'with' : 'without'} limits`, async () => {
+        const setVolume = value => block('sound_setvolumeto', {VOLUME: value});
+        const setEffect = (effect, value) => block('sound_seteffectto', {VALUE: value}, {EFFECT: effect});
+        const json = project([{variables: {i: 0, volume: ''}}, {
+            scripts: [[
+                flag(), block('control_forever', {SUBSTACK: [
+                    changeVariable('i', 1),
+                    setVolume(150), setVolume('100'), setVolume(100), setVolume('abc'), setVolume(0),
+                    setVolume(block('operator_mathop', {NUM: variable('i')}, {OPERATOR: 'floor'})), setVolume(variable('i')),
+                    setEffect('PITCH', 5000), setEffect('PITCH', 1000), setEffect('pitch', 360), setEffect('PAN', -100),
+                    setEffect('PAN', block('operator_multiply', {NUM1: variable('i'), NUM2: -100})),
+                    setEffect('constructor', 5), setEffect('PITCH', block('operator_divide', {NUM1: 0, NUM2: 0})),
+                    setVariable('volume', block('operator_join', {
+                        STRING1: variable('volume'), STRING2: block('sound_volume')
+                    }))
+                ]})
+            ]]
+        }]);
+        const seen = new Map();
+        const beforeFrame = (vm, frame) => {
+            if (!seen.has(vm)) {
+                const calls = [];
+                seen.set(vm, calls);
+                vm.setRuntimeOptions({miscLimits});
+                for (const {sprite} of vm.runtime.targets) {
+                    sprite.soundBank = {
+                        setEffects: ({volume, soundEffects}) => calls.push([volume, soundEffects.pitch, soundEffects.pan]),
+                        stopAllSounds: () => {}
+                    };
+                }
+            }
+            seen.get(vm).push([frame, vm.runtime.redrawRequested]);
+            // Something else changes the volume.
+            if (frame === 7) vm.runtime.targets[1].volume = 12;
+        };
+        const result = await compare(json, {frames: 40, passes: 3, beforeFrame, mustUseWasm: true});
+        assert.strictEqual(result.difference, null);
+        const [js, wasm] = [...seen.values()];
+        assert.deepStrictEqual(wasm, js);
+        assert(js.length > 50);
+    });
+}

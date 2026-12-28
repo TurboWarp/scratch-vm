@@ -750,6 +750,10 @@ const createImports = (store, generator) => {
         if (site.kind === 'compat') {
             site.blockFunction = store.runtime.getOpcodeFunction(site.opcode);
             site.isCore = CORE_BLOCKS.test(site.opcode);
+            // See the end of scratch3_sound.js
+            site.isSet = (
+                site.isCore && site.names.length === 1 && site.blockFunction && site.blockFunction.isSet
+            ) || null;
         }
     }
     const env = createEnvironment(store, sites);
