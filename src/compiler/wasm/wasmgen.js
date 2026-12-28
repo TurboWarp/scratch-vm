@@ -3044,7 +3044,7 @@ class FunctionGenerator {
      */
     storedValue (input, use, code = null) {
         const {textUses} = this.generator;
-        if (use === null || textUses.text.has(use)) return code || this.value(input);
+        if (use === null || textUses.text.has(use) || !textUses.calculated.has(use)) return code || this.value(input);
         const canBeFraction = !textUses.fractions.has(use);
         switch (input.opcode) {
         case InputOpcode.VAR_GET:
