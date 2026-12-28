@@ -478,6 +478,8 @@ module.exports = {
     /** i32: address of u8 for the pixel 0, 0 of the stage in the mask, and how many pixels are in a row */
     TOUCHING_SPRITE_ORIGIN: 12,
     TOUCHING_SPRITE_WIDTH: 16,
+    /** i32: how many questions were answered with the mask since JavaScript set this to 0 */
+    TOUCHING_SPRITE_ANSWERS: 20,
     /** f64[4]: left, right, bottom, top. Nothing is touched outside of these. */
     TOUCHING_SPRITE_BOUNDS: 24,
     TOUCHING_SPRITE_SIZE: 56,

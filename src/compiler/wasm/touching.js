@@ -29,6 +29,12 @@ const MAX_PAUSE = 1024;
 /** Make a mask after this many questions by the same sprite while the others didn't change. */
 const MIN_QUESTIONS = 16;
 
+/** If masks were only good for less answers than this each time, wait longer before trying again. */
+const MIN_ANSWERS = 2;
+
+/** How often that has to happen */
+const MAX_USELESS = 4;
+
 /** How many bytes of masks to have */
 const MAX_MASKS = 8 * 1024 * 1024;
 
@@ -53,6 +59,9 @@ const ASK = 3;
  * @property {number} nextPause
  * @property {any} asker The target that asked the last time WebAssembly didn't know the answer
  * @property {number} questions How many times it did that while the mask stayed the same
+ * @property {number} maskPause Don't use a mask for this many of these questions
+ * @property {number} nextMaskPause
+ * @property {number} useless How many times in a row a mask was good for only a few answers
  * @property {any} mask What scratch-render uses. It belongs to other drawables if maskVersion isn't its version.
  * @property {number} maskVersion
  * @property {number} pixels Address of the copy, 0 if there is none
@@ -68,6 +77,8 @@ class SpriteTouching {
         this.sprites = [];
         /** @type {Map<string, number>} Indexes in there */
         this.indexes = new Map();
+        /** Whether any script asks about sprites or the mouse */
+        this.isUsed = false;
         /** Whether the renderer answers questions in the way that we know. Set by Motion.checkFunctions(). */
         this.isUsual = false;
         /** Length of all masks */
@@ -85,10 +96,11 @@ class SpriteTouching {
             const address = this.store.alloc(L.TOUCHING_SPRITE_SIZE);
             this.store.I32[(address + L.TOUCHING_SPRITE_COUNT) >>> 2] = -1;
             this.store.I32[(address + L.TOUCHING_SPRITE_STATE) >>> 2] = 0;
+            this.store.I32[(address + L.TOUCHING_SPRITE_ANSWERS) >>> 2] = 0;
             index = this.sprites.length;
             this.sprites.push({
                 name, address, sprite: null, list: 0, capacity: 0, pause: 0, nextPause: MIN_PAUSE,
-                asker: null, questions: 0, mask: null, maskVersion: 0, pixels: 0, pixelsLength: 0, hasPixels: false
+                asker: null, questions: 0, maskPause: 0, nextMaskPause: MIN_QUESTIONS, useless: 0, mask: null, maskVersion: 0, pixels: 0, pixelsLength: 0, hasPixels: false
             });
             this.indexes.set(name, index);
         }
@@ -194,6 +206,10 @@ class SpriteTouching {
         const {renderer} = store.runtime;
         // Its own place would be in the mask otherwise.
         if (entry.sprite === target.sprite || typeof renderer.getTouchingMask !== 'function') return;
+        if (entry.maskPause > 0) {
+            entry.maskPause--;
+            return;
+        }
         const state = renderer.getTouchingMask(target.drawableID);
         if (state === null) return;
         const {mask, shape} = state;
@@ -211,6 +227,7 @@ class SpriteTouching {
             entry.questions++;
             return;
         }
+        if (!this.isMaskUseful(entry)) return;
         if (renderer !== touching.renderer) {
             // We would not know about changes. So this works the next time.
             touching.connect(renderer);
@@ -219,6 +236,25 @@ class SpriteTouching {
         if (!entry.hasPixels && !this.startMask(entry)) return;
         if (!touching.shape.prepare(address, target, shape, renderer, true)) return;
         store.I32[(entry.address + L.TOUCHING_SPRITE_STATE) >>> 2] = store.I32[L.TOUCHING_STATE >>> 2];
+    }
+
+    /**
+     * Some sprites always move together with others, or only ask once per frame.
+     * @param {TouchingSprite} entry Its mask can be used soon.
+     * @returns {boolean} false if it's better to wait
+     */
+    isMaskUseful (entry) {
+        const answers = (entry.address + L.TOUCHING_SPRITE_ANSWERS) >>> 2;
+        if (this.store.I32[answers] >= MIN_ANSWERS) {
+            entry.useless = 0;
+            entry.nextMaskPause = MIN_QUESTIONS;
+        } else if (++entry.useless > MAX_USELESS) {
+            entry.useless = 0;
+            entry.maskPause = entry.nextMaskPause;
+            entry.nextMaskPause = Math.min(entry.nextMaskPause * 2, MAX_PAUSE);
+        }
+        this.store.I32[answers] = 0;
+        return entry.maskPause === 0;
     }
 
     /**
@@ -352,15 +388,16 @@ class SpriteTouching {
     /**
      * @param {any} target
      * @param {number} address
+     * @param {boolean} isReady true if WebAssembly knew where both are, but they are close
      * @returns {boolean} Whether the target touches the mouse
      */
-    askMouse (target, address) {
+    askMouse (target, address, isReady) {
         const {store} = this;
         const {motion, runtime} = store;
         motion.flush();
         const result = target.isTouchingObject('_mouse_');
         const {mouse} = runtime.ioDevices;
-        if (this.isUsual && mouse && this.prepareTarget(target, address)) {
+        if (this.isUsual && !isReady && mouse && this.prepareTarget(target, address)) {
             const bounds = runtime.renderer.clientSpaceToScratchBounds(mouse.getClientX(), mouse.getClientY());
             const {F64} = store;
             F64[L.MOUSE_BOX >>> 3] = (bounds.left + bounds.right) / 2;
@@ -417,6 +454,8 @@ const lookAtMask = (m, f, useBoxes) => {
         bound(top, 24, op.f64min),
         op.get(left), op.get(right), op.f64gt, op.get(bottom), op.get(top), op.f64gt, op.i32or,
         op.if(VOID, [op.i32(0), op.return]),
+        op.get(1), op.get(1), op.i32load(L.TOUCHING_SPRITE_ANSWERS), op.i32(1), op.i32add,
+        op.i32store(L.TOUCHING_SPRITE_ANSWERS),
         place.findInverse,
         op.get(left), op.i32truncs, op.set(firstColumn),
         op.get(right), op.i32truncs, op.set(lastColumn),
@@ -547,7 +586,8 @@ const functions = {
     // (target) -> 0 or 1
     touchingMouse: {
         params: [I32], results: [I32],
-        make: m => {
+        make: (m, f) => {
+            const isReady = f.local(I32);
             const isFar = (box, property, middle, half) => [
                 drawnPosition(m, property), self, op.f64load(middle), op.f64add,
                 op.i32(0), op.f64load(L.MOUSE_BOX + box), op.f64sub, op.f64abs,
@@ -561,10 +601,11 @@ const functions = {
                     op.if(VOID, [
                         isFar(0, L.TARGET_X, L.FENCE_X, L.FENCE_WIDTH),
                         isFar(8, L.TARGET_Y, L.FENCE_Y, L.FENCE_HEIGHT), op.i32or,
-                        op.if(VOID, [op.i32(0), op.return])
+                        op.if(VOID, [op.i32(0), op.return]),
+                        op.i32(1), op.set(isReady)
                     ])
                 ]),
-                self, op.call(m.js('touchingMouseSlow'))
+                self, op.get(isReady), op.call(m.js('touchingMouseSlow'))
             ];
         }
     }
@@ -583,9 +624,10 @@ const helpers = {
         params: 'iii', result: 'i',
         make: ({store}) => (index, x, y) => store.spriteTouching.lookAt(index, x, y)
     },
+    // (target, whether WebAssembly knew enough) -> 0 or 1
     touchingMouseSlow: {
-        params: 'i', result: 'i',
-        make: ({store, target}) => T => (store.spriteTouching.askMouse(target(T), T) ? 1 : 0)
+        params: 'ii', result: 'i',
+        make: ({store, target}) => (T, isReady) => (store.spriteTouching.askMouse(target(T), T, isReady !== 0) ? 1 : 0)
     }
 };
 
@@ -598,6 +640,7 @@ const helpers = {
 const compileTouching = (generator, object) => {
     const name = `${object.inputs.value}`;
     if (name === '_edge_') return [self, op.call(generator.use('touchingEdge'))];
+    generator.store.spriteTouching.isUsed = true;
     if (name === '_mouse_') return [self, op.call(generator.use('touchingMouse'))];
     const touching = generator.store.spriteTouching;
     const index = touching.getIndex(name);
