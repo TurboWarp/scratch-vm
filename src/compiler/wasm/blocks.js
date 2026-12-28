@@ -267,20 +267,21 @@ const stacked = {
     [StackOpcode.VAR_HIDE]: showMonitor('variable', false),
     [StackOpcode.VAR_SHOW]: showMonitor('variable', true),
 
+    // The renderer doesn't need to know where sprites are to change their order.
     [StackOpcode.LOOKS_LAYER_BACKWARD]: {
-        args: [['layers', 'n']], notStage: true,
+        args: [['layers', 'n']], notStage: true, ignoresMotion: true,
         make: ({target}) => (T, layers) => target(T).goBackwardLayers(layers)
     },
     [StackOpcode.LOOKS_LAYER_FORWARD]: {
-        args: [['layers', 'n']], notStage: true,
+        args: [['layers', 'n']], notStage: true, ignoresMotion: true,
         make: ({target}) => (T, layers) => target(T).goForwardLayers(layers)
     },
     [StackOpcode.LOOKS_LAYER_BACK]: {
-        notStage: true,
+        notStage: true, ignoresMotion: true,
         make: ({target}) => T => target(T).goToBack()
     },
     [StackOpcode.LOOKS_LAYER_FRONT]: {
-        notStage: true,
+        notStage: true, ignoresMotion: true,
         make: ({target}) => T => target(T).goToFront()
     },
     [StackOpcode.LOOKS_EFFECT_CLEAR]: {
