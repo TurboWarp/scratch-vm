@@ -28,6 +28,8 @@ class Usage {
         this.indexes = new Set();
         /** @type {Set<string>} Variables that have to be converted to numbers */
         this.numbers = new Set();
+        /** @type {Set<string>} Variables whose letters or length are used */
+        this.texts = new Set();
     }
 
     /** @param {Usage} other */
@@ -37,11 +39,13 @@ class Usage {
         for (const i of other.calls) this.calls.push(i);
         for (const i of other.indexes) this.indexes.add(i);
         for (const i of other.numbers) this.numbers.add(i);
+        for (const i of other.texts) this.texts.add(i);
     }
 
     isEmpty () {
         return (
-            this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0 && this.numbers.size === 0
+            this.assignments.length === 0 && this.calls.length === 0 && this.indexes.size === 0 &&
+            this.numbers.size === 0 && this.texts.size === 0
         );
     }
 }
@@ -58,6 +62,9 @@ const keyOf = input => {
     if (input.opcode === InputOpcode.PROCEDURE_ARGUMENT) return `argument:${input.inputs.index}`;
     return null;
 };
+
+/** @param {any} input */
+const withoutStringCast = input => (input.opcode === InputOpcode.CAST_STRING ? input.inputs.target : input);
 
 /**
  * @param {any} input Used as an index
@@ -236,6 +243,13 @@ class LoopAnalysis {
             if (key) result.numbers.add(key);
             break;
         }
+        case InputOpcode.OP_LETTER_OF:
+        case InputOpcode.OP_CONTAINS:
+        case InputOpcode.OP_LENGTH: {
+            const key = keyOf(withoutStringCast(inputs.string));
+            if (key) result.texts.add(key);
+            break;
+        }
         case InputOpcode.LIST_GET:
         case StackOpcode.LIST_REPLACE:
             addIndexes(inputs.index, result.indexes);
@@ -326,6 +340,19 @@ class LoopAnalysis {
         const result = new Set();
         for (const {variant, usage} of this.collect(nodes, inlined)) {
             for (const key of usage.numbers) if (variant === null || !key.startsWith('argument:')) result.add(key);
+        }
+        return result;
+    }
+
+    /**
+     * @param {any[]} nodes Everything that runs in the loop
+     * @param {Set<string>} inlined Custom blocks that are written into the loop
+     * @returns {Set<string>} Variables and arguments whose letters or length are used
+     */
+    textsIn (nodes, inlined) {
+        const result = new Set();
+        for (const {variant, usage} of this.collect(nodes, inlined)) {
+            for (const key of usage.texts) if (variant === null || !key.startsWith('argument:')) result.add(key);
         }
         return result;
     }
@@ -438,5 +465,6 @@ class LoopAnalysis {
 
 module.exports = {
     LoopAnalysis,
-    isAppending
+    isAppending,
+    withoutStringCast
 };

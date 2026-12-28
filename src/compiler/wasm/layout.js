@@ -160,7 +160,14 @@ module.exports = {
     SEARCHES_COUNT: 512,
     /** i32: last number used as LIST_SEARCHES */
     LAST_SEARCHES: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16),
-    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16) + 16,
+    /**
+     * {i32 handle, unused, i64[2] bits}[LETTER_SETS_COUNT]: which ASCII characters are in short text that something looks
+     * for letters in, for example separators. If there is nothing, it is right for the handle 0. For the string with the handle n it
+     * can only be at n % LETTER_SETS_COUNT.
+     */
+    LETTER_SETS: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16) + 16,
+    LETTER_SETS_COUNT: 16,
+    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16) + 16 + (16 * 32),
 
     // Something that a sprite can touch
     /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */
@@ -228,8 +235,8 @@ module.exports = {
     STRING_IS_NUMBER: 8,
     /** JavaScript has this string too (store.strings), so its characters must not change */
     STRING_IN_JS: 16,
-    /** This string is in SEARCHES, so its characters must not change */
-    STRING_IN_SEARCHES: 32,
+    /** This string is in SEARCHES or LETTER_SETS, so its characters must not change */
+    STRING_IS_REMEMBERED: 32,
 
     // The first string table entry of a range of unused handles
     /** i32 */

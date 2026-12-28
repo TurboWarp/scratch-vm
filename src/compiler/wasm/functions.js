@@ -910,7 +910,7 @@ const functions = {
                 op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
                 op.if(VOID, [
                     stringEntry(lowWord(op.get(1))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
-                    op.i32(L.STRING_IN_SEARCHES), op.i32or, op.i32store(L.STRING_FLAGS)
+                    op.i32(L.STRING_IS_REMEMBERED), op.i32or, op.i32store(L.STRING_FLAGS)
                 ]),
                 op.get(result)
             ];
