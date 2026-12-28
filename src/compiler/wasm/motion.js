@@ -214,8 +214,9 @@ class Motion {
             typeof renderer.hasNormalBounds === 'function' && renderer.hasNormalBounds() &&
             !isPatched(RenderedTarget.prototype, EDGE_FUNCTIONS) &&
             !isPatched(WasmRenderedTarget.prototype, EDGE_FUNCTIONS);
-        this.store.spriteTouching.setUsual(
-            canMove && typeof renderer.hasNormalTouching === 'function' && renderer.hasNormalTouching() &&
+        const {spriteTouching} = this.store;
+        spriteTouching.setUsual(
+            spriteTouching.isUsed && canMove && typeof renderer.hasNormalTouching === 'function' && renderer.hasNormalTouching() &&
             !isPatched(RenderedTarget.prototype, TOUCHING_FUNCTIONS) && WasmRenderedTarget.hasNormalTouching() &&
             !Object.prototype.hasOwnProperty.call(runtime, 'getSpriteTargetByName')
         );
