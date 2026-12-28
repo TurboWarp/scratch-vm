@@ -210,6 +210,23 @@ class TargetMemory {
  * CopiedVariables
  */
 
+/**
+ * This is a function by itself so that browsers optimize it early.
+ * @param {any[]} array
+ * @param {Float64Array} to
+ * @param {number} start Where to write
+ * @returns {number} How many items at the start of the array are numbers. Only these are written.
+ */
+const copyNumbers = (array, to, start) => {
+    const {length} = array;
+    for (let i = 0; i < length; i++) {
+        const value = array[i];
+        if (typeof value !== 'number' || value !== value) return i;
+        to[start + i] = value;
+    }
+    return length;
+};
+
 class Store {
     constructor (runtime) {
         this.runtime = runtime;
@@ -872,11 +889,13 @@ class Store {
         const array = Array.isArray(variable._array) ? variable._array : [];
         const length = array.length;
         const base = this.alloc(Math.max(length, 3) * 8);
-        const spelling = this.findSpelling(variable, array);
+        // Most lists only have numbers, and some have millions of them.
+        const numbers = copyNumbers(array, this.F64, base >>> 3);
+        const spelling = numbers === length ? null : this.findSpelling(variable, array);
         // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
         /** @type {Map<string, number>} */
         const known = new Map();
-        for (let i = 0; i < length; i++) {
+        for (let i = numbers; i < length; i++) {
             const value = array[i];
             const address = base + (i * 8);
             if (typeof value === 'number' && value === value) {
