@@ -12,6 +12,7 @@
 const VirtualMachine = require('../../src/virtual-machine');
 const jsexecute = require('../../src/compiler/jsexecute');
 const BlockType = require('../../src/extension-support/block-type');
+const vmLog = require('../../src/util/log');
 
 // ---- Making projects ----
 
@@ -374,9 +375,31 @@ const readTarget = target => {
  * @property {number} [stuckBudget] How often they look at the time.
  * @property {(store: any) => void} [prepareStore] Change something before the first script gets compiled
  * @property {(vm: any, frame: number) => void} [beforeFrame]
- * @property {boolean} [mustUseWasm] Complain about scripts compiled to JavaScript
+ * @property {boolean} [mustUseWasm] Complain about scripts that are compiled to JavaScript because WebAssembly doesn't
+ *   support something. Mistakes like invalid modules are always reported.
  * @property {number} [maximumListLength] Stop when a list gets longer than this
  */
+
+/**
+ * Scripts that can't be compiled to WebAssembly run as JavaScript, so without this, tests would not notice mistakes.
+ * @param {boolean} mustUseWasm
+ * @returns {{problems: string[], stop: () => void}}
+ */
+const watchLog = mustUseWasm => {
+    const problems = [];
+    const old = {};
+    for (const level of ['error', 'warn', 'info']) {
+        old[level] = vmLog[level];
+        vmLog[level] = (...args) => {
+            const isProblem = level !== 'info' || mustUseWasm;
+            if (isProblem && String(args[0]).startsWith('wasm: compiling to JavaScript instead')) {
+                problems.push(args.join(' '));
+            }
+            return old[level].apply(vmLog, args);
+        };
+    }
+    return {problems, stop: () => Object.assign(vmLog, old)};
+};
 
 /**
  * @param {any} json From project()
@@ -536,7 +559,14 @@ const difference = (a, b, path) => {
  */
 const compare = async (json, options = {}) => {
     const js = await run(json, false, options);
-    const wasm = await run(json, true, options);
+    const {problems, stop: stopWatching} = watchLog(Boolean(options.mustUseWasm));
+    let wasm;
+    try {
+        wasm = await run(json, true, options);
+    } finally {
+        stopWatching();
+    }
+    if (problems.length > 0) return {difference: problems[0], js, wasm};
     let result = null;
     const count = Math.max(js.states.length, wasm.states.length);
     for (let i = 0; i < count && result === null; i++) {
