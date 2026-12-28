@@ -1858,7 +1858,9 @@ class FunctionGenerator {
             !this.generator.textUses.fractions.has(listUse(inputs.list.name))
         ) {
             const index = this.isolated(() => this.value(this.withoutIndexCast(inputs.index)));
-            return [this.list(inputs.list).pointer, index, value, op.call(this.generator.use('itemToNumber'))];
+            const isSpelled = this.generator.textUses.spelled.has(listUse(inputs.list.name));
+            const func = this.generator.use(isSpelled ? 'itemToNumber' : 'spelledItemToNumber');
+            return [this.list(inputs.list).pointer, index, value, op.call(func)];
         }
         return [value, op.call(this.generator.use('toNumber'))];
     }
@@ -2935,11 +2937,10 @@ class FunctionGenerator {
             code = this.value(input);
         }
         const value = this.temporary(F64);
+        const func = canBeFraction ? (textUses.spelled.has(use) ? 'withoutText' : 'withoutSpelling') : 'withoutWholeText';
         return [
             code, op.tee(value), op.get(value), op.f64eq,
-            op.ifLikely(F64, op.get(value), [
-                op.get(value), op.call(this.generator.use(canBeFraction ? 'withoutText' : 'withoutWholeText'))
-            ])
+            op.ifLikely(F64, op.get(value), [op.get(value), op.call(this.generator.use(func))])
         ];
     }
 

@@ -12,6 +12,7 @@ const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
 const createMarker = require('./mark');
+const {getTextUses, listUse, toFiniteNumber} = require('./text-uses');
 const {globalState} = require('../jsexecute');
 
 /**
@@ -132,7 +133,7 @@ class WasmList extends Variable {
     peek () {
         if (this._array !== null) return this._array;
         if (!this._view) Object.defineProperty(this, '_view', {value: [], writable: true, configurable: true});
-        return this._store.readList(this._address, this._view);
+        return this._store.readList(this._address, this._view, this._spelling);
     }
 
     toJSON () {
@@ -730,9 +731,10 @@ class Store {
     /**
      * @param {number} list Address of header
      * @param {any[]} [result] Array to put the items in
+     * @param {Map<number, string|null>|null} [spelling] From findSpelling()
      * @returns {any[]}
      */
-    readList (list, result = []) {
+    readList (list, result = [], spelling = null) {
         const data = this.U32[(list + L.LIST_DATA) >>> 2];
         const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
         const F64 = this.F64;
@@ -742,6 +744,14 @@ class Store {
             const value = F64[start + i];
             // The array never has holes, because this makes it one longer at most.
             result[i] = value === value ? value : this.read(data + (i * 8));
+        }
+        if (spelling) {
+            for (let i = 0; i < length; i++) {
+                // Maps don't distinguish between 0 and -0.
+                if (typeof result[i] !== 'number' || Object.is(result[i], -0)) continue;
+                const text = spelling.get(result[i]);
+                if (text) result[i] = text;
+            }
         }
         return result;
     }
@@ -759,8 +769,45 @@ class Store {
     }
 
     moveListToJS (variable) {
-        variable._array = this.readList(variable._address);
+        variable._array = this.readList(variable._address, [], variable._spelling);
         this.freeListItems(variable._address);
+    }
+
+    /**
+     * Lists from project files often have text like "0.500000" that is only used for calculations. It can be stored as
+     * numbers, but if JavaScript asks, for example to save the project, the text has to be the same as before.
+     * @param {any} variable List
+     * @param {any[]} array Its items
+     * @returns {Map<number, string|null>|null} Which numbers stand for text that is written in another way than JavaScript
+     *   does. null for those that can't because the list also has the number itself or the same number written differently.
+     */
+    findSpelling (variable, array) {
+        const isSpelled = value => (
+            typeof value === 'string' && value.charCodeAt(0) < 65 /* A */ && toFiniteNumber(value) !== null
+        );
+        if (!array.some(isSpelled) || getTextUses(this.runtime).spelled.has(listUse(variable.name))) return null;
+        /** @type {Map<number, string|null>} */
+        const result = new Map();
+        for (const value of array) {
+            if (!isSpelled(value)) continue;
+            const number = +value;
+            const text = result.get(number);
+            if (typeof text === 'undefined') result.set(number, value);
+            else if (text !== value) result.set(number, null);
+        }
+        for (const value of array) if (typeof value === 'number' && result.has(value)) result.set(value, null);
+        return result;
+    }
+
+    /**
+     * Give lists back the text that they were loaded with.
+     * @param {Set<string>} spelled From TextUses
+     */
+    restoreSpelling (spelled) {
+        for (const variable of this.lists) {
+            if (!variable || !variable._spelling || !spelled.has(listUse(variable.name))) continue;
+            if (variable._array === null) this.moveListToJS(variable);
+        }
     }
 
     /** @param {number} list Address of header */
@@ -769,6 +816,7 @@ class Store {
         const array = Array.isArray(variable._array) ? variable._array : [];
         const length = array.length;
         const base = this.alloc(Math.max(length, 3) * 8);
+        const spelling = this.findSpelling(variable, array);
         // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
         /** @type {Map<string, number>} */
         const known = new Map();
@@ -778,6 +826,10 @@ class Store {
             if (typeof value === 'number' && value === value) {
                 this.F64[address >>> 3] = value;
             } else if (typeof value === 'string') {
+                if (spelling !== null && spelling.get(+value) === value) {
+                    this.F64[address >>> 3] = +value;
+                    continue;
+                }
                 let handle = known.get(value);
                 if (typeof handle === 'undefined') {
                     handle = this.string(value);
@@ -799,6 +851,7 @@ class Store {
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
         this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
+        variable._spelling = spelling;
         // At the end, so that nothing is lost if there isn't enough memory
         variable._array = null;
     }

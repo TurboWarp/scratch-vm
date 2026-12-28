@@ -198,7 +198,8 @@ test('listFind', () => {
     find([], 'a');
 });
 
-test('itemToNumber', () => {
+test('itemToNumber', t => {
+    t.mock.method(store, 'findSpelling', () => null);
     const itemToNumber = getFunction('itemToNumber');
     const listLength = getFunction('listLength');
     const items = [
@@ -222,6 +223,17 @@ test('itemToNumber', () => {
     assert.strictEqual(itemToNumber(header, 'random', '5'), 5);
     assert.strictEqual(itemToNumber(header, 'last', '5'), 5);
     assert.deepStrictEqual(list.value, ['5', '6']);
+
+    // Same without caring about how numbers are written
+    const spelledItemToNumber = getFunction('spelledItemToNumber');
+    list.value = items.slice();
+    listLength(header);
+    items.forEach((item, i) => {
+        assert.strictEqual(spelledItemToNumber(header, i + 1, list.value[i]), Cast.toNumber(item), `${item}`);
+    });
+    assert.deepStrictEqual(list.value, items.map(item => (
+        typeof item === 'string' && item !== '' && Number.isFinite(+item) ? +item : item
+    )));
 });
 
 test('lists do the same as arrays', () => {
