@@ -651,8 +651,8 @@ const helpers = {
             const self = target(T);
             if (self.isOriginal) return 0;
             store.motion.flush();
+            // This also stops the scripts of the clone.
             runtime.disposeTarget(self);
-            runtime.stopForTarget(self);
             return 1;
         }
     },
