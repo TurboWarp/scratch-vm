@@ -79,7 +79,7 @@ module.exports = {
     PEN_NEXT: 2184,
     /** i32: end of the space for pen lines */
     PEN_LIMIT: 2188,
-    /** i32: an even number that changes each time code could have run that shows or hides monitors, see monitorState() */
+    /** i32: an even number that changes after monitors were shown or hidden, see monitorState() */
     MONITOR_VERSION: 2196,
     /** i32: 1 if interpolation is on */
     INTERPOLATION: 2192,
