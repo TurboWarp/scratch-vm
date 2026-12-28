@@ -272,6 +272,8 @@ class Store {
         this.growStrings(4096);
         /** @type {Map<string, number>} */
         this.constants = new Map();
+        /** @type {Map<string, number>} Constants in lower case to numbers, see constantNumber() */
+        this.constantNumbers = new Map();
         /** @type {Map<string, number>} */
         this.monitorStates = new Map();
         /** @type {Map<string, Map<string, string>>} See getWrongGuesses() */
@@ -666,6 +668,21 @@ class Store {
         const handle = this.string(string);
         this.constants.set(string, handle);
         return this.pin(handle);
+    }
+
+    /**
+     * @param {string} string
+     * @returns {number} A number above 0 that is the same for all constants that Scratch considers equal, see
+     *   L.STRING_CONSTANT_SHIFT.
+     */
+    constantNumber (string) {
+        const key = string.toLowerCase();
+        let number = this.constantNumbers.get(key);
+        if (!number) {
+            number = this.constantNumbers.size + 1;
+            this.constantNumbers.set(key, number);
+        }
+        return number;
     }
 
     /**

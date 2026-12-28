@@ -235,6 +235,11 @@ module.exports = {
     STRING_IN_JS: 16,
     /** This string is in SEARCHES or LETTER_SETS, so its characters must not change */
     STRING_IS_REMEMBERED: 32,
+    /**
+     * The higher bits are a number from store.constantNumber() if the string is known to be equal to that constant, and 0
+     * otherwise.
+     */
+    STRING_CONSTANT_SHIFT: 8,
 
     // The first string table entry of a range of unused handles
     /** i32 */

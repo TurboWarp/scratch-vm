@@ -1038,3 +1038,36 @@ for (const [a, b] of [[7, 2], ['', 0], ['-3', 'x'], [-0, 5]]) {
         assert.strictEqual(state.targets[0]['variable i'], 24);
     });
 }
+
+same('comparing with many constants', [{
+    variables: {text: '', i: 0},
+    lists: {
+        log: [],
+        texts: ['Stone', 'stone', 'STONE BRICKS', 'k', '\u212a', 'kELVIN', '\u212aelvin', '', ' ', 12, '12', 'true', true, '\u00c9t\u00e9', 'infinity', 'x']
+    }
+}, {
+    scripts: [
+        define('compare %s', ['v'], ['stone', 'STONE', 'stone bricks', 'kelvin', 'true', '\u00e9T\u00c9', 'Infinity', ' ', 'NaN'].map(i => (
+            block('control_if', {
+                CONDITION: block('operator_equals', {OPERAND1: argument('v'), OPERAND2: i}),
+                SUBSTACK: [addToList('log', block('operator_join', {STRING1: argument('v'), STRING2: `=${i}`}))]
+            })
+        )), {warp: true}),
+        define('all', [], [block('control_repeat', {TIMES: 3, SUBSTACK: [
+            setVariable('i', 0),
+            block('control_repeat', {TIMES: 16, SUBSTACK: [
+                changeVariable('i', 1), call('compare %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'texts'}))
+            ]}),
+            // The characters of the variable change without making a new string.
+            setVariable('text', ''),
+            ...['sto', 'ne', ' bri', 'cks', '!'].map(part => [
+                setVariable('text', block('operator_join', {STRING1: variable('text'), STRING2: part})),
+                call('compare %s', variable('text'))
+            ]).flat()
+        ]})], {warp: true}),
+        [flag(), call('all')]
+    ]
+}], state => {
+    // 'Stone' and 'stone' twice each, 'STONE BRICKS', 'kELVIN' twice, ' ', 'true' twice, 'Été', 'infinity', and 3 more
+    assert.strictEqual(state.targets[0]['list log'].length, 3 * (4 + 1 + 2 + 1 + 2 + 1 + 1 + 3));
+});

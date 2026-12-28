@@ -283,6 +283,22 @@ const functions = {
         }
     },
 
+    // (value that is equal to the constant with this number, number) -> 1
+    rememberConstant: {
+        params: [F64, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
+                    op.get(1), op.i32(L.STRING_CONSTANT_SHIFT), op.i32shl, op.i32or, op.i32store(L.STRING_FLAGS)
+                ]),
+                op.i32(1)
+            ];
+        }
+    },
+
     // (value, handle of text that isn't a number)
     equalToText: {
         params: [F64, I32], results: [I32],

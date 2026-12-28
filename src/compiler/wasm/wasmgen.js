@@ -2672,21 +2672,7 @@ class FunctionGenerator {
                 !(+input.inputs.value)
             );
             const constant = isText(left) ? left : right;
-            if (isText(constant)) {
-                const other = isText(left) ? right : left;
-                const handle = this.string(constant);
-                if (this.kind(other) === 's') {
-                    return [this.string(other), handle, op.call(this.generator.use('equalText'))];
-                }
-                const quick = quickText(constant.inputs.value);
-                if (quick) {
-                    return [
-                        this.value(other), handle, op.i32(constant.inputs.value.length), op.i64(quick.mask),
-                        op.i64(quick.start), op.call(this.generator.use('equalToASCII'))
-                    ];
-                }
-                return [this.value(other), handle, op.call(this.generator.use('equalToText'))];
-            }
+            if (isText(constant)) return this.equalsText(isText(left) ? right : left, constant.inputs.value);
         }
 
         const [a, b] = this.operands([[left, 'v'], [right, 'v']]);
@@ -2753,6 +2739,34 @@ class FunctionGenerator {
         }
         }
         return [this.boolean(input), when ? [] : op.i32eqz, op.brIf(label)];
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @param {string} text that is not a number
+     * @returns {any} code that leaves i32
+     */
+    equalsText (input, text) {
+        const {generator} = this;
+        const value = this.temporary(F64);
+        const known = this.temporary(I32);
+        const number = generator.store.constantNumber(text);
+        const quick = quickText(text);
+        return [
+            // Text is often compared with many constants one after another.
+            highWord([this.value(input), op.tee(value)]), op.i32(L.TAG_STRING), op.i32eq,
+            op.if(I32, [
+                stringEntry(lowWord(op.get(value))), op.i32load(L.STRING_FLAGS),
+                op.i32(L.STRING_CONSTANT_SHIFT), op.i32shru
+            ], op.i32(0)), op.tee(known),
+            op.if(I32, [op.get(known), op.i32(number), op.i32eq], [
+                op.get(value), this.constantHandle(text),
+                quick ? [
+                    op.i32(text.length), op.i64(quick.mask), op.i64(quick.start), op.call(generator.use('equalToASCII'))
+                ] : op.call(generator.use('equalToText')),
+                op.if(I32, [op.get(value), op.i32(number), op.call(generator.use('rememberConstant'))], op.i32(0))
+            ])
+        ];
     }
 
     /** @param {string} string */
