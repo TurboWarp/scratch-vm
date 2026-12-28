@@ -95,6 +95,8 @@ class Flow {
         this.spelled = new Set();
         /** @type {Set<string>} Things that are not always converted to a number, not including those in the other sets */
         this.compared = new Set();
+        /** @type {Set<string>} Things that are converted to a number or compared somewhere */
+        this.calculated = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -185,12 +187,14 @@ const analyze = (target, runtime) => {
             if (!source) continue;
             const other = inputs[name === 'OPERAND1' ? 'OPERAND2' : 'OPERAND1'];
             const place = `${opcode} ${name}`;
+            const isInequality = opcode === 'operator_lt' || opcode === 'operator_gt';
+            if (isInequality || NUMBER_INPUTS.has(place)) flow.calculated.add(source);
             if (NUMBER_INPUTS.has(place)) {
                 // Text is never equal to a constant like 5, and neither is 0.
                 if (COMPARED_INPUTS.test(place) && !(opcode === 'operator_equals' && constantOf(other))) {
                     flow.compared.add(source);
                 }
-            } else if ((opcode === 'operator_lt' || opcode === 'operator_gt') && isNumber(other)) {
+            } else if (isInequality && isNumber(other)) {
                 // Compared with other text, "1.50" could be on the other side than 1.5.
                 flow.compared.add(source);
             } else {
@@ -297,6 +301,8 @@ class TextUses {
         this.fractions = this.spread(flow => flow.rounded, [...this.text, ...shown]);
         /** @type {Set<string>} Everything whose characters can matter, including what is in the other sets */
         this.spelled = this.spread(flow => flow.spelled, [...this.fractions]);
+        /** @type {Set<string>} Everything that can get to a calculation or comparison. Text is best for everything else. */
+        this.calculated = this.spread(flow => flow.calculated, []);
         // People can look at variables, and would notice if one contains 0 instead of nothing.
         const stored = [];
         for (const {sources} of flows) {
