@@ -3940,7 +3940,8 @@ class FunctionGenerator {
      * @returns {{replaced: any, notReplaced: any}} code for both cases
      */
     rememberItem (node, value, otherwise) {
-        const item = this.itemOf(node);
+        // Calculating the value can change variables that are in the index, but the index is from before that.
+        const item = this.hasEffects(node.inputs.item) ? null : this.itemOf(node);
         this.state.forgetItems(listKey(node.inputs.list), item);
         if (!item || !this.isShortLoop || !this.analysis.isSharedItem(node)) return {replaced: [], notReplaced: []};
         const local = this.itemLocal(item.key);
