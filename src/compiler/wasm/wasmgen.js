@@ -529,11 +529,25 @@ const MAX_INDEX = 2 ** 27;
 const NO_INDEX = -(2 ** 30);
 const MAX_INDEX_PARTS = 4;
 
+/** The bits of the 64 bit float 2 ** 63 */
+const BITS_OF_2_63 = 0x43e0000000000000n;
+
 /** @param {IntermediateInput} input */
 const isPowerOfTwo = input => (
     input.opcode === InputOpcode.CONSTANT && input.inputs.value >= 1 && input.inputs.value <= 2 ** 30 &&
     Number.isInteger(Math.log2(input.inputs.value))
 );
+
+/**
+ * @param {IntermediateInput} input
+ * @returns {number} n if this is the constant 2 ** n with n from 1 to 52, otherwise 0
+ */
+const powerOfTwo = input => {
+    while (input.opcode === InputOpcode.CAST_NUMBER) input = input.inputs.target;
+    if (input.opcode !== InputOpcode.CONSTANT) return 0;
+    const result = Math.log2(Cast.toNumber(input.inputs.value));
+    return Number.isInteger(result) && result >= 1 && result <= 52 ? result : 0;
+};
 
 /** @param {import('./facts').Fact|undefined} fact */
 const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
@@ -1728,6 +1742,91 @@ class FunctionGenerator {
         return [left, right, instruction];
     }
 
+    // --- Parts of numbers ---
+
+    /**
+     * Emulators and projects that work with colors take numbers apart like this: floor(x / 256) mod 256. Shifting bits is
+     * faster.
+     * @param {IntermediateInput} input
+     * @returns {{base: IntermediateInput, shift: number, size: number, steps: Array<[any, any]>}|null} The result is made of
+     *   this many bits of the base, starting from the one with the number shift. steps are [divisor, null] and [null, modulus]
+     *   in the order in which the blocks do them. null if this is something else.
+     */
+    findBits (input) {
+        const {opcode, inputs} = input;
+        if (opcode === InputOpcode.CAST_NUMBER) return this.findBits(inputs.target);
+        if (opcode === InputOpcode.OP_FLOOR) {
+            let {value} = inputs;
+            while (value.opcode === InputOpcode.CAST_NUMBER) value = value.inputs.target;
+            if (value.opcode !== InputOpcode.OP_DIVIDE) return null;
+            const power = powerOfTwo(value.inputs.right);
+            if (power === 0) return null;
+            const {left} = value.inputs;
+            const step = [2 ** power, null];
+            const inner = this.findBits(left);
+            if (!inner) {
+                let target = left;
+                while (target.opcode === InputOpcode.CAST_NUMBER) target = target.inputs.target;
+                const inside = target.opcode === InputOpcode.OP_MOD ? powerOfTwo(target.inputs.right) : 0;
+                // This also works for fractions, because everything that is not a part of the result gets removed.
+                if (inside > power) {
+                    return {
+                        base: target.inputs.left, shift: power, size: inside - power, steps: [[null, 2 ** inside], step]
+                    };
+                }
+                return {base: left, shift: power, size: Infinity, steps: [step]};
+            }
+            if (inner.size <= power || inner.shift + power > 52) return null;
+            return {
+                base: inner.base, shift: inner.shift + power, size: inner.size - power, steps: [...inner.steps, step]
+            };
+        }
+        if (opcode === InputOpcode.OP_MOD) {
+            const power = powerOfTwo(inputs.right);
+            const inner = power === 0 ? null : this.findBits(inputs.left);
+            if (!inner) return null;
+            return {...inner, size: Math.min(inner.size, power), steps: [...inner.steps, [null, 2 ** power]]};
+        }
+        return null;
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {boolean} true if bits() works for this
+     */
+    isBits (input) {
+        const found = this.findBits(input);
+        return !!found && found.size <= 31;
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {{prepare: any, isQuick: any, bits: any, slow: any}|null} prepare has to run first. If isQuick leaves 1, bits
+     *   leaves the result as i32. slow always works and leaves f64. null if input isn't something for findBits().
+     */
+    bits (input) {
+        const found = this.findBits(input);
+        if (!found || found.size > 31) return null;
+        const {base, shift, size, steps} = found;
+        const number = this.temporary(F64);
+        const slow = steps.map(([divisor, modulus], i) => (
+            divisor === null ? [
+                op.f64(modulus), op.call(this.generator.use('mod')),
+                i === steps.length - 1 ? [] : op.call(this.generator.use('nanToZero'))
+            ] : [op.f64(1 / divisor), op.f64mul, op.f64floor]
+        ));
+        return {
+            prepare: [this.number(base), op.set(number)],
+            // Not for -0, negative numbers, and NaN because the first bit is the sign
+            isQuick: [op.get(number), op.i64reinterpret, op.i64(BITS_OF_2_63), op.i64ltu],
+            bits: [
+                op.get(number), op.i64truncs, op.i64(BigInt(shift)), op.i64shru, op.i32wrap,
+                op.i32((2 ** size) - 1), op.i32and
+            ],
+            slow: [op.get(number), slow]
+        };
+    }
+
     // --- Calculating things before a loop ---
 
     /**
@@ -1942,6 +2041,7 @@ class FunctionGenerator {
             if (ARITHMETIC.has(node.opcode)) {
                 const integer = this.integer(node, false);
                 if (integer) return once(node, [integer, op.f64converts]);
+                if (this.isBits(node)) return once(node, this.number(node));
                 if (node === input || !EXPENSIVE.has(node.opcode)) return combine(node, quick);
                 const local = this.temporary(F64);
                 expensive.set(node, local);
@@ -2134,6 +2234,12 @@ class FunctionGenerator {
         if (ARITHMETIC.has(input.opcode)) {
             const integer = this.integer(input, false);
             if (integer) return [integer, op.f64converts];
+            const bits = this.bits(input);
+            if (bits) {
+                return [
+                    bits.prepare, bits.isQuick, op.ifLikely(F64, [bits.bits, op.f64converts], bits.slow)
+                ];
+            }
             if (
                 this.countChecks(input) > 1 &&
                 // Those can change what was already used in the first calculation
@@ -3122,6 +3228,15 @@ class FunctionGenerator {
                     this.state.indexes.add(key);
                 }
                 return op.get(/** @type {number} */ (this.indexLocals.get(key)));
+            }
+            case InputOpcode.OP_MOD:
+            case InputOpcode.OP_FLOOR: {
+                const bits = this.bits(input);
+                if (!bits) return null;
+                uncertain++;
+                if (isNegative) isSubtracted = true;
+                before.push(bits.prepare);
+                return [bits.isQuick, op.ifLikely(I32, bits.bits, op.i32(NO_INDEX))];
             }
             }
             return null;

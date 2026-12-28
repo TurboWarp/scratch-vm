@@ -904,3 +904,45 @@ inWarp('looking for letters in short text', '', [
     assert.strictEqual(items.slice(0, 54).map(Number).join(''), rows.join(''));
     assert.deepStrictEqual(items.slice(54, 58), [true, true, true, true]);
 });
+
+const calculate = (operator, value) => block('operator_mathop', {NUM: value}, {OPERATOR: operator});
+const NUMBERS_WITH_PARTS = [
+    0, '-0', 1, 255, 256, 65535.75, 16777215, 4278190335, 4294967296, 1.5, -1, -0.5, -256, -65537.25, 1e12, 2 ** 40 + 0.5,
+    9007199254740991, '9007199254740993', '9223372036854775807', '9223372036854775808', '1e19', '1e300', 'Infinity', '-Infinity',
+    'abc', '', '0xff00', ' 777 ', 'true', '-1e-323', '1e-323'
+];
+
+same('taking numbers apart', [{
+    variables: {i: 0, x: 0}, lists: {numbers: NUMBERS_WITH_PARTS, log: [], table: Array.from({length: 300}, (_, i) => `item ${i}`)}
+}, {
+    scripts: [define('parts %s', ['value'], [
+        setVariable('x', argument('value')),
+        ...[
+            binary('operator_mod', calculate('floor', binary('operator_divide', variable('x'), 256)), 256),
+            binary('operator_mod', calculate('floor', binary('operator_divide', argument('value'), 65536)), 2),
+            binary('operator_mod', calculate('floor', binary('operator_divide', variable('x'), '4294967296')), 1048576),
+            calculate('floor', binary('operator_divide', binary('operator_mod', variable('x'), 65536), 256)),
+            calculate('floor', binary('operator_divide', binary('operator_mod', argument('value'), 16), 32)),
+            binary('operator_mod', calculate('floor', binary('operator_divide', calculate(
+                'floor', binary('operator_divide', variable('x'), 8)
+            ), 8)), 32),
+            binary('operator_divide', 1, binary('operator_mod', calculate('floor', binary(
+                'operator_divide', variable('x'), 2
+            )), 4)),
+            block('data_itemoflist', {INDEX: binary('operator_add', binary(
+                'operator_mod', calculate('floor', binary('operator_divide', variable('x'), 256)), 256
+            ), 1)}, {LIST: 'table'}),
+            block('data_itemoflist', {INDEX: binary('operator_subtract', 100, calculate(
+                'floor', binary('operator_divide', binary('operator_mod', argument('value'), 65536), 1024)
+            ))}, {LIST: 'table'})
+        ].map(value => addToList('log', value))
+    ], {warp: true}), [flag(), block('control_repeat', {TIMES: NUMBERS_WITH_PARTS.length, SUBSTACK: [
+        changeVariable('i', 1), call('parts %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'numbers'}))
+    ]})]]
+}], state => {
+    const log = state.targets[0]['list log'];
+    assert.strictEqual(log.length, NUMBERS_WITH_PARTS.length * 9);
+    // 4278190335 is 0xff0000ff
+    const start = NUMBERS_WITH_PARTS.indexOf(4278190335) * 9;
+    assert.deepStrictEqual(log.slice(start, start + 9), [0, 0, 0, 0, 0, 3, 1 / 3, 'item 0', 'item 99']);
+});

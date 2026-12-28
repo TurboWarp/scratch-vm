@@ -297,6 +297,7 @@ const op = {
     i64or: [0x84],
     i64xor: [0x85],
     i64shl: [0x86],
+    i64shrs: [0x87],
     i64shru: [0x88],
     f64abs: [0x99],
     f64neg: [0x9a],
