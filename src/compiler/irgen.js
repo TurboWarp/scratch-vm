@@ -1173,7 +1173,7 @@ class ScriptTreeGenerator {
         const args = [];
         for (let i = 0; i < paramIds.length; i++) {
             let value;
-            const use = argumentUse(paramNames[i]);
+            const use = argumentUse(procedureCode, paramNames[i]);
             if (block.inputs[paramIds[i]] && block.inputs[paramIds[i]].block) {
                 value = this.descendStoredInput(block, paramIds[i], use);
             } else {

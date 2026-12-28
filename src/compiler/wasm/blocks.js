@@ -256,7 +256,8 @@ const stacked = {
         }
     },
     [StackOpcode.EVENT_BROADCAST]: {
-        args: [['broadcast', 'v']], touches: 'write',
+        // This only starts scripts and doesn't run them yet, so the renderer can stay behind.
+        args: [['broadcast', 'v']], touches: 'write', ignoresMotion: true,
         make: ({runtime, arg}) => () => {
             runtime.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: arg(0)});
         }

@@ -40,6 +40,12 @@ class Blocks {
         this._procedureBlocks = new Set();
 
         /**
+         * Goes up when blocks or whether they are monitored change.
+         * @type {number}
+         */
+        Object.defineProperty(this, '_version', {value: 0, writable: true, enumerable: false});
+
+        /**
          * All top-level scripts in the workspace.
          * A list of block IDs that represent scripts (i.e., first block in script).
          * @type {Array.<String>}
@@ -598,6 +604,7 @@ class Blocks {
      * Reset all runtime caches.
      */
     resetCache () {
+        this._version++;
         this._cache.inputs = Object.create(null);
         this._cache.procedureParamNames = Object.create(null);
         this._cache.procedureDefinitions = Object.create(null);
@@ -742,6 +749,7 @@ class Blocks {
 
             const wasMonitored = block.isMonitored;
             block.isMonitored = args.value;
+            this._version++;
 
             // Variable blocks may be sprite specific depending on the owner of the variable
             let isSpriteLocalVariable = false;

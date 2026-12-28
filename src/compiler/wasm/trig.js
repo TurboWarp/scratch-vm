@@ -27,10 +27,10 @@ const NUMBERS = [
     ...POLYNOMIAL, 1 / 180, 180, ROUND, 1e10,
     // Results have to be closer than CLOSE - ERROR * angle to an integer. JavaScript calculates with PI * angle / 180, whose
     // error gets larger with the angle.
-    0.499, 1e-7
+    0.4995, 5e-8
 ];
-const CLOSE = 0.499;
-const ERROR = 1e-7;
+const CLOSE = 0.4995;
+const ERROR = 5e-8;
 /** Same position in both halves of the number, except for this one: 0 and 0.5 */
 const HALF_TURN = NUMBERS.length;
 

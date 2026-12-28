@@ -993,3 +993,153 @@ same('custom blocks that often do nothing', [{
     assert.ok(state.targets[0]['variable count'] > 200);
     assert.ok(state.targets[0]['variable limit'] > 3);
 });
+
+for (const [a, b] of [[7, 2], ['', 0], ['-3', 'x'], [-0, 5]]) {
+    const note = value => addToList('log', value);
+    const divide = (left, right) => binary('operator_divide', left, right);
+    same(`variables that get the same value in each iteration: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, x: 1, y: 2, z: 3, i: 0, changes: 1}, lists: {log: []}
+    }, {
+        scripts: [
+            define('change', [], [
+                block('control_repeat', {TIMES: 1, SUBSTACK: [setVariable('y', variable('i')), changeVariable('changes', 1)]})
+            ], {warp: true}),
+            define('loops %s', ['p'], [block('control_repeat', {TIMES: 4, SUBSTACK: [
+                changeVariable('i', 1),
+                // Still from the previous iteration
+                note(divide(variable('x'), 3)),
+                setVariable('x', divide(variable('a'), variable('b'))),
+                setVariable('y', calculate('sqrt', binary('operator_add', variable('x'), argument('p')))),
+                note(variable('y')),
+                setVariable('x', divide(variable('x'), variable('y'))),
+                note(divide(variable('x'), variable('changes'))),
+                setVariable('z', variable('b')),
+                note(divide(variable('a'), variable('z'))),
+                block('control_if', {CONDITION: isBelow(2, variable('i')), SUBSTACK: [
+                    note(divide(variable('x'), variable('y'))),
+                    setVariable('z', variable('i'))
+                ]}),
+                note(divide(variable('a'), variable('z'))),
+                block('control_repeat', {TIMES: binary('operator_mod', variable('i'), 3), SUBSTACK: [
+                    note(divide(variable('y'), 7)),
+                    note(divide(variable('x'), 7)),
+                    setVariable('y', variable('z')),
+                    note(divide(variable('y'), 7))
+                ]}),
+                note(divide(variable('y'), 7)),
+                setVariable('y', argument('p')),
+                note(divide(variable('y'), variable('a'))),
+                call('change'),
+                note(divide(variable('y'), variable('a')))
+            ]})], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [call('loops %s', 3), call('loops %s', variable('i'))]})]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable i'], 24);
+    });
+}
+
+same('comparing with many constants', [{
+    variables: {text: '', i: 0},
+    lists: {
+        log: [],
+        texts: ['Stone', 'stone', 'STONE BRICKS', 'k', '\u212a', 'kELVIN', '\u212aelvin', '', ' ', 12, '12', 'true', true, '\u00c9t\u00e9', 'infinity', 'x']
+    }
+}, {
+    scripts: [
+        define('compare %s', ['v'], ['stone', 'STONE', 'stone bricks', 'kelvin', 'true', '\u00e9T\u00c9', 'Infinity', ' ', 'NaN'].map(i => (
+            block('control_if', {
+                CONDITION: block('operator_equals', {OPERAND1: argument('v'), OPERAND2: i}),
+                SUBSTACK: [addToList('log', block('operator_join', {STRING1: argument('v'), STRING2: `=${i}`}))]
+            })
+        )), {warp: true}),
+        define('all', [], [block('control_repeat', {TIMES: 3, SUBSTACK: [
+            setVariable('i', 0),
+            block('control_repeat', {TIMES: 16, SUBSTACK: [
+                changeVariable('i', 1), call('compare %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'texts'}))
+            ]}),
+            // The characters of the variable change without making a new string.
+            setVariable('text', ''),
+            ...['sto', 'ne', ' bri', 'cks', '!'].map(part => [
+                setVariable('text', block('operator_join', {STRING1: variable('text'), STRING2: part})),
+                call('compare %s', variable('text'))
+            ]).flat()
+        ]})], {warp: true}),
+        [flag(), call('all')]
+    ]
+}], state => {
+    // 'Stone' and 'stone' twice each, 'STONE BRICKS', 'kELVIN' twice, ' ', 'true' twice, 'Été', 'infinity', and 3 more
+    assert.strictEqual(state.targets[0]['list log'].length, 3 * (4 + 1 + 2 + 1 + 2 + 1 + 1 + 3));
+});
+
+for (const start of [1, '2', 0.5, '', -0, 'x', 2 ** 28, -1]) {
+    const multiply = (left, right) => binary('operator_multiply', left, right);
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const get = (value, factor, more) => (
+        addToList('log', item(binary('operator_add', factor ? multiply(value, factor) : multiply(3, value), more)))
+    );
+    same(`indexes in lists of groups: ${JSON.stringify(start)}`, [{
+        variables: {i: 0, j: 0}, lists: {log: [], list: Array.from({length: 40}, (_, i) => i / 2), order: [start, 3, '1', 2.5, 1]}
+    }, {
+        scripts: [
+            define('group %s', ['p'], [
+                get(argument('p'), 3, -2), get(argument('p'), 3, -1), get(argument('p'), '3', 0), get(argument('p'), 0, 1),
+                block('data_replaceitemoflist', {INDEX: multiply(argument('p'), 3), ITEM: variable('j')}, {LIST: 'list'})
+            ], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: 6, SUBSTACK: [
+                changeVariable('i', 1),
+                setVariable('j', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'order'})),
+                get(variable('j'), 4, -3), get(variable('j'), 4, -2),
+                block('control_repeat', {TIMES: 2, SUBSTACK: [get(variable('j'), 4, 1), get(variable('j'), 3, 1)]}),
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    get(variable('j'), 4, 1), changeVariable('j', 1), get(variable('j'), 4, 1)
+                ]}),
+                call('group %s', variable('j')),
+                call('group %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'order'})),
+                get(variable('j'), 4, variable('i')),
+                addToList('log', item(binary('operator_subtract', multiply(variable('j'), 4), multiply(variable('i'), 5))))
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, 6 * (2 + 4 + 6 + 8 + 2));
+    });
+}
+
+same('functions of constants', [{variables: {x: 2}, lists: {log: []}}, {
+    scripts: [
+        define('log %s', ['p'], ['ln', 'log', 'e ^', '10 ^', 'tan', 'asin', 'acos', 'atan', 'sin', 'cos'].map(operator => [
+            addToList('log', calculate(operator, argument('p'))),
+            ...['2', 10, '', -1, '0.3', 90, 'x'].map(value => addToList('log', calculate(operator, value)))
+        ]).flat(), {warp: true}),
+        [flag(), call('log %s', 2), call('log %s', variable('x'))]
+    ]
+}], state => {
+    const log = state.targets[0]['list log'];
+    assert.strictEqual(log.length, 160);
+    assert.strictEqual(log[1], Math.log(2));
+    assert.deepStrictEqual(log.slice(0, 80), log.slice(80));
+});
+
+same('arguments that are the text "last"', [{
+    variables: {}, lists: {replaced: [1, 2, 3], inserted: [1, 2, 3], deleted: [1, 2, 3], log: []}
+}, {
+    scripts: [
+        define('replace %s', ['p'], [
+            block('data_replaceitemoflist', {INDEX: argument('p'), ITEM: 'x'}, {LIST: 'replaced'})
+        ], {warp: true}),
+        define('insert %s', ['p'], [
+            block('data_insertatlist', {INDEX: argument('p'), ITEM: 'x'}, {LIST: 'inserted'})
+        ], {warp: true}),
+        define('delete %s', ['p'], [block('data_deleteoflist', {INDEX: argument('p')}, {LIST: 'deleted'})], {warp: true}),
+        define('get %s', ['p'], [
+            addToList('log', block('data_itemoflist', {INDEX: argument('p')}, {LIST: 'replaced'}))
+        ], {warp: true}),
+        [flag(), ...['replace %s', 'insert %s', 'delete %s', 'get %s'].map(i => call(i, 'last'))]
+    ]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list replaced'], [1, 2, 'x']);
+    assert.deepStrictEqual(state.targets[0]['list inserted'], [1, 2, 3, 'x']);
+    assert.deepStrictEqual(state.targets[0]['list deleted'], [1, 2]);
+    assert.deepStrictEqual(state.targets[0]['list log'], ['x']);
+});

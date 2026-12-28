@@ -80,8 +80,11 @@ const ANY_INPUT = '*';
 const variableUse = name => `variable:${name}`;
 /** @param {string} name */
 const listUse = name => `list:${name}`;
-/** @param {string} name */
-const argumentUse = name => `argument:${name}`;
+/**
+ * @param {string|undefined} procedureCode
+ * @param {string} name
+ */
+const argumentUse = (procedureCode, name) => `argument:${name} of ${procedureCode}`;
 const RETURN_VALUE = 'return';
 
 /** What the blocks of a sprite do with values */
@@ -97,6 +100,8 @@ class Flow {
         this.compared = new Set();
         /** @type {Set<string>} Things that are converted to a number or compared somewhere */
         this.calculated = new Set();
+        /** @type {Set<string>} Arguments that are used for something else than calling a custom block */
+        this.used = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -126,6 +131,26 @@ const analyze = (target, runtime) => {
     };
 
     /**
+     * For each block that reports an argument, the code of the custom block that it is in. Blocks that aren't here never run.
+     * @type {Map<string, string>}
+     */
+    const procedureCodes = new Map();
+    /** @param {any} definition */
+    const findArguments = definition => {
+        const prototype = definition.inputs.custom_block && blocks[definition.inputs.custom_block.block];
+        const code = prototype && prototype.mutation && prototype.mutation.proccode;
+        const queue = [definition.next];
+        while (queue.length !== 0) {
+            const id = queue.pop();
+            const block = blocks[id];
+            if (!block || procedureCodes.has(id)) continue;
+            if (block.opcode.startsWith('argument_reporter')) procedureCodes.set(id, code);
+            if (block.next) queue.push(block.next);
+            for (const name in block.inputs) queue.push(block.inputs[name].block);
+        }
+    };
+
+    /**
      * @param {any} input
      * @returns {string|null} The thing that it has the unchanged value of. null if it is always a new value.
      */
@@ -139,7 +164,7 @@ const analyze = (target, runtime) => {
             return listUse(nameOf(block.fields.LIST));
         case 'argument_reporter_string_number':
         case 'argument_reporter_boolean':
-            return argumentUse(block.fields.VALUE.value);
+            return argumentUse(procedureCodes.get(input.block), block.fields.VALUE.value);
         case 'procedures_call':
             return RETURN_VALUE;
         case 'sensing_of':
@@ -150,6 +175,12 @@ const analyze = (target, runtime) => {
     const addSensitive = input => {
         const source = sourceOf(input);
         if (source) flow.sensitive.add(source);
+    };
+    const addUsed = inputs => {
+        for (const name in inputs) {
+            const source = sourceOf(inputs[name]);
+            if (source && source.startsWith('argument:')) flow.used.add(source);
+        }
     };
     const addSource = (use, input) => {
         const source = sourceOf(input);
@@ -203,11 +234,13 @@ const analyze = (target, runtime) => {
         }
     };
 
+    for (const id in blocks) if (blocks[id].opcode === 'procedures_definition') findArguments(blocks[id]);
     /** @type {Map<string, string>} */
     const sensitiveInputs = new Map();
     for (const id in blocks) {
         const block = blocks[id];
         const {opcode, inputs} = block;
+        if (opcode !== 'procedures_call') addUsed(inputs);
         switch (opcode) {
         case 'data_setvariableto':
             addSource(variableUse(nameOf(block.fields.VARIABLE)), inputs.VALUE);
@@ -220,6 +253,7 @@ const analyze = (target, runtime) => {
         case 'data_insertatlist':
         case 'data_replaceitemoflist':
             addSource(listUse(nameOf(block.fields.LIST)), inputs.ITEM);
+            if (inputs.INDEX) addSpelled({opcode, inputs: {INDEX: inputs.INDEX}});
             continue;
         case 'data_showvariable':
             flow.rounded.add(variableUse(nameOf(block.fields.VARIABLE)));
@@ -232,9 +266,10 @@ const analyze = (target, runtime) => {
             const parameters = runtime.getAddonBlock(code) ? null : container.getProcedureParamNamesIdsAndDefaults(code);
             if (parameters) {
                 const [names, ids] = parameters;
-                for (let i = 0; i < ids.length; i++) addSource(argumentUse(names[i]), inputs[ids[i]]);
+                for (let i = 0; i < ids.length; i++) addSource(argumentUse(code, names[i]), inputs[ids[i]]);
             } else {
                 for (const name in inputs) addSensitive(inputs[name]);
+                addUsed(inputs);
             }
             continue;
         }
@@ -303,10 +338,12 @@ class TextUses {
         this.spelled = this.spread(flow => flow.spelled, [...this.fractions]);
         /** @type {Set<string>} Everything that can get to a calculation or comparison. Text is best for everything else. */
         this.calculated = this.spread(flow => flow.calculated, []);
+        /** @type {Set<string>} All arguments that can make a difference, and other things that don't matter */
+        this.used = this.spread(flow => flow.used, []);
         // People can look at variables, and would notice if one contains 0 instead of nothing.
         const stored = [];
         for (const {sources} of flows) {
-            for (const [use, values] of sources) if (!use.startsWith(argumentUse(''))) stored.push(...values);
+            for (const [use, values] of sources) if (!use.startsWith('argument:')) stored.push(...values);
         }
         /**
          * @type {Set<string>} Everything else is only used in calculations, where any text can be replaced with the number that
