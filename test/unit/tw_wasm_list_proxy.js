@@ -486,3 +486,30 @@ test('text of numbers', () => {
     list.value.push(7);
     assert.deepStrictEqual([...list.value], [0.5, 7]);
 });
+
+test('moving back after deleting items does not make new strings', () => {
+    const items = Array.from({length: 5000}, (_, i) => (i % 5 === 0 ? i : `item ${i}`));
+    const {store, list} = makeLists({list: items});
+    const move = change => {
+        store.moveListToJS(list);
+        change();
+        const expected = list.value.slice();
+        const made = store.handlesInJS.length;
+        store.moveListToWasm(list._address);
+        assert.deepStrictEqual(store.readList(list._address), expected);
+        return store.handlesInJS.length - made;
+    };
+    assert.strictEqual(move(() => list.value.splice(100, 3)), 0);
+    assert.strictEqual(move(() => list.value.shift()), 0);
+    // After the last deleted item, there might not be enough items to be sure.
+    assert.ok(move(() => {
+        list.value = list.value.filter((_, i) => i % 7 !== 3);
+    }) <= 1);
+    assert.strictEqual(move(() => {
+        list.value[50] = 'new';
+        list.value.splice(60, 1, 'newer');
+    }), 2);
+    // Everything is in another place.
+    assert.ok(move(() => list.value.unshift('first')) > 1000);
+    assert.ok(move(() => list.value.reverse()) > 1000);
+});

@@ -35,6 +35,10 @@ const MAX_UNUSED_SCRIPTS = 256;
 const MIN_TRIMMED_CAPACITY = 8192;
 /** How many strings moveListToWasm() remembers */
 const MAX_KNOWN_STRINGS = 50000;
+/** How many items next to each other writeList() expects to be deleted at most */
+const MAX_DELETED = 4;
+/** After this many items that are not in memory yet, writeList() stops looking if most others weren't either. */
+const MAX_MISSES = 32;
 
 /**
  * @param {number} length
@@ -1052,6 +1056,35 @@ class Store {
         const known = new Map();
         let {F64, U32} = this;
         let isSame = true;
+        // Often items were deleted. Then the others are still in memory, only further back.
+        let shift = 0;
+        let misses = 0;
+        let end = oldLength;
+        /**
+         * @param {number} index In F64
+         * @param {any} value
+         * @returns {boolean}
+         */
+        const isItem = (index, value) => {
+            const old = F64[index];
+            // 0 and -0 are different.
+            if (old === old) return old === value && (old !== 0 || 1 / old === 1 / value);
+            return typeof value === 'string' && U32[(index * 2) + 1] === L.TAG_STRING && strings[U32[index * 2]] === value;
+        };
+        /**
+         * @param {number} i Index of a new item
+         * @param {any} value The new item
+         * @param {number} index Where something else is in F64
+         * @returns {number} How many items were deleted there, or 0 if that isn't what happened
+         */
+        const findDeleted = (i, value, index) => {
+            const last = Math.min(MAX_DELETED, (data >>> 3) + end - index - 2);
+            for (let count = 1; count <= last; count++) {
+                // Some lists have the same item many times, so also look at the next one.
+                if (isItem(index + count, value) && isItem(index + count + 1, array[i + 1])) return count;
+            }
+            return 0;
+        };
         /** @type {boolean|null} null if that wasn't necessary to know yet */
         let canReplaceText = null;
         let lastReplaced = -1;
@@ -1070,19 +1103,24 @@ class Store {
                 }
             }
             const index = (data >>> 3) + i;
-            if (i < oldLength) {
-                const old = F64[index];
-                if (old === old) {
-                    // 0 and -0 are different.
-                    if (old === value && (old !== 0 || 1 / old === 1 / value)) continue;
-                } else if (
-                    typeof value === 'string' && U32[(index * 2) + 1] === L.TAG_STRING &&
-                    strings[U32[index * 2]] === value
-                ) {
+            if (i + shift < end) {
+                let isStored = isItem(index + shift, value);
+                if (!isStored) {
+                    const deleted = findDeleted(i, value, index + shift);
+                    shift += deleted;
+                    isStored = deleted !== 0;
+                    if (!isStored && ++misses > MAX_MISSES && misses > i / 2) end = 0;
+                }
+                if (isStored) {
+                    if (shift === 0) continue;
+                    isSame = false;
+                    // Not in F64, because JavaScript could change the bits.
+                    U32[index * 2] = U32[(index + shift) * 2];
+                    U32[(index * 2) + 1] = U32[((index + shift) * 2) + 1];
                     continue;
                 }
-                isSame = false;
             }
+            if (i < oldLength) isSame = false;
             if (typeof value === 'number' && value === value) {
                 F64[index] = value;
             } else if (typeof value === 'string') {
