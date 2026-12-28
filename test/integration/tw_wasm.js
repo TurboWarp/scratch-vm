@@ -993,3 +993,48 @@ same('custom blocks that often do nothing', [{
     assert.ok(state.targets[0]['variable count'] > 200);
     assert.ok(state.targets[0]['variable limit'] > 3);
 });
+
+for (const [a, b] of [[7, 2], ['', 0], ['-3', 'x'], [-0, 5]]) {
+    const note = value => addToList('log', value);
+    const divide = (left, right) => binary('operator_divide', left, right);
+    same(`variables that get the same value in each iteration: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, x: 1, y: 2, z: 3, i: 0, changes: 1}, lists: {log: []}
+    }, {
+        scripts: [
+            define('change', [], [
+                block('control_repeat', {TIMES: 1, SUBSTACK: [setVariable('y', variable('i')), changeVariable('changes', 1)]})
+            ], {warp: true}),
+            define('loops %s', ['p'], [block('control_repeat', {TIMES: 4, SUBSTACK: [
+                changeVariable('i', 1),
+                // Still from the previous iteration
+                note(divide(variable('x'), 3)),
+                setVariable('x', divide(variable('a'), variable('b'))),
+                setVariable('y', calculate('sqrt', binary('operator_add', variable('x'), argument('p')))),
+                note(variable('y')),
+                setVariable('x', divide(variable('x'), variable('y'))),
+                note(divide(variable('x'), variable('changes'))),
+                setVariable('z', variable('b')),
+                note(divide(variable('a'), variable('z'))),
+                block('control_if', {CONDITION: isBelow(2, variable('i')), SUBSTACK: [
+                    note(divide(variable('x'), variable('y'))),
+                    setVariable('z', variable('i'))
+                ]}),
+                note(divide(variable('a'), variable('z'))),
+                block('control_repeat', {TIMES: binary('operator_mod', variable('i'), 3), SUBSTACK: [
+                    note(divide(variable('y'), 7)),
+                    note(divide(variable('x'), 7)),
+                    setVariable('y', variable('z')),
+                    note(divide(variable('y'), 7))
+                ]}),
+                note(divide(variable('y'), 7)),
+                setVariable('y', argument('p')),
+                note(divide(variable('y'), variable('a'))),
+                call('change'),
+                note(divide(variable('y'), variable('a')))
+            ]})], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [call('loops %s', 3), call('loops %s', variable('i'))]})]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable i'], 24);
+    });
+}

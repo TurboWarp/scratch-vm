@@ -75,7 +75,11 @@ const COSTLY = new Set([
     InputOpcode.OP_POW_10, InputOpcode.OP_LOG_E, InputOpcode.OP_LOG_10
 ]);
 /** How many of these are calculated before a loop. Each one needs a register. */
-const MAX_CONSTANTS_PER_LOOP = 12;
+const MAX_CONSTANTS_PER_LOOP = 24;
+/** How many blocks one of them can have */
+const MAX_REPEATED_SIZE = 150;
+
+const LOOPS = new Set([StackOpcode.CONTROL_REPEAT, StackOpcode.CONTROL_WHILE, StackOpcode.CONTROL_FOR]);
 
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
 const MAX_INLINE_SIZE = 60;
@@ -744,6 +748,12 @@ class FunctionGenerator {
          * @type {Map<string, {local: number, input: IntermediateInput}>}
          */
         this.repeated = new Map();
+        /**
+         * Inputs with variables that change in a loop, but always have the same value when this is calculated. The values are
+         * keys in this.repeated.
+         * @type {Map<IntermediateInput, string>}
+         */
+        this.repeatKeys = new Map();
         /**
          * Local variables for VariableState.texts: the handle, address of the characters, and length
          * @type {Map<string, {handle: number, chars: number, length: number}>}
@@ -1918,7 +1928,8 @@ class FunctionGenerator {
      */
     repeatedInput (input) {
         if (this.state.repeated.size === 0 || (!COSTLY.has(input.opcode) && !ARITHMETIC.has(input.opcode))) return null;
-        const key = this.repeatKey(input);
+        const known = this.repeatKeys.get(input);
+        const key = known && this.state.repeated.has(known) ? known : this.repeatKey(input);
         if (key === null || !this.state.repeated.has(key)) return null;
         return op.get(/** @type {any} */ (this.repeated.get(key)).local);
     }
@@ -1931,75 +1942,127 @@ class FunctionGenerator {
      * @returns {string[]} Keys in this.repeated. Those that are parts of others come first.
      */
     findRepeated (nodes, inlined, isConstant) {
+        /** @typedef {{input: IntermediateInput, variables: Set<string>, isCostly: boolean, size: number}} Constant */
         const found = new Map();
         /** The arguments of these are different for each call. */
         let isInlined = false;
+        /**
+         * Variables that change in the loop, but were set to something that is the same in each iteration. The inputs only
+         * have variables in them that don't change.
+         * @type {Map<string, Constant>}
+         */
+        let known = new Map();
 
         /**
          * @param {IntermediateInput} input
-         * @param {Set<string>} variables Those that it uses are added to this
-         * @returns {{isConstant: boolean, isCostly: boolean}}
+         * @returns {Constant|null} null if the result can be different in each iteration
          */
-        const check = (input, variables) => {
+        const check = input => {
             const {opcode, inputs} = input;
-            if (opcode === InputOpcode.CONSTANT) return {isConstant: typeof inputs.value !== 'object', isCostly: false};
-            if (opcode === InputOpcode.PROCEDURE_ARGUMENT) return {isConstant: !isInlined, isCostly: false};
+            if (opcode === InputOpcode.CONSTANT) {
+                return typeof inputs.value === 'object' ? null : {input, variables: new Set(), isCostly: false, size: 1};
+            }
+            if (opcode === InputOpcode.PROCEDURE_ARGUMENT) {
+                return isInlined ? null : {input, variables: new Set(), isCostly: false, size: 1};
+            }
             if (opcode === InputOpcode.VAR_GET) {
                 const key = variableKey(inputs.variable);
-                variables.add(key);
-                return {isConstant: isConstant(key), isCostly: false};
+                if (isConstant(key)) return {input, variables: new Set([key]), isCostly: false, size: 1};
+                return known.get(key) || null;
             }
-            if (opcode === InputOpcode.CAST_NUMBER) return check(inputs.target, variables);
+            if (opcode === InputOpcode.CAST_NUMBER) {
+                const target = check(inputs.target);
+                if (target === null || target.input === inputs.target) return target && {...target, input};
+                return {...target, input: new IntermediateInput(opcode, input.type, {target: target.input})};
+            }
             if (!ARITHMETIC.has(opcode) && !COSTLY.has(opcode)) {
                 visitParts(input);
-                return {isConstant: false, isCostly: false};
+                return null;
             }
-            const parts = inputs.value ? [inputs.value] : [inputs.left, inputs.right];
-            const results = parts.map(part => {
-                const used = new Set();
-                return {part, used, ...check(part, used)};
-            });
-            if (results.every(i => i.isConstant)) {
-                for (const {used} of results) for (const key of used) variables.add(key);
-                return {
-                    isConstant: true,
-                    isCostly: results.some(i => i.isCostly) || (COSTLY.has(opcode) && !(
-                        // Browsers do that for divisions by constants.
-                        opcode === InputOpcode.OP_DIVIDE && isPowerOfTwo(inputs.right)
-                    ))
-                };
+            const names = inputs.value ? ['value'] : ['left', 'right'];
+            const parts = names.map(name => check(inputs[name]));
+            if (parts.includes(null)) {
+                parts.forEach((part, i) => {
+                    if (part !== null) add(inputs[names[i]], part);
+                });
+                return null;
             }
-            for (const {part, used, isConstant: canRepeat, isCostly} of results) if (canRepeat && isCostly) add(part, used);
-            return {isConstant: false, isCostly: false};
+            const constants = /** @type {Constant[]} */ (parts);
+            const isSame = constants.every((part, i) => part.input === inputs[names[i]]);
+            const result = {
+                input: isSame ? input : new IntermediateInput(opcode, input.type, {
+                    ...inputs, ...Object.fromEntries(constants.map((part, i) => [names[i], part.input]))
+                }),
+                variables: new Set(constants.flatMap(part => [...part.variables])),
+                isCostly: constants.some(part => part.isCostly) || (COSTLY.has(opcode) && !(
+                    // Browsers do that for divisions by constants.
+                    opcode === InputOpcode.OP_DIVIDE && isPowerOfTwo(inputs.right)
+                )),
+                size: constants.reduce((size, part) => size + part.size, 1)
+            };
+            if (result.size <= MAX_REPEATED_SIZE) return result;
+            constants.forEach((part, i) => add(inputs[names[i]], part));
+            return null;
         };
-        const add = (input, variables) => {
+        /**
+         * @param {IntermediateInput} node Where the result is used
+         * @param {Constant} constant from check(node)
+         */
+        const add = (node, {input, variables, isCostly}) => {
+            if (!isCostly) return;
             while (input.opcode === InputOpcode.CAST_NUMBER) input = input.inputs.target;
+            while (node.opcode === InputOpcode.CAST_NUMBER) node = node.inputs.target;
             const key = /** @type {string} */ (this.repeatKey(input));
-            if (found.has(key) || this.state.repeated.has(key) || found.size >= MAX_CONSTANTS_PER_LOOP) return;
-            found.set(key, variables);
-            if (!this.repeated.has(key)) this.repeated.set(key, {local: this.func.local(F64), input});
+            if (!found.has(key) && !this.state.repeated.has(key)) {
+                if (found.size >= MAX_CONSTANTS_PER_LOOP) return;
+                found.set(key, variables);
+                if (!this.repeated.has(key)) this.repeated.set(key, {local: this.func.local(F64), input});
+            }
+            if (node !== input) this.repeatKeys.set(node, key);
+        };
+        /** @param {any} node Something that is about to change variables */
+        const forgetVariables = node => {
+            if (known.size === 0) return;
+            const effects = this.analysis.effectsOf(node);
+            for (const key of effects.sets) known.delete(key);
+            for (const variant of effects.calls) {
+                const {writes, writesAll} = this.analysis.procedure(variant);
+                for (const key of writes) known.delete(key);
+                if (writesAll) known.clear();
+            }
+            if (effects.writesAll) known.clear();
         };
         const visitParts = node => {
             const {inputs, opcode} = node;
+            if (opcode === StackOpcode.VAR_SET && !isInlined) {
+                const constant = check(inputs.value);
+                if (constant) add(inputs.value, constant);
+                forgetVariables(node);
+                if (constant) known.set(variableKey(inputs.variable), constant);
+                return;
+            }
             if (opcode === StackOpcode.CONTROL_IF_ELSE) {
                 // The other parts might rarely run.
                 visit(inputs.condition);
+                forgetVariables(node);
                 return;
             }
+            const isLoop = LOOPS.has(opcode);
+            if (isLoop) forgetVariables(node);
             for (const name in inputs) visit(inputs[name]);
             for (const name of ['arguments', 'inputs']) {
                 if (inputs[name] && typeof inputs[name] === 'object') {
                     for (const part in inputs[name]) visit(inputs[name][part]);
                 }
             }
+            if (isLoop || node instanceof IntermediateStackBlock) forgetVariables(node);
         };
         const visit = node => {
             if (node instanceof IntermediateStack) {
                 node.blocks.forEach(visitParts);
             } else if (node instanceof IntermediateInput) {
-                const variables = new Set();
-                const {isConstant: canRepeat, isCostly} = check(node, variables);
-                if (canRepeat && isCostly) add(node, variables);
+                const constant = check(node);
+                if (constant) add(node, constant);
             }
         };
         for (const node of nodes) {
@@ -2007,6 +2070,7 @@ class FunctionGenerator {
             else visit(node);
         }
         isInlined = true;
+        known = new Map();
         for (const variant of inlined) visit(this.generator.procedures[variant].stack);
         for (const [key, variables] of found) this.state.repeated.set(key, variables);
         return [...found.keys()];
@@ -3743,7 +3807,8 @@ class FunctionGenerator {
         this.argumentIntegers = [];
         this.argumentPrefix = `argument in ${this.inlinedSize}:`;
         const result = callback();
-        for (const keys of [this.indexLocals, this.numberLocals, this.state.indexes, this.state.numbers]) {
+        const {indexLocals, numberLocals, textLocals, state} = this;
+        for (const keys of [indexLocals, numberLocals, textLocals, state.indexes, state.numbers, state.texts]) {
             for (const key of keys.keys()) if (key.startsWith(this.argumentPrefix)) keys.delete(key);
         }
         Object.assign(this, {script, argumentCode, argumentFacts, argumentInputs, argumentIntegers, argumentPrefix});
