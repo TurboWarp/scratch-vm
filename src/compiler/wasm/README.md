@@ -192,7 +192,7 @@ function, add that function there.** Then `noteForeignCode()` makes all scripts 
 - `tan`, `asin`, `ln` and so on. Browsers must agree with JavaScript on the last digit. Sine and cosine are here
   because Scratch rounds them, so only results that are close to the middle need JavaScript.
 - Rare conversions: text with characters that are not ASCII, numbers with more than 18 digits, values from extensions.
-- The date, username, answer, distance, and the backdrop.
+- The date, username, answer, and the backdrop.
 
 ## Differences to the JavaScript backend
 
