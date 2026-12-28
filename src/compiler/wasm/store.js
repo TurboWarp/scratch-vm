@@ -1055,7 +1055,10 @@ class Store {
         /** @type {Map<string, number>} */
         const known = new Map();
         let {F64, U32} = this;
-        let isSame = true;
+        // Most lists only have numbers, and some have millions of them.
+        const numbers = copyNumbers(array, F64, data >>> 3);
+        // Finding out whether these are the same would take longer than writing them.
+        let isSame = numbers === 0;
         // Often items were deleted. Then the others are still in memory, only further back.
         let shift = 0;
         let misses = 0;
@@ -1088,8 +1091,6 @@ class Store {
         /** @type {boolean|null} null if that wasn't necessary to know yet */
         let canReplaceText = null;
         let lastReplaced = -1;
-        // Most lists only have numbers, and some have millions of them.
-        const numbers = oldLength === 0 ? copyNumbers(array, F64, data >>> 3) : 0;
         for (let i = numbers; i < length; i++) {
             let value = array[i];
             if (typeof value === 'string' && canReplaceText !== false && value.charCodeAt(0) < 65 /* A */) {
@@ -1103,6 +1104,12 @@ class Store {
                 }
             }
             const index = (data >>> 3) + i;
+            if (typeof value === 'number' && value === value) {
+                // Writing a number is quicker than looking for it.
+                if (isSame && i < oldLength) isSame = isItem(index, value);
+                F64[index] = value;
+                continue;
+            }
             if (i + shift < end) {
                 let isStored = isItem(index + shift, value);
                 if (!isStored) {
@@ -1121,9 +1128,7 @@ class Store {
                 }
             }
             if (i < oldLength) isSame = false;
-            if (typeof value === 'number' && value === value) {
-                F64[index] = value;
-            } else if (typeof value === 'string') {
+            if (typeof value === 'string') {
                 let handle = known.get(value);
                 if (typeof handle === 'undefined') {
                     handle = this.string(value);

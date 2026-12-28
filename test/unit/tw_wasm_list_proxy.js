@@ -312,7 +312,7 @@ test('random operations do the same as with an array', () => {
 });
 
 test('moving back only writes what changed', () => {
-    const items = Array.from({length: 3000}, (_, i) => (i % 3 === 0 ? i / 2 : `item ${i}`));
+    const items = Array.from({length: 3000}, (_, i) => (i % 3 === 1 ? i - 4 : `item ${i}`));
     const {store, list} = makeLists({list: items});
     const header = list._address >>> 2;
     const words = () => {
@@ -346,7 +346,8 @@ test('moving back only writes what changed', () => {
             array[1] = 'new text';
         },
         array => {
-            array[0] = -0;
+            assert.ok(Object.is(array[4], 0));
+            array[4] = -0;
         },
         array => {
             array[2] = NaN;
