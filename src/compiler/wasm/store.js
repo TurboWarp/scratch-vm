@@ -883,6 +883,22 @@ class Store {
         }
     }
 
+    /**
+     * Move a list to memory before a script needs it.
+     * @returns {boolean} false if there is none left
+     */
+    moveNextList () {
+        const list = this.lists.find(i => i && Array.isArray(i._array) && i._array.length > 0);
+        if (!list) return false;
+        try {
+            this.moveListToWasm(list._address);
+        } catch (error) {
+            // Not enough memory. The script that needs this list will find out if there still isn't.
+            return false;
+        }
+        return true;
+    }
+
     /** @param {number} list Address of header */
     moveListToWasm (list) {
         const variable = this.lists[this.I32[(list + L.LIST_OWNER) >>> 2]];

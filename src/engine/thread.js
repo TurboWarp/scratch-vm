@@ -217,6 +217,9 @@ class Thread {
 
         this.isCompiled = false;
 
+        /** true for threads that never run. Compiling them must not change the project. */
+        this.isOnlyCompiling = false;
+
         // compiler data
         // these values only make sense if isCompiled == true
         this._timer = null;

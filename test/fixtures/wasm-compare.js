@@ -505,8 +505,13 @@ const show = value => {
  */
 const difference = (a, b, path) => {
     if (Object.is(a, b)) return null;
-    // WebAssembly stores numbers instead of their text if nothing in the project could notice that, see text-uses.js
-    if (typeof a === 'string' && Number.isFinite(b) && a.trim() !== '' && Object.is(+a, b)) return null;
+    // WebAssembly stores numbers instead of their text if nothing in the project could notice that, see text-uses.js. If
+    // JavaScript reads the list later, a number can have the text that the same number had in the project file.
+    const isNumeric = value => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+    if (
+        (typeof a === 'string' || typeof b === 'string') &&
+        isNumeric(a) && isNumeric(b) && Number.isFinite(+a) && Object.is(+a, +b)
+    ) return null;
     if (Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i < Math.max(a.length, b.length); i++) {
             const result = difference(a[i], b[i], `${path}[${i}]`);
