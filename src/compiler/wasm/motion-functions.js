@@ -1,7 +1,7 @@
 // @ts-check
 
 const {StackOpcode, InputOpcode} = require('../enums');
-const {I32, F64, VOID, Label, op} = require('./encoder');
+const {I32, I64, F64, VOID, Label, op} = require('./encoder');
 const {lowWord, highWord, boxString, stringEntry, storeArg} = require('./values');
 const {PEN_PARAMS, EFFECTS, LEGACY_CHANGE, LEGACY_SHADE} = require('./motion');
 const L = require('./layout');
@@ -642,6 +642,27 @@ const functions = {
         ]
     },
 
+    // (target): make TARGET_COS and TARGET_SIN right for its direction
+    turn: {
+        params: [I32], results: [],
+        make: (m, f) => {
+            const direction = f.local(F64);
+            const bits = f.local(I64);
+            const turn = f.local(I32);
+            return [
+                self, op.f64load(L.TARGET_DIRECTION), op.tee(direction), op.i64reinterpret, op.tee(bits), op.i32wrap,
+                op.get(bits), op.i64(32n), op.i64shru, op.i32wrap, op.i32xor,
+                op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.TURNS_COUNT)), op.i32shru,
+                op.i32(5), op.i32shl, op.i32(L.TURNS), op.i32add, op.set(turn),
+                op.get(turn), op.f64load(), op.get(direction), op.f64ne,
+                op.ifUnlikely(VOID, [op.get(turn), op.get(direction), op.call(m.js('calculateTurn'))]),
+                self, op.get(direction), op.f64store(L.TARGET_TURNED),
+                self, op.get(turn), op.f64load(8), op.f64store(L.TARGET_COS),
+                self, op.get(turn), op.f64load(16), op.f64store(L.TARGET_SIN)
+            ];
+        }
+    },
+
     // Scratch3MotionBlocks._moveSteps
     moveSteps: {
         params: [I32, F64], results: [],
@@ -651,7 +672,7 @@ const functions = {
                 self, op.get(1), op.call(m.js('moveStepsSlow')), op.i32eqz, op.if(VOID, op.return)
             ]),
             self, op.f64load(L.TARGET_TURNED), self, op.f64load(L.TARGET_DIRECTION), op.f64ne,
-            op.if(VOID, [self, op.call(m.js('turned'))]),
+            op.ifUnlikely(VOID, [self, op.call(m.use('turn'))]),
             self,
             self, op.f64load(L.TARGET_X), op.get(1), self, op.f64load(L.TARGET_COS), op.f64mul, op.f64add,
             self, op.f64load(L.TARGET_Y), op.get(1), self, op.f64load(L.TARGET_SIN), op.f64mul, op.f64add,

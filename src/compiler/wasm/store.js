@@ -251,6 +251,7 @@ class Store {
 
         writeTrigNumbers(this.F64);
         this.forgetHandles();
+        this.F64.fill(NaN, L.TURNS >>> 3, (L.TURNS >>> 3) + (L.TURNS_COUNT * 4));
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }

@@ -880,16 +880,15 @@ const helpers = {
             return 0;
         }
     },
-    // The first half of _moveSteps
-    turned: {
-        params: 'i', result: '',
-        make: ({store}) => T => {
+    // The first half of _moveSteps. Browsers don't agree on the last bits of these, so WebAssembly can't calculate them.
+    calculateTurn: {
+        params: 'if', result: '',
+        make: ({store}) => (turn, direction) => {
             const {F64} = store;
-            const direction = F64[(T + L.TARGET_DIRECTION) >>> 3];
             const radians = (90 - direction) * Math.PI / 180;
-            F64[(T + L.TARGET_TURNED) >>> 3] = direction;
-            F64[(T + L.TARGET_COS) >>> 3] = Math.cos(radians);
-            F64[(T + L.TARGET_SIN) >>> 3] = Math.sin(radians);
+            F64[turn >>> 3] = direction;
+            F64[(turn + 8) >>> 3] = Math.cos(radians);
+            F64[(turn + 16) >>> 3] = Math.sin(radians);
         }
     },
 

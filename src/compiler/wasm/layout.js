@@ -165,7 +165,13 @@ module.exports = {
      */
     LETTER_SETS: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16,
     LETTER_SETS_COUNT: 16,
-    HEAP: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16 + (16 * 32),
+    /**
+     * {f64 direction, f64 cos, f64 sin, unused}[TURNS_COUNT]: what "move steps" multiplies with for some directions. The
+     * direction is NaN if there is nothing.
+     */
+    TURNS: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16 + (16 * 32),
+    TURNS_COUNT: 256,
+    HEAP: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16 + (16 * 32) + (256 * 32),
 
     // Something that a sprite can touch
     /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */

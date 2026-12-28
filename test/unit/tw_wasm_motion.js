@@ -6,7 +6,7 @@ const RenderedTarget = require('../../src/sprites/rendered-target');
 const {WasmRenderedTarget, isPenStateAttached} = require('../../src/compiler/wasm/target');
 const {getStore} = require('../../src/compiler/wasm');
 const Mouse = require('../../src/io/mouse');
-const {block, variable, setVariable, flag, project} = require('../fixtures/wasm-compare');
+const {block, variable, setVariable, flag, project, define, call} = require('../fixtures/wasm-compare');
 const L = require('../../src/compiler/wasm/layout');
 
 // runtime._step() uses this if there is a renderer.
@@ -718,4 +718,56 @@ test('stamps', async () => {
         results.push(stamps);
     }
     assert.deepStrictEqual(results[1], results[0]);
+});
+
+test('directions are remembered exactly', async () => {
+    const {helpers} = require('../../src/compiler/wasm/blocks');
+    const {calculateTurn} = helpers;
+    let calculated = 0;
+    helpers.calculateTurn = {
+        ...calculateTurn,
+        make: env => {
+            const calculate = calculateTurn.make(env);
+            return (turn, direction) => {
+                calculated++;
+                calculate(turn, direction);
+            };
+        }
+    };
+    const runIn = async wasm => {
+        const vm = new VM();
+        const {runtime} = vm;
+        vm.attachRenderer(new TestRenderer());
+        vm.setCompilerOptions({wasm});
+        const walk = (times, angle) => block('control_repeat', {TIMES: times, SUBSTACK: [
+            block('motion_turnright', {DEGREES: angle}),
+            block('motion_movesteps', {STEPS: 1.1}),
+            block('data_addtolist', {ITEM: block('motion_xposition')}, {LIST: 'places'}),
+            block('data_addtolist', {ITEM: block('motion_yposition')}, {LIST: 'places'})
+        ]});
+        await vm.loadProject(project([{variables: {a: 0}, lists: {places: []}}, {scripts: [
+            define('walk', [], [
+                // Directions that repeat, then so many that they don't fit, and those that are special
+                walk(720, 30), walk(1500, 7.123), walk(720, 45),
+                block('motion_pointindirection', {DIRECTION: block('operator_multiply', {NUM1: -1, NUM2: 0})}),
+                walk(3, 0), block('motion_pointindirection', {DIRECTION: 0}), walk(3, 0),
+                walk(4, 180), walk(4, 1e-300), walk(4, variable('a'))
+            ], {warp: true}),
+            [flag(), call('walk')]
+        ]}]));
+        vm.greenFlag();
+        for (let i = 0; i < 5; i++) runtime._step();
+        return runtime.getTargetForStage().variables.places.value.slice();
+    };
+    try {
+        const expected = await runIn(false);
+        assert.strictEqual(calculated, 0);
+        const actual = await runIn(true);
+        assert.strictEqual(expected.length, 2 * (720 + 1500 + 720 + 18));
+        assert.ok(actual.every((value, i) => Object.is(value, expected[i])));
+        // Turning by 30 or 45 degrees only has a few directions.
+        assert.ok(calculated > 100 && calculated < 1700, `${calculated}`);
+    } finally {
+        helpers.calculateTurn = calculateTurn;
+    }
 });
