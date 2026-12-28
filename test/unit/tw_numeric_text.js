@@ -258,3 +258,38 @@ test('lists get their text back when a new block needs it', async () => {
     blocks.resetCache();
     assert.strictEqual(run(), '.');
 });
+
+test('arguments that make no difference', async () => {
+    const targets = [{variables: {i: 0}, lists: {log: []}}, {
+        scripts: [
+            define('passes %s %s', ['a', 'b'], [call('uses second %s %s', argument('a'), argument('b'))], {warp: true}),
+            define('uses second %s %s', ['a', 'b'], [
+                block('control_if', {
+                    CONDITION: block('operator_gt', {OPERAND1: argument('b'), OPERAND2: 0}),
+                    SUBSTACK: [
+                        addToList('log', argument('b')),
+                        call('uses second %s %s', argument('a'), add(argument('b'), -1))
+                    ]
+                })
+            ], {warp: true}),
+            define('counts %s', ['a'], [setVariable('i', add(variable('i'), 1)), returns(variable('i'))]),
+            [
+                flag(),
+                call('passes %s %s', 'x', 3),
+                call('passes %s %s', call('counts %s', 5), '2'),
+                addToList('log', variable('i'))
+            ]
+        ]
+    }];
+    const vm = new VirtualMachine();
+    await vm.loadProject(project(targets));
+    const {used} = getTextUses(vm.runtime);
+    assert.deepStrictEqual(
+        ['a of passes %s %s', 'b of passes %s %s', 'a of uses second %s %s', 'b of uses second %s %s', 'a of counts %s']
+            .map(i => used.has(`argument:${i}`)),
+        [false, true, false, true, false]
+    );
+    const {difference, wasm} = await compare(project(targets), {frames: 10});
+    assert.strictEqual(difference, null);
+    assert.deepStrictEqual(wasm.states[8].targets[0]['list log'], [3, 2, 1, 2, 1, 1]);
+});

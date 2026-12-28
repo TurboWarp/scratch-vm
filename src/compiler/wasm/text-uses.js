@@ -100,6 +100,8 @@ class Flow {
         this.compared = new Set();
         /** @type {Set<string>} Things that are converted to a number or compared somewhere */
         this.calculated = new Set();
+        /** @type {Set<string>} Arguments that are used for something else than calling a custom block */
+        this.used = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -174,6 +176,12 @@ const analyze = (target, runtime) => {
         const source = sourceOf(input);
         if (source) flow.sensitive.add(source);
     };
+    const addUsed = inputs => {
+        for (const name in inputs) {
+            const source = sourceOf(inputs[name]);
+            if (source && source.startsWith('argument:')) flow.used.add(source);
+        }
+    };
     const addSource = (use, input) => {
         const source = sourceOf(input);
         if (!source || source === use) return;
@@ -232,6 +240,7 @@ const analyze = (target, runtime) => {
     for (const id in blocks) {
         const block = blocks[id];
         const {opcode, inputs} = block;
+        if (opcode !== 'procedures_call') addUsed(inputs);
         switch (opcode) {
         case 'data_setvariableto':
             addSource(variableUse(nameOf(block.fields.VARIABLE)), inputs.VALUE);
@@ -259,6 +268,7 @@ const analyze = (target, runtime) => {
                 for (let i = 0; i < ids.length; i++) addSource(argumentUse(code, names[i]), inputs[ids[i]]);
             } else {
                 for (const name in inputs) addSensitive(inputs[name]);
+                addUsed(inputs);
             }
             continue;
         }
@@ -327,6 +337,8 @@ class TextUses {
         this.spelled = this.spread(flow => flow.spelled, [...this.fractions]);
         /** @type {Set<string>} Everything that can get to a calculation or comparison. Text is best for everything else. */
         this.calculated = this.spread(flow => flow.calculated, []);
+        /** @type {Set<string>} All arguments that can make a difference, and other things that don't matter */
+        this.used = this.spread(flow => flow.used, []);
         // People can look at variables, and would notice if one contains 0 instead of nothing.
         const stored = [];
         for (const {sources} of flows) {

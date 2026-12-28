@@ -348,6 +348,15 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} procedure IntermediateScript
+     * @param {string} name of an argument
+     * @returns {boolean} false if it makes no difference what the argument is
+     */
+    isUsedArgument (procedure, name) {
+        return this.textUses.used.has(argumentUse(procedure.procedureCode, name));
+    }
+
+    /**
      * Many custom blocks do nothing if a condition isn't true. For example, 3D projects have one that draws a triangle but
      * first makes sure that it can be seen. Finding that out before the call saves a lot of time if it often happens.
      * @param {string} variant
@@ -3677,7 +3686,13 @@ class FunctionGenerator {
         const isNumeric = procedure.arguments.map(i => this.generator.isNumericArgument(procedure, i));
         const inputs = {
             ...node.inputs,
-            arguments: node.inputs.arguments.map((input, i) => (isNumeric[i] ? input.toType(InputType.NUMBER) : input))
+            arguments: node.inputs.arguments.map((input, i) => {
+                if (
+                    i < procedure.arguments.length && !this.hasEffects(input) && !this.analysis.effectsOf(input).changes &&
+                    !this.generator.isUsedArgument(procedure, procedure.arguments[i])
+                ) return new IntermediateInput(InputOpcode.CONSTANT, InputType.NUMBER_ZERO, {value: 0});
+                return isNumeric[i] ? input.toType(InputType.NUMBER) : input;
+            })
         };
         /** @type {import('./facts').Fact[]} */
         const facts = inputs.arguments.some(i => this.hasEffects(i)) ?
