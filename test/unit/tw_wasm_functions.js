@@ -232,7 +232,7 @@ test('itemToNumber', t => {
         assert.strictEqual(spelledItemToNumber(header, i + 1, list.value[i]), Cast.toNumber(item), `${item}`);
     });
     assert.deepStrictEqual(list.value, items.map(item => (
-        typeof item === 'string' && item !== '' && Number.isFinite(+item) ? +item : item
+        typeof item === 'string' && item !== '' && item !== '-0' && Number.isFinite(+item) ? +item : item
     )));
 });
 

@@ -756,6 +756,25 @@ class Store {
         return result;
     }
 
+    /**
+     * @param {any} variable List
+     * @returns {boolean} true if many of its items are something else than a number
+     */
+    hasTextItems (variable) {
+        const array = Array.isArray(variable._array) ? variable._array : null;
+        const data = array === null ? this.U32[(variable._address + L.LIST_DATA) >>> 2] >>> 3 : 0;
+        const length = array === null ? this.I32[(variable._address + L.LIST_LENGTH) >>> 2] : array.length;
+        // Some of them are enough to find out.
+        const count = Math.min(length, 32);
+        let found = 0;
+        for (let i = 0; i < count; i++) {
+            const index = Math.floor(i * length / count);
+            const isNumber = array === null ? !Number.isNaN(this.F64[data + index]) : typeof array[index] === 'number';
+            if (!isNumber) found++;
+        }
+        return found * 4 > count;
+    }
+
     /** @param {number} list Address of header */
     freeListItems (list) {
         const header = list >>> 2;

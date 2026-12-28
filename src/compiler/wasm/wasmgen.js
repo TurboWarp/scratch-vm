@@ -311,6 +311,24 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} list
+     * @returns {boolean} true if many of its items are something else than a number, for example if they are empty
+     */
+    hasTextItems (list) {
+        const target = list.scope === 'stage' ? this.stage : this.target;
+        const variable = target.variables[list.id];
+        return !!variable && this.store.hasTextItems(variable);
+    }
+
+    /**
+     * @param {string} name
+     * @returns {boolean} true if custom blocks only use the argument in calculations, so that it always can be a number
+     */
+    isNumericArgument (name) {
+        return !this.textUses.compared.has(argumentUse(name));
+    }
+
+    /**
      * Find the variable that a "variable of sprite" block uses.
      * @param {IntermediateInput} input
      * @returns {any} Same format as in the IR except for a new scope 'other', or null if there is no such variable
@@ -664,7 +682,7 @@ class FunctionGenerator {
          * What is known about them
          * @type {Array<import('./facts').Fact|undefined>}
          */
-        this.argumentFacts = [];
+        this.argumentFacts = script.arguments.map(i => (generator.isNumericArgument(i) ? REAL_NUMBER : undefined));
         /**
          * See updateFactCache()
          * @type {any}
@@ -1907,6 +1925,10 @@ class FunctionGenerator {
                     if (known) return known;
                     if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
                         return this.value(target);
+                    }
+                    // Doing everything twice for each of these would be slow.
+                    if (target.opcode === InputOpcode.LIST_GET && this.generator.hasTextItems(target.inputs.list)) {
+                        return once(node, this.number(node));
                     }
                     return once(target, this.value(target));
                 }
@@ -3282,8 +3304,12 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64 if isInput, otherwise nothing.
      */
     call (node, isInput) {
-        const {inputs} = node;
-        const procedure = this.generator.procedures[inputs.variant];
+        const procedure = this.generator.procedures[node.inputs.variant];
+        const isNumeric = procedure.arguments.map(i => this.generator.isNumericArgument(i));
+        const inputs = {
+            ...node.inputs,
+            arguments: node.inputs.arguments.map((input, i) => (isNumeric[i] ? input.toType(InputType.NUMBER) : input))
+        };
         /** @type {import('./facts').Fact[]} */
         const facts = inputs.arguments.some(i => this.hasEffects(i)) ?
             [] : inputs.arguments.map(i => this.factOf(i));
@@ -3301,14 +3327,20 @@ class FunctionGenerator {
                     input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
                 );
                 const integer = isDirect ? null : this.integer(input, false);
-                if (!integer) return isDirect ? this.value(input) : this.storedValue(input, argumentUse(procedure.arguments[i]));
+                if (!integer) {
+                    return isDirect || isNumeric[i] ?
+                        this.value(input) :
+                        this.storedValue(input, argumentUse(procedure.arguments[i]));
+                }
                 const local = this.temporary(I32);
                 integers[i] = local;
                 return [integer, op.tee(local), op.f64converts];
             });
         } else {
             all = this.operands(inputs.arguments.map(i => [i, 'v']))
-                .map((code, i) => this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code));
+                .map((code, i) => (
+                    isNumeric[i] ? code : this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code)
+                ));
         }
         if (procedure.stack === null) {
             // Still need to run the arguments
@@ -3319,7 +3351,7 @@ class FunctionGenerator {
         const count = procedure.arguments.length;
         /** @type {any[]} */
         let args = all.slice(0, count);
-        while (args.length < count) args.push(EMPTY);
+        while (args.length < count) args.push(isNumeric[args.length] ? op.f64(0) : EMPTY);
         for (const extra of all.slice(count)) args.push([extra, op.drop]);
 
         const pausesFirst = (

@@ -57,6 +57,12 @@ const NUMBER_INPUTS = new Set([
     'sound_changeeffectby VALUE', 'sound_changevolumeby VOLUME', 'sound_seteffectto VALUE', 'sound_setvolumeto VOLUME'
 ]);
 
+/**
+ * Inputs from the list above where text that isn't a number could do something else than the number that it is converted
+ * to, which usually is 0. Lists have items like "last".
+ */
+const COMPARED_INPUTS = /^(data_deleteoflist|data_insertatlist|data_itemoflist|data_replaceitemoflist) INDEX$|^(data_itemnumoflist|data_listcontainsitem) ITEM$|^operator_equals |^pen_setPenColorToColor /;
+
 /** Blocks that always report a number */
 const NUMBER_BLOCKS = new Set([
     'data_itemnumoflist', 'data_lengthoflist', 'math_angle', 'math_integer', 'math_number', 'math_positive_number',
@@ -87,6 +93,8 @@ class Flow {
         this.rounded = new Set();
         /** @type {Set<string>} Things whose characters matter, so that "1.50" can't be replaced with 1.5 */
         this.spelled = new Set();
+        /** @type {Set<string>} Things that are not always converted to a number, not including those in the other sets */
+        this.compared = new Set();
         /** @type {Map<string, Set<string>>} What the value of something can come from */
         this.sources = new Map();
     }
@@ -154,28 +162,40 @@ const analyze = (target, runtime) => {
 
     /**
      * @param {any} input
+     * @returns {number} The number that is written in the block, or NaN
+     */
+    const constantOf = input => {
+        const block = input && blocks[input.block];
+        if (!block || block.opcode !== 'text') return NaN;
+        const {value} = block.fields.TEXT;
+        return `${value}`.trim() === '' ? NaN : +value;
+    };
+    /**
+     * @param {any} input
      * @returns {boolean} true if it certainly is a number, or text that is one
      */
     const isNumber = input => {
         const block = input && blocks[input.block];
-        if (!block) return false;
-        if (block.opcode !== 'text') return NUMBER_BLOCKS.has(block.opcode);
-        const {value} = block.fields.TEXT;
-        return `${value}`.trim() !== '' && !Number.isNaN(+value);
+        return !!block && (NUMBER_BLOCKS.has(block.opcode) || !Number.isNaN(constantOf(input)));
     };
     /** Find inputs whose characters matter. */
     const addSpelled = ({opcode, inputs}) => {
         for (const name in inputs) {
             const source = sourceOf(inputs[name]);
-            if (!source || NUMBER_INPUTS.has(`${opcode} ${name}`)) continue;
-            // Compared with other text, "1.50" could be on the other side than 1.5.
-            if (
-                (opcode === 'operator_lt' || opcode === 'operator_gt') &&
-                isNumber(inputs[name === 'OPERAND1' ? 'OPERAND2' : 'OPERAND1'])
-            ) {
-                continue;
+            if (!source) continue;
+            const other = inputs[name === 'OPERAND1' ? 'OPERAND2' : 'OPERAND1'];
+            const place = `${opcode} ${name}`;
+            if (NUMBER_INPUTS.has(place)) {
+                // Text is never equal to a constant like 5, and neither is 0.
+                if (COMPARED_INPUTS.test(place) && !(opcode === 'operator_equals' && constantOf(other))) {
+                    flow.compared.add(source);
+                }
+            } else if ((opcode === 'operator_lt' || opcode === 'operator_gt') && isNumber(other)) {
+                // Compared with other text, "1.50" could be on the other side than 1.5.
+                flow.compared.add(source);
+            } else {
+                flow.spelled.add(source);
             }
-            flow.spelled.add(source);
         }
     };
 
@@ -277,6 +297,16 @@ class TextUses {
         this.fractions = this.spread(flow => flow.rounded, [...this.text, ...shown]);
         /** @type {Set<string>} Everything whose characters can matter, including what is in the other sets */
         this.spelled = this.spread(flow => flow.spelled, [...this.fractions]);
+        // People can look at variables, and would notice if one contains 0 instead of nothing.
+        const stored = [];
+        for (const {sources} of flows) {
+            for (const [use, values] of sources) if (!use.startsWith(argumentUse(''))) stored.push(...values);
+        }
+        /**
+         * @type {Set<string>} Everything else is only used in calculations, where any text can be replaced with the number that
+         * it is converted to. This is not complete for variables and lists.
+         */
+        this.compared = this.spread(flow => flow.compared, [...this.spelled, ...stored]);
     }
 
     /**
@@ -361,7 +391,8 @@ const getTextUses = runtime => {
     if (old) {
         const isNew = (newUses, oldUses) => Array.from(newUses).some(use => !oldUses.has(use));
         if (
-            isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions) || isNew(uses.spelled, old.spelled)
+            isNew(uses.text, old.text) || isNew(uses.fractions, old.fractions) || isNew(uses.spelled, old.spelled) ||
+            isNew(uses.compared, old.compared)
         ) {
             forgetCompiledScripts(runtime);
             if (runtime.wasmStore) runtime.wasmStore.restoreSpelling(uses.spelled);

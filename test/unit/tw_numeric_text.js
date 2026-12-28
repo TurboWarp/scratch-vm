@@ -197,10 +197,10 @@ test('calculations with text that JavaScript would write in another way', async 
     const [state] = result.wasm.states[1].targets;
     assert.strictEqual(state['variable sum'], 0.5 + 1 + 3 + 16 - 0.25 + 1000 + 7 + 5 + 5 + 8 + 12 + 0.5 + 0.25 + 2.5);
     assert.strictEqual(state['variable equal'], 4);
-    // Loaded lists look the same as before.
-    const expected = ODD_ITEMS.map(i => (i === '12' ? 12 : i));
+    // Loaded lists look the same as before, except for text that is another item too or that JavaScript writes the same way.
+    const expected = ODD_ITEMS.map(i => (i === '12' || i === '5.0' ? +i : i));
     assert.deepStrictEqual(state['list list'], expected);
-    assert.deepStrictEqual(state['list letters'], ['7.0', ...expected.slice(1)]);
+    assert.deepStrictEqual(state['list letters'], ['7.0', ...ODD_ITEMS.slice(1)].map(i => (i === '12' ? 12 : i)));
     const [, items] = Object.values(result.wasm.states.at(-1).saved.targets[0].lists).find(([name]) => name === 'list');
     assert.deepStrictEqual(items, expected);
     // Nothing uses the characters of these.

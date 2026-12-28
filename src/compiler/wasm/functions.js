@@ -178,7 +178,10 @@ const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName
 };
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
-/** @param {any} isReplaced Code that turns the address of the text's entry into i32: 1 if a number does the same */
+/**
+ * @param {(number: any) => any} isReplaced Makes code that turns the address of the text's entry into i32: 1 if the number
+ *   does the same
+ */
 const makeItemToNumber = isReplaced => ({
     params: [I32, F64, F64],
     results: [F64],
@@ -189,7 +192,7 @@ const makeItemToNumber = isReplaced => ({
             // An index like "random" could be another item now.
             highWord(op.get(2)), op.i32(L.TAG_STRING), op.i32eq, op.get(1), op.get(1), op.f64eq, op.i32and,
             op.if(VOID, [
-                stringEntry(lowWord(op.get(2))), isReplaced,
+                stringEntry(lowWord(op.get(2))), isReplaced(op.get(number)),
                 op.if(VOID, [op.get(0), op.get(1), op.get(number), op.call(m.use('listReplace'))])
             ]),
             op.get(number)
@@ -666,9 +669,13 @@ const functions = {
 
     // (list, index in any form, item with this index) -> the item as a number. If the item is the text of a number, it is
     // replaced with that number, so that this is only slow once. Not for lists that have to keep text, see text-uses.js.
-    itemToNumber: makeItemToNumber([op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and]),
+    itemToNumber: makeItemToNumber(() => [op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NUMBER), op.i32and]),
     // Same, but this also replaces text like 1.50, which JavaScript would write in another way
-    spelledItemToNumber: makeItemToNumber(isFiniteNumber(op.f64load(L.STRING_COMPARE))),
+    spelledItemToNumber: makeItemToNumber(number => [
+        isFiniteNumber(op.f64load(L.STRING_COMPARE)),
+        // -0 can't be saved in a project.
+        number, op.i64reinterpret, op.i64(-(2n ** 63n)), op.i64ne, op.i32and
+    ]),
 
     // (list, index in any form, value)
     listReplace: {

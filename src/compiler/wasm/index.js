@@ -754,6 +754,8 @@ const addFallbacks = (store, sprite, scripts, mainGenerator, mainImports) => {
         const generator = new WasmGenerator(store, sprite.clones[0], [scripts.entry], scripts.procedures);
         generator.frameLayouts = mainGenerator.frameLayouts;
         generator.addresses = mainGenerator.addresses;
+        // Decides how arguments are passed
+        generator.textUses = mainGenerator.textUses;
         const bytes = generator.generate(name);
         const imports = createImports(store, generator);
         imports.functions = mainImports.functions;
