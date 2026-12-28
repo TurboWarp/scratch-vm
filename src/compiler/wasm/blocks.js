@@ -577,6 +577,7 @@ const helpers = {
 
     // Lists
     listLoad: {params: 'i', result: '', make: ({store}) => list => store.moveListToWasm(list)},
+    listIndexOf: {params: 'i', result: 'i', make: ({store, arg}) => list => store.getListIndex(list).find(arg(0))},
     listGrow: {params: 'i', result: '', make: ({store}) => list => store.growList(list)},
     listGrowFront: {params: 'i', result: '', make: ({store}) => list => store.growListFront(list)},
     // The list is not in JavaScript and the index is not a number.

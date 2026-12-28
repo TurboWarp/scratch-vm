@@ -290,7 +290,12 @@ module.exports = {
      * except for adding some at the end. Also see Store.getListVersion().
      */
     LIST_SEARCHES: 28,
-    LIST_SIZE: 32,
+    /**
+     * i32: goes up when something searches many items, and starts again when LIST_SEARCHES changes. Negative if
+     * ListIndex can't be used.
+     */
+    LIST_SCANS: 32,
+    LIST_SIZE: 40,
 
     // Targets
     /** i32: index in store.targets */

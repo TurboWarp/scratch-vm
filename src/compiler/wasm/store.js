@@ -9,6 +9,7 @@ const {WasmRenderedTarget} = require('./target');
 const {UnsupportedError} = require('./wasmgen');
 const L = require('./layout');
 const listProxy = require('./list-proxy');
+const ListIndex = require('./list-index');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
 const createMarker = require('./mark');
@@ -355,6 +356,11 @@ class Store {
         this.scheduler = null;
         /** Whether any script reads the mouse from memory */
         this.usesMouse = false;
+        /**
+         * For lists that are searched often. Keys are addresses of headers.
+         * @type {Map<number, ListIndex>}
+         */
+        this.listIndexes = new Map();
         /** @type {Map<any, {address: number, scratchKey: string|null}>} The key is null for "any" */
         this.watchedKeys = new Map();
         this.setTime(runtime.currentMSecs);
@@ -702,6 +708,18 @@ class Store {
     }
 
     /**
+     * Same as getString() for text that isn't needed for long.
+     * @param {number} handle
+     * @returns {string}
+     */
+    peekString (handle) {
+        const string = this.strings[handle];
+        if (string !== null) return string;
+        const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
+        return this.text.read(this.U32[entry + (L.STRING_CHARS >>> 2)], this.U32[entry + (L.STRING_LENGTH >>> 2)]);
+    }
+
+    /**
      * @param {number} handle
      * @returns {string}
      */
@@ -878,8 +896,25 @@ class Store {
      */
     getListVersion (list) {
         const address = (list + L.LIST_SEARCHES) >>> 2;
-        if (this.I32[address] === 0) this.I32[address] = ++this.I32[L.LAST_SEARCHES >>> 2];
+        if (this.I32[address] === 0) {
+            this.I32[address] = ++this.I32[L.LAST_SEARCHES >>> 2];
+            this.I32[(list + L.LIST_SCANS) >>> 2] = 0;
+        }
         return this.I32[address];
+    }
+
+    /**
+     * @param {number} address Address of the header of a list that is in memory
+     * @returns {ListIndex} For the current items
+     */
+    getListIndex (address) {
+        const version = this.getListVersion(address);
+        let index = this.listIndexes.get(address);
+        if (!index || index.version !== version) {
+            index = new ListIndex(this, address, version);
+            this.listIndexes.set(address, index);
+        }
+        return index;
     }
 
     /**
@@ -1770,6 +1805,7 @@ class Store {
      * characters move.
      */
     collect () {
+        for (const [address, index] of this.listIndexes) if (index.isOutdated()) this.listIndexes.delete(address);
         for (const list of this.lists) {
             if (!list || !list._copy) continue;
             // Some lists are in JavaScript whenever garbage is collected because an extension often uses them. But if
