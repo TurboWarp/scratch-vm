@@ -66,6 +66,8 @@ const UNCHANGING_BLOCKS = new Set([
 /** Inputs that can have another value each time without anything else happening */
 const CHANGING_INPUTS = new Set([
     InputOpcode.OP_RANDOM,
+    InputOpcode.MOTION_RANDOM_X,
+    InputOpcode.MOTION_RANDOM_Y,
     InputOpcode.PROCEDURE_CALL,
     InputOpcode.COMPATIBILITY_LAYER,
     InputOpcode.ADDON_CALL,

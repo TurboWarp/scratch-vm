@@ -92,6 +92,14 @@ const inputs = {
         result: 'n',
         make: ({target}) => T => limitPrecision(target(T).y)
     },
+    [InputOpcode.MOTION_RANDOM_X]: {
+        result: 'n',
+        make: ({runtime}) => () => Math.round(runtime.stageWidth * (Math.random() - 0.5))
+    },
+    [InputOpcode.MOTION_RANDOM_Y]: {
+        result: 'n',
+        make: ({runtime}) => () => Math.round(runtime.stageHeight * (Math.random() - 0.5))
+    },
     [InputOpcode.OP_RANDOM]: {
         args: [['low', 'v'], ['high', 'v']], result: 'n',
         make: ({runtime, arg}) => () => runtime.ext_scratch3_operators._random(arg(0), arg(1))

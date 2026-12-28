@@ -5329,6 +5329,9 @@ class FunctionGenerator {
             op.get(0), op.f64load(L.TARGET_X), op.set(startX),
             op.get(0), op.f64load(L.TARGET_Y), op.set(startY)
         ]));
+        // JavaScript finds out the position again each time, which only makes a difference for the next random numbers.
+        const random = [op.call(generator.use('random')), op.drop];
+        const wasteRandom = x.opcode === InputOpcode.MOTION_RANDOM_X ? [random, random] : [];
         // Between the start and the end
         const move = (from, to) => [
             op.get(from), op.get(part), op.get(to), op.get(from), op.f64sub, op.f64mul, op.f64add
@@ -5336,6 +5339,7 @@ class FunctionGenerator {
         this.before.push(this.ifAtom([op.get(duration), op.f64(0), op.f64gt], () => this.collect(() => {
             if (!this.script.isWarp) this.before.push(this.yieldAtom());
             this.waitLoop(() => [
+                wasteRandom,
                 now, op.get(start), op.f64sub, op.tee(part), op.get(duration), op.f64lt,
                 op.if(I32, [
                     op.get(part), op.get(duration), op.f64div, op.set(part),

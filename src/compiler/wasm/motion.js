@@ -314,6 +314,8 @@ class Motion {
         store.I32[L.FENCING >>> 2] = this.fencing ? 1 : 0;
         this.stageWidth = runtime.stageWidth;
         this.stageHeight = runtime.stageHeight;
+        store.F64[L.STAGE_WIDTH >>> 3] = this.stageWidth;
+        store.F64[L.STAGE_HEIGHT >>> 3] = this.stageHeight;
         // See RenderedTarget.setSize
         store.F64[L.MAX_WIDTH >>> 3] = 1.5 * this.stageWidth;
         store.F64[L.MAX_HEIGHT >>> 3] = 1.5 * this.stageHeight;

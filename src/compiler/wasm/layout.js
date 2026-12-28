@@ -149,6 +149,9 @@ module.exports = {
     TOUCHING_LAYERS_END: 2708,
     /** i32: code of the color where nothing is */
     TOUCHING_BACKGROUND: 2712,
+    /** f64: runtime.stageWidth and runtime.stageHeight */
+    STAGE_WIDTH: 2768,
+    STAGE_HEIGHT: 2776,
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,

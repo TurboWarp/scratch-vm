@@ -236,6 +236,13 @@ class ScriptTreeGenerator {
                 y: new IntermediateInput(InputOpcode.SENSING_MOUSE_Y, InputType.NUMBER)
             };
         }
+        if (name === '_random_' && inputName === 'TO') {
+            return {
+                x: new IntermediateInput(InputOpcode.MOTION_RANDOM_X, InputType.NUMBER),
+                y: new IntermediateInput(InputOpcode.MOTION_RANDOM_Y, InputType.NUMBER)
+            };
+        }
+        // "point towards random direction" doesn't use a position.
         if (name === '_random_' || !this.runtime.getSpriteTargetByName(name)) return null;
         const object = this.createConstantInput(name, true).toType(InputType.STRING);
         return {
