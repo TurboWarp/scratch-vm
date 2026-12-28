@@ -4,7 +4,8 @@ const {getTextUses} = require('./wasm/text-uses');
 
 /**
  * @fileoverview Compiles the scripts of a project while the browser has nothing else to do, so that less of that has to
- * happen when somebody starts the project.
+ * happen when somebody starts the project. Then moves all lists to the memory that these scripts
+ * use. Some have millions of items.
  */
 
 /** Don't start with another script if there is less time left than this (ms). Most need less, but a few need more. */
@@ -49,18 +50,23 @@ class IdleCompiler {
     }
 
     schedule () {
-        if (this.queue.length === 0) return;
         this.request = requestIdleCallback(deadline => {
             this.request = null;
             do {
-                const {target, topBlock} = /** @type {any} */ (this.queue.pop());
-                // Sprites and scripts can be deleted at any time.
-                if (this.runtime.targets.includes(target) && target.blocks.getBlock(topBlock)) {
-                    this.compile(target, topBlock);
-                }
-            } while (this.queue.length !== 0 && deadline.timeRemaining() > MINIMUM_TIME);
+                if (!this.doNext()) return;
+            } while (deadline.timeRemaining() > MINIMUM_TIME);
             this.schedule();
         });
+    }
+
+    /** @returns {boolean} false if there was nothing to do */
+    doNext () {
+        const next = this.queue.pop();
+        if (!next) return this.runtime.wasmStore !== null && this.runtime.wasmStore.moveNextList();
+        const {target, topBlock} = next;
+        // Sprites and scripts can be deleted at any time.
+        if (this.runtime.targets.includes(target) && target.blocks.getBlock(topBlock)) this.compile(target, topBlock);
+        return true;
     }
 
     /**

@@ -3041,6 +3041,7 @@ class Runtime extends EventEmitter {
                 thread.tryCompile();
             }
         });
+        if (this.wasmStore) while (this.wasmStore.moveNextList());
     }
 
     enableDebug () {

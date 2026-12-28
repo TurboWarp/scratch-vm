@@ -61,6 +61,7 @@ test('scripts are compiled when there is time, those for the green flag first', 
     idle(0);
     assert.deepStrictEqual(compiled(), ['event_whenflagclicked', 'event_whenkeypressed']);
     idle(0);
+    idle(0);
     assert.strictEqual(requests.size, 0);
 
     // Exactly these are used.
@@ -78,6 +79,26 @@ test('everything at once if there is enough time', async () => {
     idle(50);
     assert.strictEqual(compiled().length, 2);
     assert.strictEqual(requests.size, 0);
+});
+
+test('lists of compiled scripts are moved to memory after that', async () => {
+    const {vm, compiled} = await load([{lists: {one: [1, 2, 3], two: ['a', 'b'], empty: []}}, {scripts: [
+        [flag(), addToList('one', 4), addToList('two', 'c'), addToList('empty', 'd')]
+    ]}]);
+    const list = name => Object.values(vm.runtime.targets[0].variables).find(i => i.name === name);
+    const isInMemory = name => list(name)._array === null;
+    idle(0);
+    assert.strictEqual(compiled().length, 1);
+    assert.deepStrictEqual(['one', 'two', 'empty'].map(isInMemory), [false, false, false]);
+    idle(0);
+    assert.strictEqual(Number(isInMemory('one')) + Number(isInMemory('two')), 1);
+    idle(0);
+    assert.deepStrictEqual(['one', 'two', 'empty'].map(isInMemory), [true, true, false]);
+    idle(0);
+    assert.strictEqual(requests.size, 0);
+    vm.greenFlag();
+    vm.runtime._step();
+    assert.deepStrictEqual(['one', 'two', 'empty'].map(i => list(i).value), [[1, 2, 3, 4], ['a', 'b', 'c'], ['d']]);
 });
 
 test('only if scripts are compiled to WebAssembly', async () => {
