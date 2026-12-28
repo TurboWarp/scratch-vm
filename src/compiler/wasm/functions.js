@@ -1,6 +1,6 @@
 // @ts-check
 
-const {I32, I64, F64, VOID, Label, op} = require('./encoder');
+const {I32, I64, F64, V128, VOID, Label, op} = require('./encoder');
 const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, forgetSearches, EMPTY} = require('./values');
 const text = require('./text');
 const trig = require('./trig');
@@ -890,6 +890,12 @@ const functions = {
             const isFinite = f.local(I32);
             // Bits of an item that isn't a number and isn't equal
             const last = f.local(I64);
+            const four = new Label();
+            const rest = new Label();
+            const again = new Label();
+            const {hasSimd} = m.store.trigSlots;
+            const two = hasSimd ? f.local(V128) : -1;
+            const same = hasSimd ? f.local(V128) : -1;
             return [
                 op.get(0), op.i32load(L.LIST_DATA), op.tee(start),
                 op.get(2), op.i32(3), op.i32shl, op.i32add, op.set(at),
@@ -910,7 +916,18 @@ const functions = {
                         ]),
                         op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.set(isFinite),
                         op.get(1), op.get(1), op.f64eq,
-                        op.if(VOID, [
+                        op.if(VOID, op.loop(again, VOID,
+                            // Skip four items at once as long as all are other numbers. Comparisons with NaN are false.
+                            hasSimd ? op.block(rest, VOID, op.loop(four, VOID,
+                                op.get(end), op.get(at), op.i32sub, op.i32(32), op.i32ltu, op.brIf(rest),
+                                op.get(1), op.f64x2splat, op.set(same),
+                                op.get(at), op.v128load(), op.tee(two), op.get(same), op.f64x2lt,
+                                op.get(same), op.get(two), op.f64x2lt, op.v128xor,
+                                op.get(at), op.v128load(16), op.tee(two), op.get(same), op.f64x2lt,
+                                op.get(same), op.get(two), op.f64x2lt, op.v128xor,
+                                op.v128and, op.i64x2allTrue, op.i32eqz, op.brIf(rest),
+                                op.get(at), op.i32(32), op.i32add, op.set(at), op.br(four)
+                            )) : [],
                             op.loop(number, VOID,
                                 op.get(at), op.get(end), op.i32eq, op.brIf(done),
                                 op.get(at), op.f64load(), op.tee(item), op.get(1), op.f64eq, op.brIf(found),
@@ -930,9 +947,14 @@ const functions = {
                                         op.get(item), op.i64reinterpret, op.set(last)
                                     ])
                                 ]),
-                                next, op.br(number)
+                                next,
+                                // Not after each item, because there could be a lot of text.
+                                hasSimd ? [
+                                    op.get(end), op.get(at), op.i32sub, op.i32(31), op.i32and, op.i32eqz, op.brIf(again)
+                                ] : [],
+                                op.br(number)
                             )
-                        ]),
+                        )),
                         op.loop(loop, VOID,
                             op.get(at), op.get(end), op.i32eq, op.brIf(done),
                             op.get(at), op.f64load(), op.get(1), op.call(m.use('equal')), op.brIf(found),

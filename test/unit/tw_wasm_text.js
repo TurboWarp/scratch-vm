@@ -48,6 +48,7 @@ const makeExports = names => {
     const used = new Map();
     const imported = new Map();
     const m = {
+        store,
         use: name => {
             if (!used.has(name)) {
                 const definition = functions[name];
