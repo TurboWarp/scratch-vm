@@ -888,6 +888,8 @@ const functions = {
             const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
             const comparable = f.local(F64);
             const isFinite = f.local(I32);
+            // Bits of an item that isn't a number and isn't equal
+            const last = f.local(I64);
             return [
                 op.get(0), op.i32load(L.LIST_DATA), op.tee(start),
                 op.get(2), op.i32(3), op.i32shl, op.i32add, op.set(at),
@@ -914,13 +916,19 @@ const functions = {
                                 op.get(at), op.f64load(), op.tee(item), op.get(1), op.f64eq, op.brIf(found),
                                 op.get(item), op.get(item), op.f64ne,
                                 op.if(VOID, [
-                                    // Finite numbers are only equal to text that is the same number.
-                                    highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isFinite), op.i32and,
-                                    op.if(I32, [
-                                        lowWord(op.get(item)), op.call(m.use('parsedEntry')), op.f64load(L.STRING_COMPARE),
-                                        op.get(1), op.f64eq
-                                    ], [op.get(item), op.get(1), op.call(m.use('equal'))]),
-                                    op.brIf(found)
+                                    // Lists are often filled with many of the same item, for example empty text.
+                                    op.get(item), op.i64reinterpret, op.get(last), op.i64ne,
+                                    op.if(VOID, [
+                                        // Finite numbers are only equal to text that is the same number.
+                                        highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq,
+                                        op.get(isFinite), op.i32and,
+                                        op.if(I32, [
+                                            lowWord(op.get(item)), op.call(m.use('parsedEntry')),
+                                            op.f64load(L.STRING_COMPARE), op.get(1), op.f64eq
+                                        ], [op.get(item), op.get(1), op.call(m.use('equal'))]),
+                                        op.brIf(found),
+                                        op.get(item), op.i64reinterpret, op.set(last)
+                                    ])
                                 ]),
                                 next, op.br(number)
                             )
