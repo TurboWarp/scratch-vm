@@ -1513,3 +1513,58 @@ for (const [a, b] of [[2, 3], ['last', '2'], [9, 'x'], [1.5, '']]) {
         assert.strictEqual(state.targets[0]['list list'].length, 1);
     });
 }
+
+{
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const next = binary('operator_add', variable('i'), 1);
+    const replace = (index, value) => block('data_replaceitemoflist', {INDEX: index, ITEM: value}, {LIST: 'list'});
+    same('replacing an item with something that changes the index', [{
+        variables: {i: 0}, lists: {log: [], list: [1, 2, 3, 4, 5, 6, 7, 8]}
+    }, {
+        scripts: [
+            define('move %s', ['by'], [changeVariable('i', argument('by')), returns('new')], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: 2, SUBSTACK: [
+                setVariable('i', 2), replace(variable('i'), call('move %s', 1)),
+                addToList('log', item(variable('i'))),
+                // This remembers item 2 as "i + 1", and then replaces it as "i".
+                setVariable('i', 2), replace(variable('i'), block('operator_join', {STRING1: call('move %s', -1), STRING2: item(next)})),
+                addToList('log', item(next)), addToList('log', item(variable('i')))
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.deepStrictEqual(state.targets[0]['list log'], [3, 'newnew', 1, 3, 'newnew', 1]);
+    });
+}
+
+test('other scripts change variables while a loop in a loop pauses', async () => {
+    const third = block('operator_divide', {NUM1: variable('a'), NUM2: 3});
+    const note = addToList('log', block('operator_mathop', {NUM: variable('b')}, {OPERATOR: 'sqrt'}));
+    const loop = (times, body) => block('control_repeat', {TIMES: times, SUBSTACK: body});
+    const json = project([{variables: {a: 5, b: 0, i: 0}, lists: {log: []}}, {scripts: [
+        define('loop', [], [loop(3, [changeVariable('i', 1), changeVariable('i', 1)]), changeVariable('i', 1)], {warp: true}),
+        define('all', [], [
+            loop(3, [setVariable('b', third), loop(3, [changeVariable('i', 1)]), note]),
+            loop(3, [setVariable('b', third), loop(3, [note])]),
+            loop(3, [setVariable('b', third), call('loop'), note])
+        ], {warp: true}),
+        [flag(), call('all')],
+        [flag(), block('control_forever', {SUBSTACK: [changeVariable('b', 1)]})]
+    ]}]);
+    for (const isStressed of [false, true]) {
+        const result = await compare(json, {
+            frames: 60,
+            passes: 2,
+            warpTimer: true,
+            stuckBudget: 1,
+            prepareStore: store => {
+                store.stuckBudget = 1;
+                if (isStressed) stress(store);
+            }
+        });
+        assert.strictEqual(result.difference, null);
+        const log = result.wasm.states[result.wasm.states.length - 2].targets[0]['list log'];
+        assert.strictEqual(log.length, 15);
+        assert.ok(log.some(value => value !== log[0]));
+    }
+});

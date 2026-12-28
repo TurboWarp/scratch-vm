@@ -2186,11 +2186,13 @@ class FunctionGenerator {
         const forgetVariables = node => {
             if (known.size === 0) return;
             const effects = this.analysis.effectsOf(node);
+            // Other scripts can run and change them if a loop in it takes too long.
+            if (effects.exits || (this.script.warpTimer && this.analysis.canExit(node))) known.clear();
             for (const key of effects.sets) known.delete(key);
             for (const variant of effects.calls) {
-                const {writes, writesAll} = this.analysis.procedure(variant);
+                const {exits, writes, writesAll} = this.analysis.procedure(variant);
                 for (const key of writes) known.delete(key);
-                if (writesAll) known.clear();
+                if (exits || writesAll) known.clear();
             }
             if (effects.writesAll) known.clear();
         };
@@ -3940,7 +3942,8 @@ class FunctionGenerator {
      * @returns {{replaced: any, notReplaced: any}} code for both cases
      */
     rememberItem (node, value, otherwise) {
-        const item = this.itemOf(node);
+        // Calculating the value can change variables that are in the index, but the index is from before that.
+        const item = this.hasEffects(node.inputs.item) ? null : this.itemOf(node);
         this.state.forgetItems(listKey(node.inputs.list), item);
         if (!item || !this.isShortLoop || !this.analysis.isSharedItem(node)) return {replaced: [], notReplaced: []};
         const local = this.itemLocal(item.key);
