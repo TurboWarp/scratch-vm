@@ -400,7 +400,7 @@ test('what is left in memory after moving a list is only used while it is valid'
     }
 });
 
-test('nothing stays in memory for lists in JavaScript after collecting garbage', () => {
+test('nothing stays in memory for lists that stay in JavaScript', () => {
     const {store, list} = makeLists({list: Array.from({length: 100000}, (_, i) => i)});
     store.moveListToJS(list);
     assert.ok(list._copy);
@@ -411,6 +411,8 @@ test('nothing stays in memory for lists in JavaScript after collecting garbage',
         freed.push(address);
         free.call(store, address);
     };
+    store.collect();
+    assert.ok(!freed.includes(base));
     store.collect();
     assert.ok(freed.includes(base));
     assert.strictEqual(list._copy, null);
@@ -513,4 +515,21 @@ test('moving back after deleting items does not make new strings', () => {
     // Everything is in another place.
     assert.ok(move(() => list.value.unshift('first')) > 1000);
     assert.ok(move(() => list.value.reverse()) > 1000);
+});
+
+test('garbage collection does not make moving lists slow', () => {
+    const {store, list} = makeLists({list: Array.from({length: 50000}, (_, i) => `item ${i}`)});
+    const items = list.peek().slice();
+    let made = 0;
+    for (let i = 0; i < 20; i++) {
+        store.moveListToJS(list);
+        for (let j = 0; j < 3000; j++) store.string(`garbage ${i} ${j}`);
+        store.collect();
+        for (let j = 0; j < 3000; j++) store.string(`more garbage ${i} ${j}`);
+        const before = store.handlesInJS.length;
+        store.moveListToWasm(list._address);
+        made += store.handlesInJS.length - before;
+    }
+    assert.strictEqual(made, 0);
+    assert.deepStrictEqual(list.peek().slice(), items);
 });

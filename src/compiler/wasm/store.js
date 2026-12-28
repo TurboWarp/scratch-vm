@@ -241,7 +241,7 @@ const getOriginalText = (original, index, value) => {
 
 /**
  * What is still in memory after a list moved to JavaScript, see leaveMemory()
- * @typedef {{base: number, data: number, length: number, hasText: boolean}} ListCopy
+ * @typedef {{base: number, data: number, length: number, hasText: boolean, isOld: boolean}} ListCopy
  */
 
 /**
@@ -894,7 +894,7 @@ class Store {
     }
 
     /**
-     * The list's items will be in an array. What is in memory stays there until the next garbage collection, so that
+     * The list's items will be in an array. What is in memory stays there for some time, so that
      * moveListToWasm() only has to do something for the items that changed.
      * @param {any} variable
      */
@@ -909,7 +909,8 @@ class Store {
                 base,
                 data: U32[header + (L.LIST_DATA >>> 2)],
                 length: I32[header + (L.LIST_LENGTH >>> 2)],
-                hasText: !!variable._original
+                hasText: !!variable._original,
+                isOld: false
             };
         }
         variable._original = null;
@@ -1699,6 +1700,7 @@ class Store {
         }
 
         for (const list of this.lists) {
+            if (list && list._copy) markRange(list._copy.data, list._copy.data + (list._copy.length * 8));
             if (!list || list._array !== null || stableLists.has(list)) continue;
             const data = this.U32[header(list) + (L.LIST_DATA >>> 2)];
             const length = this.U32[header(list) + (L.LIST_LENGTH >>> 2)];
@@ -1732,9 +1734,12 @@ class Store {
      * characters move.
      */
     collect () {
-        // Their strings could be garbage soon.
         for (const list of this.lists) {
-            if (list) this.forgetCopy(list);
+            if (!list || !list._copy) continue;
+            // Some lists are in JavaScript whenever garbage is collected because an extension often uses them. But if
+            // it was there the last time too, it probably stays there.
+            if (list._copy.isOld) this.forgetCopy(list);
+            else list._copy.isOld = true;
         }
         const count = this.strings.length;
         if (this.marks.length < count) this.marks = new Uint8Array((this.stringCapacity + 3) & ~3);
