@@ -894,6 +894,39 @@ same('guesses about whole numbers that are always wrong', [{
     assert.ok([...wrongGuesses.values()].some(i => i.size > 0));
 }, {frames: 330});
 
+inWarp('looking for characters that are written in the script', '', [
+    ...['', ' ', '1', 1, 0, -10.5, 'abc1', '1abcdefgh', 'abcdefg1', 'abcdefgh1', 'abc defghi(', '\0', '\u0131\u0130', '\u2031', 'k\u212a[k', `${'0'.repeat(3000)}1`]
+        .flatMap(text => [setVariable('x', text), ...[...'10 (-.[k\0'].flatMap(character => [
+            addToList('log', block('operator_contains', {STRING1: text, STRING2: character})),
+            addToList('log', block('operator_contains', {STRING1: variable('x'), STRING2: character}))
+        ])]),
+    append('x', variable('i')),
+    addToList('log', block('operator_contains', {STRING1: variable('x'), STRING2: 1})),
+    changeVariable('i', 1)
+], state => {
+    const items = log(state);
+    assert.strictEqual(items.length, 4 * ((16 * 2 * 9) + 1));
+    assert.strictEqual(items.slice(0, 18).some(i => `${i}` === 'true'), false);
+});
+
+inWarp('random numbers with text', '', [
+    ...['1.0', '-0.5', '.5', '1.', '1', 'a.b', 'abc', '', '1e3', '1e-3'].flatMap(text => [setVariable('x', text), ...[
+        [text, 5], [5, text], [variable('x'), 7], [variable('x'), '7.0'], [variable('x'), variable('x')],
+        [join(block('operator_subtract', {NUM1: 0, NUM2: variable('x')}), '.0'), variable('x')],
+        [1, join(block('operator_divide', {NUM1: variable('x'), NUM2: 0}), '.00')],
+        [join(variable('x'), '.0'), 3], [join('.', variable('x')), 3], [join(variable('i'), '.0'), -2]
+    ].map(([FROM, TO]) => addToList('log', block('operator_random', {FROM, TO})))]),
+    ...[0, -0.0, 1.5, 1e21, 1e20, -12345678901, 'x', ''].flatMap(number => [
+        addToList('log', block('operator_add', {
+            NUM1: join(block('operator_multiply', {NUM1: number, NUM2: variable('i')}), '.0'), NUM2: 1
+        })),
+        addToList('log', block('operator_divide', {
+            NUM1: 1, NUM2: join(block('operator_multiply', {NUM1: number, NUM2: -1}), '.0')
+        }))
+    ]),
+    changeVariable('i', 1)
+], state => assert.strictEqual(log(state).length, 4 * ((10 * 10) + 16)));
+
 inWarp('looking for letters in short text', '', [
     ...[' (),', 'aBk', '\0', '\u212a', 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789!?.', ''].flatMap(text => (
         [...'(,abK\0\u212a8!'].map((_, i) => addToList('log', block('operator_contains', {

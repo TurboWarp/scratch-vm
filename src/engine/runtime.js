@@ -2389,19 +2389,29 @@ class Runtime extends EventEmitter {
      */
     moveExecutable (executableTarget, delta) {
         const oldIndex = this.executableTargets.indexOf(executableTarget);
-        this.executableTargets.splice(oldIndex, 1);
-        let newIndex = oldIndex + delta;
-        if (newIndex > this.executableTargets.length) {
-            newIndex = this.executableTargets.length;
+        return this._moveExecutable(executableTarget, oldIndex, oldIndex + delta);
+    }
+
+    /**
+     * @param {Target} executableTarget target to move
+     * @param {number} oldIndex where it is now
+     * @param {number} newIndex where it should be, can be outside of the list
+     * @returns {number} new position in execution order
+     */
+    _moveExecutable (executableTarget, oldIndex, newIndex) {
+        const targets = this.executableTargets;
+        if (newIndex > targets.length - 1) {
+            newIndex = targets.length - 1;
         }
         if (newIndex <= 0) {
-            if (this.executableTargets.length > 0 && this.executableTargets[0].isStage) {
-                newIndex = 1;
-            } else {
-                newIndex = 0;
-            }
+            const first = targets[oldIndex === 0 ? 1 : 0];
+            newIndex = first && first.isStage ? 1 : 0;
         }
-        this.executableTargets.splice(newIndex, 0, executableTarget);
+        // Many sprites go to the front or back all the time.
+        if (newIndex !== oldIndex) {
+            targets.splice(oldIndex, 1);
+            targets.splice(newIndex, 0, executableTarget);
+        }
         return newIndex;
     }
 
@@ -2416,8 +2426,16 @@ class Runtime extends EventEmitter {
      * @returns {number} new position in the execution order
      */
     setExecutablePosition (executableTarget, newIndex) {
-        const oldIndex = this.executableTargets.indexOf(executableTarget);
-        return this.moveExecutable(executableTarget, newIndex - oldIndex);
+        const targets = this.executableTargets;
+        let oldIndex;
+        if (newIndex === -Infinity) {
+            // When all sprites do this one after another, then the one that moves is at the other end.
+            oldIndex = targets.length - 1;
+            while (oldIndex >= 0 && targets[oldIndex] !== executableTarget) oldIndex--;
+        } else {
+            oldIndex = targets.indexOf(executableTarget);
+        }
+        return this._moveExecutable(executableTarget, oldIndex, newIndex);
     }
 
     /**

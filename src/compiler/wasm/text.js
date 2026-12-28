@@ -1375,6 +1375,41 @@ const functions = {
         }
     },
 
+    // (handle, character code) -> whether the text contains this ASCII character, which can't be a letter. No other character
+    // has it as its lower case.
+    containsExactly: {
+        params: [I32, I32], results: [I32],
+        make: (m, f) => {
+            const at = f.local(I32);
+            const end = f.local(I32);
+            const pattern = f.local(I64);
+            const four = f.local(I64);
+            const EACH = 0x0001000100010001n;
+            return [
+                entryOf(0), op.i32load(L.STRING_CHARS), op.tee(at), op.i32eqz,
+                op.if(VOID, [
+                    op.get(0), op.get(1), op.call(m.use('character')), op.call(m.use('containsText')), op.return
+                ]),
+                op.get(at), entryOf(0), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                op.get(1), op.i64extendu, op.i64(EACH), op.i64mul, op.set(pattern),
+                whileLoop(
+                    [op.get(at), op.i32(8), op.i32add, op.get(end), op.i32leu],
+                    op.get(at), op.i64load(), op.get(pattern), op.i64xor, op.tee(four), op.i64(EACH), op.i64sub,
+                    // This has the highest bit of the first character that became 0.
+                    op.get(four), op.i64(-1n), op.i64xor, op.i64and, op.i64(0x8000n * EACH), op.i64and, op.i64eqz,
+                    op.i32eqz, op.if(VOID, [op.i32(1), op.return]),
+                    increase(at, 8)
+                ),
+                whileLoop(
+                    [op.get(at), op.get(end), op.i32ltu],
+                    op.get(at), op.i32load16u(), op.get(1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
+                    increase(at, 2)
+                ),
+                op.i32(0)
+            ];
+        }
+    },
+
     // (handle, handle) -> are they identical? Unlike equalText, this cares about upper case.
     isSameName: {
         params: [I32, I32], results: [I32],
