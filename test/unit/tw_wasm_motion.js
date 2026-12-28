@@ -771,3 +771,111 @@ test('directions are remembered exactly', async () => {
         helpers.calculateTurn = calculateTurn;
     }
 });
+
+test('touching the edge', async () => {
+    const {helpers} = require('../../src/compiler/wasm/blocks');
+    const {touchingEdgeSlow} = helpers;
+    let slow = 0;
+    helpers.touchingEdgeSlow = {
+        ...touchingEdgeSlow,
+        make: env => {
+            const isTouching = touchingEdgeSlow.make(env);
+            return T => {
+                slow++;
+                return isTouching(T);
+            };
+        }
+    };
+
+    // Convex hulls in pixels of the skins, which are not symmetrical
+    const hulls = [[[0, 0], [39, 10], [20, 30]], [[10, 5], [70, 20], [79, 59], [0, 40]]];
+    class EdgeRenderer extends TestRenderer {
+        hasNormalBounds () {
+            return this.isNormal;
+        }
+        getHull (id) {
+            const drawable = this._allDrawables[id];
+            return drawable.isVisible ? hulls[this._allSkins.indexOf(drawable._skin)] : null;
+        }
+        updateDrawableVisible (id, visible) {
+            const drawable = this._allDrawables[id];
+            drawable.isVisible = visible;
+            if (drawable.fenceReachListener) drawable.fenceReachListener.onHullChanged();
+        }
+        getBounds (id) {
+            const {_skin: skin, _direction: direction, _scale: scale, _position: position} = this._allDrawables[id];
+            const hull = this.getHull(id) || [[0, 0], [skin.size[0] - 1, skin.size[1] - 1]];
+            const angle = (270 - direction) * Math.PI / 180;
+            const points = hull.map(point => {
+                const x = (skin.rotationCenter[0] - point[0] - 0.5) * scale[0] / 100;
+                const y = (point[1] + 0.5 - skin.rotationCenter[1]) * scale[1] / 100;
+                return [
+                    position[0] + (x * Math.cos(angle)) - (y * Math.sin(angle)),
+                    position[1] + (x * Math.sin(angle)) + (y * Math.cos(angle))
+                ];
+            });
+            const xs = points.map(i => i[0]);
+            const ys = points.map(i => i[1]);
+            return {left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys)};
+        }
+    }
+
+    const touching = block('sensing_touchingobject', {TOUCHINGOBJECTMENU: '_edge_'});
+    const note = block('data_addtolist', {ITEM: touching}, {LIST: 'log'});
+    const add = (a, b) => block('operator_add', {NUM1: a, NUM2: b});
+    // Goes around close to the edge while it turns
+    const walk = block('control_repeat', {TIMES: 100, SUBSTACK: [
+        block('data_changevariableby', {VALUE: 1}, {VARIABLE: 'i'}),
+        block('motion_turnright', {DEGREES: 17}),
+        block('motion_gotoxy', {
+            X: block('operator_multiply', {
+                NUM1: 215, NUM2: block('operator_mathop', {NUM: add(variable('i'), 0.3)}, {OPERATOR: 'sin'})
+            }),
+            Y: block('operator_multiply', {
+                NUM1: 150, NUM2: block('operator_mathop', {NUM: add(variable('i'), 0.3)}, {OPERATOR: 'cos'})
+            })
+        }),
+        note
+    ]});
+    const style = name => block('motion_setrotationstyle', {}, {STYLE: name});
+    const runIn = async (wasm, isNormal) => {
+        slow = 0;
+        const vm = new VM();
+        const {runtime} = vm;
+        const renderer = new EdgeRenderer();
+        renderer.isNormal = isNormal;
+        vm.attachRenderer(renderer);
+        vm.setCompilerOptions({wasm});
+        await vm.loadProject(project([{variables: {i: 0}, lists: {log: []}}, {scripts: [
+            define('walk', [], [
+                walk, block('looks_setsizeto', {SIZE: 150}), walk, block('looks_switchcostumeto', {COSTUME: 2}), walk,
+                style('left-right'), walk, style('don\'t rotate'), walk, block('looks_switchcostumeto', {COSTUME: 1}), note,
+                style('all around'), block('looks_hide'), note, block('looks_show'), note
+            ], {warp: true}),
+            [flag(), call('walk')]
+        ]}]));
+        renderer._allSkins = [[40, 30, 20, 10], [80, 60, 0, 60]].map(([width, height, x, y]) => ({
+            renderQuality: 1, size: [width, height], rotationCenter: [x, y]
+        }));
+        const target = runtime.targets[1];
+        const [costume] = target.sprite.costumes;
+        target.sprite.costumes = [{...costume, name: 'small', skinId: 0}, {...costume, name: 'big', skinId: 1}];
+        target.updateAllDrawableProperties();
+        vm.greenFlag();
+        for (let i = 0; i < 5; i++) runtime._step();
+        return runtime.getTargetForStage().variables.log.value.slice();
+    };
+    try {
+        const expected = await runIn(false, true);
+        assert.strictEqual(expected.length, 503);
+        const count = expected.filter(Boolean).length;
+        assert.ok(count > 50 && count < 450, `${count}`);
+        assert.deepStrictEqual(await runIn(true, true), expected);
+        assert.ok(slow > 3 && slow < 15, `${slow}`);
+        // Extensions can replace functions of the renderer.
+        assert.deepStrictEqual(await runIn(true, false), expected);
+        assert.strictEqual(slow, 503);
+    } finally {
+        helpers.touchingEdgeSlow = touchingEdgeSlow;
+    }
+});

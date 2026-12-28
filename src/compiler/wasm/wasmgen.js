@@ -2699,6 +2699,9 @@ class FunctionGenerator {
         if (input.opcode === InputOpcode.SENSING_TOUCHING_COLOR) {
             return [op.get(0), this.operands([[inputs.color, 'c']]), op.call(generator.use('touchingColor'))];
         }
+        if (input.opcode === InputOpcode.SENSING_TOUCHING_OBJECT && inputs.object.isConstant('_edge_')) {
+            return [op.get(0), op.call(generator.use('touchingEdge'))];
+        }
         if (blocks.inputs[input.opcode] && blocks.inputs[input.opcode].result === 'b') return this.jsInput(input);
         if (this.kind(input) === 'n') return [this.number(input), op.f64abs, op.f64(0), op.f64gt];
         return [this.value(input), op.call(generator.use('toBoolean'))];

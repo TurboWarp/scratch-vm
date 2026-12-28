@@ -370,6 +370,11 @@ module.exports = {
      * effects below are valid.
      */
     TARGET_CAN_STAMP: 328,
+    /**
+     * i32: address of {i32 how many, unused, f64[2][] points}, the convex hull that the Drawable has. 1 stands for the width
+     * and height of the skin, and 0, 0 is its middle. If this is 0, only JavaScript knows whether the target touches the edge.
+     */
+    TARGET_HULL: 332,
     /** Same as the 8 words from EFFECTS to MOSAIC in scratch-render's StampBuffer: i32 with bits, and then f32[7] */
     TARGET_STAMP_EFFECTS: 336,
     TARGET_PROPERTIES_END: 368,
