@@ -118,6 +118,22 @@ test('a proxy still works after the list has moved', () => {
     assert.strictEqual(list.value, value);
 });
 
+test('a proxy still works after its list was assigned to itself', () => {
+    const {store, list} = makeLists({list: [1, 2, 3]});
+    const {value} = list;
+    const assignToItself = () => {
+        const current = list.value;
+        list.value = current;
+    };
+    assignToItself();
+    store.moveListToJS(list);
+    assignToItself();
+    store.moveListToWasm(list._address);
+    value.push(4);
+    assert.deepStrictEqual([...list.peek()], [1, 2, 3, 4]);
+    assert.strictEqual(value.length, 4);
+});
+
 test('.value stays the same while nothing is used', () => {
     const {store, list} = makeLists({list: [1, 2]});
     for (let i = 0; i < 1000; i++) {

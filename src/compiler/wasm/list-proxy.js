@@ -454,7 +454,8 @@ const beforeAssignment = (list, value) => {
         // Two lists can't use the same memory, so this is a copy.
         value = source.getArray() || source.read().slice();
     }
-    if (list._access) {
+    // list.value = list.value
+    if (list._access && (value === null || value !== list._array)) {
         list._access.detach();
         list._access = null;
     }
