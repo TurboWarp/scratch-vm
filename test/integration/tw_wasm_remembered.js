@@ -21,7 +21,7 @@ const item = (index, list = 'list') => block('data_itemoflist', {INDEX: index}, 
 const lengthOf = list => block('data_lengthoflist', {}, {LIST: list});
 const replace = (index, value) => block('data_replaceitemoflist', {INDEX: index, ITEM: value}, {LIST: 'list'});
 const remove = index => block('data_deleteoflist', {INDEX: index}, {LIST: 'list'});
-const search = value => block('data_itemnumoflist', {ITEM: value}, {LIST: 'list'});
+const search = (value, list = 'list') => block('data_itemnumoflist', {ITEM: value}, {LIST: list});
 const random = (from, to) => block('operator_random', {FROM: from, TO: to});
 const repeat = (times, body) => block('control_repeat', {TIMES: times, SUBSTACK: body});
 const when = (condition, body, otherwise = []) => (
@@ -80,6 +80,13 @@ const USES = {
         setVariable('same', binary('divide', number, 3)), note(mathOf('sqrt', variable('same')))
     ],
     'searching lists': [note(search(5)), note(search(number)), note(search(text)), note(search('abc'))],
+    'searching long lists': [
+        // This has to happen many times before there is an index.
+        repeat(66, [changeVariable('n', 1), setVariable('found', search(join('missing', variable('n')), 'long'))]),
+        note(search(text, 'long')), addToList('long', text), note(search(text, 'long')), note(search(number, 'long')),
+        block('data_replaceitemoflist', {INDEX: i, ITEM: text}, {LIST: 'long'}), note(search(text, 'long')),
+        block('data_deleteoflist', {INDEX: 'last'}, {LIST: 'long'}), note(search(text, 'long'))
+    ],
     'text of lists': [note(block('data_listcontents', {}, {LIST: 'list'}))],
     'random numbers': [note(random(1, number)), note(random('0.0', number)), note(random(text, join(number, '.0')))]
 };
@@ -125,10 +132,10 @@ const change = [
 
 /** @param {any[]} use */
 const makeProject = use => project([{
-    variables: {number: 3, text: 'abc', i: 1, same: 0, n: 0, changes: 0, garbage: '', depth: 0, done: 0},
+    variables: {number: 3, text: 'abc', i: 1, same: 0, n: 0, changes: 0, garbage: '', depth: 0, found: 0, done: 0},
     lists: {
         list: [4, 5, 'abc', 7, 8, 9], numbers: [1, '2.50', -3, 1000, '7x'], texts: ['abc', 'xyz', '12', '1.5', '', true],
-        log: []
+        long: Array.from({length: 250}, (_, index) => `item ${index}`), log: []
     },
     broadcasts: ['change']
 }, {
@@ -155,7 +162,8 @@ for (const [name, use] of Object.entries(USES)) {
             test(`${name}${warpTimer ? ' with warp timer' : ''}${isStressed ? ' with stress' : ''}`, async () => {
                 const result = await compare(makeProject(use), {
                     frames: 60,
-                    passes: 25,
+                    // That one pauses in more loops.
+                    passes: name === 'searching long lists' && warpTimer ? 1000 : 25,
                     maximumListLength: 1e5,
                     warpTimer,
                     // Pause after each iteration
