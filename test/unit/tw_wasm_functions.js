@@ -199,7 +199,7 @@ test('listFind', () => {
 });
 
 test('itemToNumber', t => {
-    t.mock.method(store, 'findSpelling', () => null);
+    t.mock.method(store, 'canReplaceText', () => false);
     const itemToNumber = getFunction('itemToNumber');
     const listLength = getFunction('listLength');
     const items = [

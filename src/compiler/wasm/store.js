@@ -114,7 +114,7 @@ class WasmScalar extends Variable {
  */
 class WasmList extends Variable {
     // _array is null while the items are in the store's memory. _view has the items for peek(), and _viewVersion is
-    // what getListVersion() returned for it.
+    // what getListVersion() returned for it. _original has the text of items that are stored as numbers, or is null.
 
     // @ts-ignore
     get value () {
@@ -123,6 +123,7 @@ class WasmList extends Variable {
     }
     set value (value) {
         if (this._array === null) this._store.freeListItems(this._address);
+        this._original = null;
         this._array = value;
     }
 
@@ -138,7 +139,7 @@ class WasmList extends Variable {
         const version = this._store.getListVersion(this._address);
         const isSame = this._viewVersion === version;
         this._viewVersion = version;
-        return this._store.readList(this._address, this._view, this._spelling, isSame ? this._view.length : 0);
+        return this._store.readList(this._address, this._view, this._original, isSame ? this._view.length : 0);
     }
 
     toJSON () {
@@ -205,10 +206,25 @@ class TargetMemory {
 }
 
 /**
- * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order.
- * @typedef {Array<{id: string, original: any, slot: {id: string, type: string, chunk: number, offset: number}}>}
+ * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order. If a variable is
+ * renamed later, clones keep the old name.
+ * @typedef {Array<{id: string, original: any, name: string, slot: {id: string, type: string, chunk: number, offset: number}}>}
  * CopiedVariables
  */
+
+/**
+ * @param {any[]} original What a list was loaded from
+ * @param {number} index
+ * @param {any} value What is at that index now
+ * @returns {any} The text that is stored as this number, otherwise the same value. After items were inserted or deleted
+ *   before it, a number is only a number.
+ */
+const getOriginalText = (original, index, value) => {
+    if (typeof value !== 'number') return value;
+    const text = original[index];
+    // Not all text was stored as a number. "" is 0 and "last" is NaN if it is converted.
+    return typeof text === 'string' && Object.is(toFiniteNumber(text), value) ? text : value;
+};
 
 /**
  * This is a function by itself so that browsers optimize it early.
@@ -791,11 +807,11 @@ class Store {
     /**
      * @param {number} list Address of header
      * @param {any[]} [result] Array to put the items in
-     * @param {Map<number, string|null>|null} [spelling] From findSpelling()
+     * @param {any[]|null} [original] What the list was loaded from
      * @param {number} [first] The items before this one are already there
      * @returns {any[]}
      */
-    readList (list, result = [], spelling = null, first = 0) {
+    readList (list, result = [], original = null, first = 0) {
         const data = this.U32[(list + L.LIST_DATA) >>> 2];
         const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
         const F64 = this.F64;
@@ -806,13 +822,9 @@ class Store {
             // The array never has holes, because this makes it one longer at most.
             result[i] = value === value ? value : this.read(data + (i * 8));
         }
-        if (spelling) {
-            for (let i = first; i < length; i++) {
-                // Maps don't distinguish between 0 and -0.
-                if (typeof result[i] !== 'number' || Object.is(result[i], -0)) continue;
-                const text = spelling.get(result[i]);
-                if (text) result[i] = text;
-            }
+        if (original) {
+            const end = Math.min(length, original.length);
+            for (let i = first; i < end; i++) result[i] = getOriginalText(original, i, result[i]);
         }
         return result;
     }
@@ -859,34 +871,20 @@ class Store {
     }
 
     moveListToJS (variable) {
-        variable._array = this.readList(variable._address, [], variable._spelling);
+        variable._array = this.readList(variable._address, [], variable._original);
+        variable._original = null;
         this.freeListItems(variable._address);
     }
 
     /**
      * Lists from project files often have text like "0.500000" that is only used for calculations. It can be stored as
-     * numbers, but if JavaScript asks, for example to save the project, the text has to be the same as before.
+     * numbers, but if JavaScript asks, for example to save the project, the text has to be the same as before. See
+     * getOriginalText().
      * @param {any} variable List
-     * @param {any[]} array Its items
-     * @returns {Map<number, string|null>|null} Which numbers stand for text that is written in another way than JavaScript
-     *   does. null for those that can't because the list also has the number itself or the same number written differently.
+     * @returns {boolean} false if a script looks at the characters
      */
-    findSpelling (variable, array) {
-        const isSpelled = value => (
-            typeof value === 'string' && value.charCodeAt(0) < 65 /* A */ && toFiniteNumber(value) !== null
-        );
-        if (!array.some(isSpelled) || getTextUses(this.runtime).spelled.has(listUse(variable.name))) return null;
-        /** @type {Map<number, string|null>} */
-        const result = new Map();
-        for (const value of array) {
-            if (!isSpelled(value)) continue;
-            const number = +value;
-            const text = result.get(number);
-            if (typeof text === 'undefined') result.set(number, value);
-            else if (text !== value) result.set(number, null);
-        }
-        for (const value of array) if (typeof value === 'number' && result.has(value)) result.set(value, null);
-        return result;
+    canReplaceText (variable) {
+        return !getTextUses(this.runtime).spelled.has(listUse(variable.name));
     }
 
     /**
@@ -895,7 +893,7 @@ class Store {
      */
     restoreSpelling (spelled) {
         for (const variable of this.lists) {
-            if (!variable || !variable._spelling || !spelled.has(listUse(variable.name))) continue;
+            if (!variable || !variable._original || !spelled.has(listUse(variable.name))) continue;
             if (variable._array === null) this.moveListToJS(variable);
         }
     }
@@ -924,7 +922,9 @@ class Store {
         const base = this.alloc(Math.max(length, 3) * 8);
         // Most lists only have numbers, and some have millions of them.
         const numbers = copyNumbers(array, this.F64, base >>> 3);
-        const spelling = numbers === length ? null : this.findSpelling(variable, array);
+        /** @type {boolean|null} null if that wasn't necessary to know yet */
+        let canReplaceText = null;
+        let lastReplaced = -1;
         // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
         /** @type {Map<string, number>} */
         const known = new Map();
@@ -934,9 +934,14 @@ class Store {
             if (typeof value === 'number' && value === value) {
                 this.F64[address >>> 3] = value;
             } else if (typeof value === 'string') {
-                if (spelling !== null && spelling.get(+value) === value) {
-                    this.F64[address >>> 3] = +value;
-                    continue;
+                const number = value.charCodeAt(0) < 65 /* A */ ? toFiniteNumber(value) : null;
+                if (number !== null) {
+                    if (canReplaceText === null) canReplaceText = this.canReplaceText(variable);
+                    if (canReplaceText) {
+                        this.F64[address >>> 3] = number;
+                        lastReplaced = i;
+                        continue;
+                    }
                 }
                 let handle = known.get(value);
                 if (typeof handle === 'undefined') {
@@ -959,7 +964,8 @@ class Store {
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
         this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
-        variable._spelling = spelling;
+        // Extensions can still have the array and change it. Most lists only have numbers, and then nothing is kept.
+        variable._original = lastReplaced === -1 ? null : array.slice(0, lastReplaced + 1);
         variable._viewVersion = -1;
         // At the end, so that nothing is lost if there isn't enough memory
         variable._array = null;
@@ -1146,10 +1152,12 @@ class Store {
         for (let i = 0; i < ids.length; i++) {
             const variable = variables[ids[i]];
             if (attached.get(ids[i]) !== variable) return null;
-            if (isSame && copied[i].original !== variable) isSame = false;
+            if (isSame && (copied[i].original !== variable || copied[i].name !== variable.name)) isSame = false;
         }
         if (isSame) return copied;
-        source._wasmMemory.copied = ids.map(id => ({id, original: variables[id], slot: layout.slots.get(id)}));
+        source._wasmMemory.copied = ids.map(id => (
+            {id, original: variables[id], name: variables[id].name, slot: layout.slots.get(id)}
+        ));
         return source._wasmMemory.copied;
     }
 
@@ -1214,6 +1222,8 @@ class Store {
         this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
+        // Nothing changes that array.
+        variable._original = oldList._original;
         variable._array = null;
         return variable;
     }
@@ -1228,11 +1238,11 @@ class Store {
         const memory = target._wasmMemory;
         /** @type {Record<string, any>} */
         const variables = {};
-        for (const {id, original, slot} of copied) {
+        for (const {id, original, name, slot} of copied) {
             // If the target was removed, its values are gone.
             let variable = memory && memory.variables.get(id);
             if (!variable) {
-                variable = Variable.createSibling(original, id, original.name, original.type, original.isCloud);
+                variable = Variable.createSibling(original, id, name, original.type, original.isCloud);
                 if (memory) {
                     variable._store = this;
                     variable._address = this.addressOf(memory, slot);
