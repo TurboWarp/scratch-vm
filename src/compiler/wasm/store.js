@@ -206,8 +206,9 @@ class TargetMemory {
 }
 
 /**
- * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order.
- * @typedef {Array<{id: string, original: any, slot: {id: string, type: string, chunk: number, offset: number}}>}
+ * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order. If a variable is
+ * renamed later, clones keep the old name.
+ * @typedef {Array<{id: string, original: any, name: string, slot: {id: string, type: string, chunk: number, offset: number}}>}
  * CopiedVariables
  */
 
@@ -1151,10 +1152,12 @@ class Store {
         for (let i = 0; i < ids.length; i++) {
             const variable = variables[ids[i]];
             if (attached.get(ids[i]) !== variable) return null;
-            if (isSame && copied[i].original !== variable) isSame = false;
+            if (isSame && (copied[i].original !== variable || copied[i].name !== variable.name)) isSame = false;
         }
         if (isSame) return copied;
-        source._wasmMemory.copied = ids.map(id => ({id, original: variables[id], slot: layout.slots.get(id)}));
+        source._wasmMemory.copied = ids.map(id => (
+            {id, original: variables[id], name: variables[id].name, slot: layout.slots.get(id)}
+        ));
         return source._wasmMemory.copied;
     }
 
@@ -1235,11 +1238,11 @@ class Store {
         const memory = target._wasmMemory;
         /** @type {Record<string, any>} */
         const variables = {};
-        for (const {id, original, slot} of copied) {
+        for (const {id, original, name, slot} of copied) {
             // If the target was removed, its values are gone.
             let variable = memory && memory.variables.get(id);
             if (!variable) {
-                variable = Variable.createSibling(original, id, original.name, original.type, original.isCloud);
+                variable = Variable.createSibling(original, id, name, original.type, original.isCloud);
                 if (memory) {
                     variable._store = this;
                     variable._address = this.addressOf(memory, slot);

@@ -968,3 +968,22 @@ test('saved lists have the right text', async () => {
     const clone = runtime.targets.find(target => !target.isOriginal);
     assert.deepStrictEqual(clone.variables.own.value, ['0.500', '007', 'b', 7]);
 });
+
+test('clones keep the names of variables that are renamed later', async () => {
+    const {vm, runtime} = await load([{variables: {i: 0}}, {
+        variables: {local: 0}, lists: {list: []}, scripts: [[flag(), cloneMyself()]]
+    }]);
+    const sprite = runtime.targets[1];
+    const names = target => Object.values(target.variables).map(({name}) => name);
+    const start = () => {
+        vm.greenFlag();
+        for (let i = 0; i < 2; i++) runtime._step();
+    };
+    start();
+    sprite.renameVariable('local', 'new');
+    sprite.renameVariable('list', 'new list');
+    assert.deepStrictEqual(runtime.targets.slice(1).map(names), [['new', 'new list'], ['local', 'list']]);
+    start();
+    sprite.renameVariable('local', 'newer');
+    assert.deepStrictEqual(runtime.targets.slice(1).map(names), [['newer', 'new list'], ['new', 'new list']]);
+});
