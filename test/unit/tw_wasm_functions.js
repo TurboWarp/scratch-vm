@@ -248,7 +248,7 @@ test('itemToNumber', t => {
 
 test('lists do the same as arrays', () => {
     const names = [
-        'listLength', 'listPush', 'listInsert', 'listDelete', 'listClear', 'listFind', 'listInsertDelete',
+        'listLength', 'listInsert', 'listDelete', 'listClear', 'listFind', 'listInsertDelete',
         'listDeleteRun'
     ];
     const f = Object.fromEntries(names.map(name => [name, getFunction(name)]));
@@ -260,6 +260,11 @@ test('lists do the same as arrays', () => {
     list.value = [];
     let model = [];
     let nextValue = 0;
+    const push = value => {
+        // Like the block, this gets the index from listIndex, which moves the list to memory.
+        f.listLength(header);
+        f.listInsert(header, model.length, value);
+    };
     for (let i = 0; i < 60000; i++) {
         const value = random(4) === 0 ? `text ${nextValue++}` : nextValue++;
         const index = model.length ? random(model.length) : -1;
@@ -268,14 +273,14 @@ test('lists do the same as arrays', () => {
         switch (random(14)) {
         case 0: case 1: case 2:
             if (isGrowing) {
-                f.listPush(header, value);
+                push(value);
                 model.push(value);
             }
             break;
         case 3:
             // Queues
             if (isGrowing) {
-                f.listPush(header, value);
+                push(value);
                 model.push(value);
             } else {
                 f.listDelete(header, model.length ? 0 : -1, 1);

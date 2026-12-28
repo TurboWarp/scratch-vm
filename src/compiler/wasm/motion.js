@@ -51,7 +51,6 @@ const isPatched = (object, expected) => {
         // This runs in each frame and for each clone. A loop over the names would make each of these property accesses
         // several times slower.
         const checks = expected.names.map(name => `object.${name} !== functions.${name}`);
-         
         const func = new Function('object', 'functions', `return ${checks.join(' ||\n')};`);
         expected.isPatched = /** @type {any} */ (func);
     }

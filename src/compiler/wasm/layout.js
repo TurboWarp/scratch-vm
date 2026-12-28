@@ -7,6 +7,21 @@
  * of the tags below, and whose lower half says what it is. NaNs made by calculations never look like that.
  */
 
+const KNOWN_NUMBERS_COUNT = 256;
+const SEARCHES_COUNT = 512;
+const LETTER_SETS_COUNT = 16;
+const TURNS_COUNT = 256;
+
+// Tables with a fixed address. Each one starts where the one before it ends.
+const TRIG_NUMBERS = 4096;
+const POWER_TABLE = TRIG_NUMBERS + (14 * 16);
+const KNOWN_NUMBERS = POWER_TABLE + (72 * 8);
+const SEARCHES = KNOWN_NUMBERS + (KNOWN_NUMBERS_COUNT * 16);
+const LAST_SEARCHES = SEARCHES + (SEARCHES_COUNT * 16);
+const LETTER_SETS = LAST_SEARCHES + 16;
+const TURNS = LETTER_SETS + (LETTER_SETS_COUNT * 32);
+const HEAP = TURNS + (TURNS_COUNT * 32);
+
 module.exports = {
     /** Lower half is a string's handle: its index in store.strings */
     TAG_STRING: 0xfffc0000,
@@ -18,8 +33,6 @@ module.exports = {
     // Fixed addresses. All of them are below HEAP.
     /** i32: another range of unused handles, 0 if there is none. Its first entry has a RANGE_END and RANGE_NEXT. */
     FREE_RANGE: 4,
-    /** i32: iterations until loops call check() */
-    BUDGET: 8,
     /** i32: end of the current thread's saved frames */
     SP: 12,
     /** i32: where the space for saved frames ends */
@@ -32,6 +45,10 @@ module.exports = {
     TEXT_TOP: 28,
     /** f64: value returned by custom blocks and by blocks that may pause */
     RESULT: 32,
+    /** f64: runtime.currentMSecs */
+    NOW: 40,
+    /** f64: NOW when the current thread should run again */
+    WAKE_AT: 48,
     /** i32: where the space for characters ends */
     TEXT_END: 56,
     /** i32: end of the unused handles that start with FREE_HANDLE */
@@ -39,17 +56,14 @@ module.exports = {
     /** f64[MAX_ARGS]: arguments for JavaScript functions */
     ARGS: 64,
     MAX_ARGS: 256,
-    /** f64: runtime.currentMSecs */
-    NOW: 40,
     /** f64, f64, i32: the mouse */
     MOUSE_X: 2112,
     MOUSE_Y: 2120,
     MOUSE_DOWN: 2128,
     /** i32: how many random numbers are left in RANDOM_NUMBERS */
     RANDOM_LEFT: 2136,
-    /** f64[RANDOM_COUNT] */
-    RANDOM_NUMBERS: 3072,
-    RANDOM_COUNT: 64,
+    /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
+    BRANCH_IS_LOOP: 2140,
     /**
      * i32: address of the script that the scheduler is running, 0 if it is Store.currentScript. If it never paused, it has
      * no address. Then this is 2 * its index in the scheduler's list + 1.
@@ -65,10 +79,6 @@ module.exports = {
     PASS_STATUS: 2164,
     /** i32: scripts of the current batch that stopped, but JavaScript doesn't know that yet */
     FINISHED: 2168,
-    /** f64: NOW when the current thread should run again */
-    WAKE_AT: 48,
-    /** i32: 1 if the extension block that just started a branch is a loop. RESULT has the branch's number. */
-    BRANCH_IS_LOOP: 2140,
 
     // Sprites and the pen, see motion.js
     /** i32: PENDING_* bits. Not 0 if JavaScript has to be told about something. */
@@ -79,16 +89,18 @@ module.exports = {
     PEN_NEXT: 2184,
     /** i32: end of the space for pen lines */
     PEN_LIMIT: 2188,
-    /** i32: an even number that changes after monitors were shown or hidden, see monitorState() */
-    MONITOR_VERSION: 2196,
     /** i32: 1 if interpolation is on */
     INTERPOLATION: 2192,
+    /** i32: an even number that changes after monitors were shown or hidden, see monitorState() */
+    MONITOR_VERSION: 2196,
     /** f64: PenSkin.renderQuality */
     PEN_QUALITY: 2200,
     /** f64 */
     PEN_SIZE_MIN: 2208,
     /** f64 */
     PEN_SIZE_MAX: 2216,
+    /** f64[3]: for legacy pen blocks */
+    HSV: 2224,
     /** f64: half the size of the stage */
     STAGE_RIGHT: 2248,
     STAGE_TOP: 2256,
@@ -107,6 +119,8 @@ module.exports = {
     STAMP_START: 2308,
     /** i32: 1 if targets with TARGET_CAN_STAMP can be stamped */
     CAN_STAMP: 2304,
+    /** f64[3]: result of hsvFactors for hsvToColor */
+    HSV_FACTORS: 2312,
     /** f64: runtime.currentMSecs when the project timer was 0 */
     TIMER_START: 2400,
     /** i32: 1 if the project timer is paused */
@@ -135,43 +149,43 @@ module.exports = {
     TOUCHING_LAYERS_END: 2708,
     /** i32: code of the color where nothing is */
     TOUCHING_BACKGROUND: 2712,
-    /** f64[3]: for legacy pen blocks */
-    HSV: 2224,
-    /** f64[3]: result of hsvFactors for hsvToColor */
-    HSV_FACTORS: 2312,
+    /** f64[RANDOM_COUNT] */
+    RANDOM_NUMBERS: 3072,
+    RANDOM_COUNT: 64,
     /** f64[2][14]: numbers that trig.js uses */
-    TRIG_NUMBERS: 4096,
+    TRIG_NUMBERS,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
-    POWER_TABLE: 4096 + (14 * 16),
+    POWER_TABLE,
     POWERS: 32,
     /**
      * {f64 number, i32 handle, unused}[KNOWN_NUMBERS_COUNT]: text of numbers that was made since the last garbage
      * collection. The number is 0 if there is none.
      */
-    KNOWN_NUMBERS: 4096 + (14 * 16) + (72 * 8),
-    KNOWN_NUMBERS_COUNT: 256,
+    KNOWN_NUMBERS,
+    KNOWN_NUMBERS_COUNT,
     /**
      * {i64 value, i32 LIST_SEARCHES, i32 result}[SEARCHES_COUNT]: results of "item # of" since the last garbage collection.
      * The result starts at 1. If nothing was found, it is minus the length that the list had.
      */
-    SEARCHES: 4096 + (14 * 16) + (72 * 8) + 4096,
-    SEARCHES_COUNT: 512,
+    SEARCHES,
+    SEARCHES_COUNT,
     /** i32: last number used as LIST_SEARCHES */
-    LAST_SEARCHES: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16),
+    LAST_SEARCHES,
     /**
      * {i32 handle, unused, i64[2] bits}[LETTER_SETS_COUNT]: which ASCII characters are in short text that something looks
-     * for letters in, for example separators. If there is nothing, it is right for the handle 0. For the string with the handle n it
-     * can only be at n % LETTER_SETS_COUNT.
+     * for letters in, for example separators. The string with the handle n can only be at n % LETTER_SETS_COUNT. If there is
+     * nothing, it is right for the handle 0.
      */
-    LETTER_SETS: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16,
-    LETTER_SETS_COUNT: 16,
+    LETTER_SETS,
+    LETTER_SETS_COUNT,
     /**
      * {f64 direction, f64 cos, f64 sin, unused}[TURNS_COUNT]: what "move steps" multiplies with for some directions. The
      * direction is NaN if there is nothing.
      */
-    TURNS: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16 + (16 * 32),
-    TURNS_COUNT: 256,
-    HEAP: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16 + (16 * 32) + (256 * 32),
+    TURNS,
+    TURNS_COUNT,
+    /** The allocator can use everything from here on. */
+    HEAP,
 
     // Something that a sprite can touch
     /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */

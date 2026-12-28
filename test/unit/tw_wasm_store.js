@@ -698,7 +698,7 @@ test('characters are moved and their memory is used again', () => {
 
 test('fixed addresses are only used for one thing', () => {
     const names = [
-        'FREE_RANGE', 'BUDGET', 'SP', 'SP_LIMIT', 'STRING_TABLE', 'FREE_HANDLE', 'TEXT_TOP', 'RESULT', 'NOW', 'WAKE_AT',
+        'FREE_RANGE', 'SP', 'SP_LIMIT', 'STRING_TABLE', 'FREE_HANDLE', 'TEXT_TOP', 'RESULT', 'NOW', 'WAKE_AT',
         'TEXT_END', 'FREE_HANDLES_END', 'ARGS', 'MOUSE_X', 'MOUSE_Y', 'MOUSE_DOWN', 'RANDOM_LEFT', 'BRANCH_IS_LOOP',
         'CURRENT', 'EVENT', 'REDRAW', 'PASSES', 'PASS_INDEX', 'PASS_STATUS', 'PENDING', 'DIRTY_TARGETS', 'PEN_NEXT',
         'PEN_LIMIT', 'INTERPOLATION', 'PEN_QUALITY', 'PEN_SIZE_MIN', 'PEN_SIZE_MAX', 'STAGE_RIGHT', 'STAGE_TOP',

@@ -1456,7 +1456,6 @@ class Store {
         }
         const others = this.targets.filter(other => other && other.layout === memory.layout);
         // Make objects for variables that were only copied so far.
-         
         for (const other of others) other.target.variables;
         if (existing && others.some(({variables, target}) => (
             variables.has(id) && variables.get(id) === target.variables[id]
@@ -1893,8 +1892,4 @@ class Store {
     }
 }
 
-module.exports = {
-    Store,
-    WasmScalar,
-    WasmList
-};
+module.exports = {Store};

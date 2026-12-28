@@ -102,7 +102,6 @@ const makeInequality = (m, f, small, big, compareNumbers, compareOrder, slowName
     ];
 };
 
-/** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
 /**
  * @param {(number: any) => any} isReplaced Makes code that turns the address of the text's entry into i32: 1 if the number
  *   does the same
@@ -140,6 +139,7 @@ const makeListGet = missing => ({
     }
 });
 
+/** @type {Record<string, {params: number[], results: number[], make: (m: any, f: import('./encoder').Func) => any}>} */
 const functions = {
     ...text.functions,
     ...trig.functions,
@@ -619,25 +619,6 @@ const functions = {
                     op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add,
                     op.get(2), op.f64store()
                 ])
-            ];
-        }
-    },
-
-    listPush: {
-        params: [I32, F64], results: [],
-        make: (m, f) => {
-            const length = f.local(I32);
-            return [
-                op.get(0), op.i32load(L.LIST_LENGTH), op.tee(length),
-                op.get(0), op.i32load(L.LIST_CAPACITY), op.i32eq,
-                op.if(VOID, [
-                    op.get(0), op.call(m.js('listGrow')),
-                    op.get(0), op.i32load(L.LIST_LENGTH), op.set(length)
-                ]),
-                noteListItem(op.get(0), op.get(1)),
-                op.get(0), op.i32load(L.LIST_DATA), op.get(length), op.i32(3), op.i32shl, op.i32add,
-                op.get(1), op.f64store(),
-                op.get(0), op.get(length), op.i32(1), op.i32add, op.i32store(L.LIST_LENGTH)
             ];
         }
     },

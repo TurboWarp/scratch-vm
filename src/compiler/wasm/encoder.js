@@ -151,7 +151,6 @@ const instructionWithIndex = opcode => {
     return i => made[i] || (made[i] = [opcode, ...uleb(i)]);
 };
 
-// Everything below makes code. The names follow the names of the instructions.
 /**
  * Same for instructions that use memory.
  * @param {number} opcode
@@ -192,6 +191,8 @@ const i32const = n => {
 const f64const = () => [
     0x44, f64Bytes[0], f64Bytes[1], f64Bytes[2], f64Bytes[3], f64Bytes[4], f64Bytes[5], f64Bytes[6], f64Bytes[7]
 ];
+
+/** Makes code. The names follow the names of the instructions. */
 const op = {
     get: instructionWithIndex(0x20),
     set: instructionWithIndex(0x21),
@@ -269,10 +270,8 @@ const op = {
     i64eq: [0x51],
     i64ne: [0x52],
     i64ltu: [0x54],
-    i64gts: [0x55],
     i64les: [0x57],
     i64leu: [0x58],
-    i64geu: [0x5a],
     f64eq: [0x61],
     f64ne: [0x62],
     f64lt: [0x63],
@@ -282,6 +281,9 @@ const op = {
     i32add: [0x6a],
     i32sub: [0x6b],
     i32mul: [0x6c],
+    i32divu: [0x6e],
+    i32rems: [0x6f],
+    i32remu: [0x70],
     i32and: [0x71],
     i32or: [0x72],
     i32xor: [0x73],
@@ -297,7 +299,6 @@ const op = {
     i64or: [0x84],
     i64xor: [0x85],
     i64shl: [0x86],
-    i64shrs: [0x87],
     i64shru: [0x88],
     f64abs: [0x99],
     f64neg: [0x9a],
@@ -317,19 +318,15 @@ const op = {
     i64extends: [0xac],
     i64extendu: [0xad],
     f32demote: [0xb6],
-    f64promote: [0xbb],
     f64converts: [0xb7],
     f64convertu: [0xb8],
+    f64convertsi64: [0xb9],
+    f64promote: [0xbb],
     i64reinterpret: [0xbd],
     f64reinterpret: [0xbf],
     i32truncs: [0xfc, 0x02],
     i32truncu: [0xfc, 0x03],
     i64truncs: [0xfc, 0x06],
-    f64convertsi64: [0xb9],
-    i64rems: [0x81],
-    i32divu: [0x6e],
-    i32rems: [0x6f],
-    i32remu: [0x70],
 
     // SIMD. Two 64 bit floats at once.
     v128load: simdMemoryInstruction(0x00),
