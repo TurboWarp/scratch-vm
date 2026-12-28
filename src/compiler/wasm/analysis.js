@@ -215,6 +215,15 @@ class Analysis {
         this.analyzeScripts([...scripts, ...Object.values(procedures)]);
     }
 
+    /** @returns {Analysis} The same for another module, which has its own functions */
+    withoutFunctions () {
+        /** @type {Analysis} */
+        const result = Object.assign(Object.create(Analysis.prototype), this);
+        result.scripts = new Map();
+        for (const [script, info] of this.scripts) result.scripts.set(script, {...info, func: null});
+        return result;
+    }
+
     /**
      * @param {string} variant
      * @returns {ScriptInfo}

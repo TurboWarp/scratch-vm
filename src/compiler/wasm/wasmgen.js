@@ -148,8 +148,10 @@ class WasmGenerator {
      * @param {any} target
      * @param {any[]} scripts IntermediateScripts
      * @param {Record<string, any>} procedures IntermediateScripts by variant
+     * @param {WasmGenerator} [previous] Made another version of the same scripts. Analyzing them takes about as long as
+     *  generating a function.
      */
-    constructor (store, target, scripts, procedures) {
+    constructor (store, target, scripts, procedures, previous) {
         this.store = store;
         this.target = target;
         this.stage = store.runtime.getTargetForStage();
@@ -160,14 +162,19 @@ class WasmGenerator {
         this.scripts = scripts;
         this.procedures = procedures;
         /** @type {Map<IntermediateInput, any>} */
-        this.ofVariables = new Map();
+        this.ofVariables = previous ? previous.ofVariables : new Map();
         /**
          * Extensions listen for moving sprites or replaced a function for that. Then all blocks that move something are
          * done by JavaScript in the same way as in jsgen.js, and can read and write any variable.
          */
         this.hasForeignCode = !!store.runtime.wasmHasForeignCode;
-        this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input), this.hasForeignCode);
-        this.loopAnalysis = new LoopAnalysis(procedures);
+        if (previous && previous.hasForeignCode === this.hasForeignCode) {
+            this.analysis = previous.analysis.withoutFunctions();
+            this.loopAnalysis = previous.loopAnalysis;
+        } else {
+            this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input), this.hasForeignCode);
+            this.loopAnalysis = new LoopAnalysis(procedures);
+        }
         this.module = new Module();
         /** @type {Map<string, Func>} */
         this.used = new Map();
