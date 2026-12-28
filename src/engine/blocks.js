@@ -611,6 +611,7 @@ class Blocks {
         this._cache._executeCached = Object.create(null);
         this._cache._monitored = null;
         this._cache.scripts = Object.create(null);
+        BlocksRuntimeCache.changes++;
         this._cache.compiledScripts = new Map();
         this._cache.compiledProcedures = new Map();
         this._cache.intermediateProcedures = new Map();

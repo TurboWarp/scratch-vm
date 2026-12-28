@@ -94,6 +94,11 @@ exports.getMatchingScripts = function (container, opcode, name, value) {
 };
 
 /**
+ * Goes up when the scripts of any container could be different.
+ */
+exports.changes = 0;
+
+/**
  * Exposed RuntimeScriptCache class used by integration in blocks.js.
  * @private
  */

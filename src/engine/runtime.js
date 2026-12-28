@@ -250,6 +250,14 @@ class Runtime extends EventEmitter {
          */
         this._sentMessages = new Map();
 
+        /**
+         * Which sprites receive a message, by the message in upper case. See _getReceivers()
+         * @type {Map<string, Sprite[]>}
+         */
+        this._receivers = new Map();
+        /** BlocksRuntimeCache.changes when these were right */
+        this._receiversVersion = -1;
+
         /** @type {!Sequencer} */
         this.sequencer = new Sequencer(this);
 
@@ -2265,12 +2273,21 @@ class Runtime extends EventEmitter {
             optMatchFields[name] = optMatchFields[name].toUpperCase();
         }
 
-        const targets = optTarget ? [optTarget] : this.executableTargets;
+        let targets = optTarget ? [optTarget] : this.executableTargets;
+        let receivers = null;
+        if (!optTarget && matchNames.length === 1 && requestedHatOpcode === 'event_whenbroadcastreceived') {
+            receivers = this._getReceivers(optMatchFields[matchNames[0]], matchNames[0]);
+            if (receivers !== null && receivers.length === 0) return newThreads;
+            if (receivers !== null && receivers.length === 1 && receivers[0].clones.length === 1) {
+                targets = receivers[0].clones;
+            }
+        }
         // Clones have the same blocks as their sprite, and they are often next to each other.
         let blocks = null;
         let scripts = null;
         for (let t = targets.length - 1; t >= 0; t--) {
             const target = targets[t];
+            if (receivers !== null && !receivers.includes(target.sprite)) continue;
             if (target.blocks !== blocks) {
                 blocks = target.blocks;
                 // Match any requested fields.
@@ -2326,6 +2343,37 @@ class Runtime extends EventEmitter {
         return newThreads;
     }
 
+
+    /**
+     * Most messages are only received by one of many sprites.
+     * @param {string} message in upper case
+     * @param {string} name of the field
+     * @returns {Sprite[]|null} Sprites that have scripts for it, or null if that isn't known. Do not modify it.
+     */
+    _getReceivers (message, name) {
+        if (this._receiversVersion !== BlocksRuntimeCache.changes || this._receivers.size > 1000) {
+            this._receiversVersion = BlocksRuntimeCache.changes;
+            this._receivers.clear();
+        }
+        let sprites = this._receivers.get(message);
+        if (!sprites) {
+            sprites = [];
+            for (const {sprite, blocks} of this.executableTargets) {
+                // Anything else than a normal sprite
+                if (!sprite || sprite.blocks !== blocks) return null;
+                if (
+                    !sprites.includes(sprite) &&
+                    BlocksRuntimeCache.getMatchingScripts(
+                        blocks, 'event_whenbroadcastreceived', name, message
+                    ).length !== 0
+                ) {
+                    sprites.push(sprite);
+                }
+            }
+            this._receivers.set(message, sprites);
+        }
+        return sprites;
+    }
 
     /**
      * Start everything that receives a message. For blocks that don't wait for these scripts.
