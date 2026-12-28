@@ -2,7 +2,6 @@
 
 const Variable = require('../../engine/variable');
 const Keyboard = require('../../io/keyboard');
-const Trig = require('../../util/tw-trig');
 const log = require('../../util/log');
 const {Motion} = require('./motion');
 const {Touching} = require('./sensing');
@@ -12,6 +11,7 @@ const L = require('./layout');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
 const createMarker = require('./mark');
+const {TrigSlots, writeTrigNumbers} = require('./trig');
 const {getTextUses, listUse, toFiniteNumber} = require('./text-uses');
 const {globalState} = require('../jsexecute');
 
@@ -216,17 +216,16 @@ class Store {
         this.memory = createMemory();
         this.refreshViews();
 
-        this.F64.set(Trig.sinTable, L.SIN_TABLE >>> 3);
+        writeTrigNumbers(this.F64);
         this.forgetHandles();
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
             this.F64[(L.POWER_TABLE >>> 3) + L.POWERS + i] = 10 ** i;
         }
-        // The entry for 0 looks as if it was already used. That is only wrong for cos.
-        this.F64[(L.COS_CACHE >>> 3) + 1] = 1;
         this.allocator = new Allocator(this);
         /** @type {any[]} Every list that is attached, by the number in LIST_OWNER */
         this.lists = [];
 
+        this.trigSlots = new TrigSlots(this);
         this.text = new TextMemory(this);
         /**
          * Strings by handle. null if the string is only in memory, see getString(). Also null for unused handles.

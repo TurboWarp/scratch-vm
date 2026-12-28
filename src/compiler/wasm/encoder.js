@@ -10,6 +10,7 @@
 const I32 = 0x7f;
 const I64 = 0x7e;
 const F64 = 0x7c;
+const V128 = 0x7b;
 const VOID = 0x40;
 
 /**
@@ -171,6 +172,12 @@ const memoryInstruction = (opcode, align) => {
     };
 };
 
+/**
+ * @param {number} opcode
+ * @returns {(offset?: number) => number[]}
+ */
+const simdMemoryInstruction = opcode => (offset = 0) => [0xfd, opcode, 3, ...uleb(offset)];
+
 /** @type {number[][]} */
 const smallIntegers = [];
 /**
@@ -321,7 +328,24 @@ const op = {
     i64rems: [0x81],
     i32divu: [0x6e],
     i32rems: [0x6f],
-    i32remu: [0x70]
+    i32remu: [0x70],
+
+    // SIMD. Two 64 bit floats at once.
+    v128load: simdMemoryInstruction(0x00),
+    v128store: simdMemoryInstruction(0x0b),
+    f64x2splat: [0xfd, 0x14],
+    f64x2ne: [0xfd, 0x48],
+    f64x2lt: [0xfd, 0x49],
+    v128and: [0xfd, 0x4e],
+    v128xor: [0xfd, 0x51],
+    f64x2nearest: [0xfd, 0x94, 0x01],
+    i64x2allTrue: [0xfd, 0xc3, 0x01],
+    i64x2shl: [0xfd, 0xcb, 0x01],
+    f64x2abs: [0xfd, 0xec, 0x01],
+    f64x2add: [0xfd, 0xf0, 0x01],
+    f64x2sub: [0xfd, 0xf1, 0x01],
+    f64x2mul: [0xfd, 0xf2, 0x01],
+    f64x2div: [0xfd, 0xf3, 0x01]
 };
 
 class Output {
@@ -743,6 +767,7 @@ module.exports = {
     I32,
     I64,
     F64,
+    V128,
     VOID,
     Label,
     Signature,

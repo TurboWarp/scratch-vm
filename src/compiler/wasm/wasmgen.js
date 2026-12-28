@@ -2071,8 +2071,15 @@ class FunctionGenerator {
                 op.f64add, op.get(number), op.f64copysign
             ];
         }
-        case InputOpcode.OP_SIN: return op.call(generator.use('sin'));
-        case InputOpcode.OP_COS: return op.call(generator.use('cos'));
+        case InputOpcode.OP_SIN:
+        case InputOpcode.OP_COS: {
+            const {angles, sines, cosines} = generator.analysis;
+            const angle = angles.get(input) || generator.analysis.addAngle(input);
+            return generator.store.trigSlots.code(
+                generator, angle, input.opcode === InputOpcode.OP_COS, sines.has(angle) && cosines.has(angle),
+                this.temporary(F64)
+            );
+        }
         }
         throw new Error(`wasm: ${input.opcode} is not arithmetic`);
     }

@@ -348,9 +348,20 @@ test('sin and cos', () => {
     const {sin, cos} = require('../../src/util/tw-trig');
     const wasmSin = getFunction('sin');
     const wasmCos = getFunction('cos');
+    const slot = store.trigSlots.get('test') >>> 3;
+    const both = getFunction('sinAndCosToSlot');
+    const sinToSlot = getFunction('sinToSlot');
+    const cosToSlot = getFunction('cosToSlot');
     const check = angle => {
-        assert.strictEqual(wasmSin(angle), sin(angle), `sin ${angle}`);
-        assert.strictEqual(wasmCos(angle), cos(angle), `cos ${angle}`);
+        const expected = [angle, sin(angle), cos(angle)];
+        assert.strictEqual(wasmSin(angle), expected[1], `sin ${angle}`);
+        assert.strictEqual(wasmCos(angle), expected[2], `cos ${angle}`);
+        both(angle, slot * 8);
+        assert.deepStrictEqual(Array.from(store.F64.subarray(slot, slot + 3)), expected);
+        store.F64.fill(5, slot, slot + 3);
+        assert.strictEqual(sinToSlot(angle, slot * 8), expected[1]);
+        assert.strictEqual(cosToSlot(angle, slot * 8), expected[2]);
+        assert.deepStrictEqual(Array.from(store.F64.subarray(slot, slot + 3)), expected);
     };
     for (const number of NUMBERS) check(number);
     for (let i = -1000; i < 1000; i++) {
