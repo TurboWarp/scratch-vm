@@ -1251,7 +1251,7 @@ class Store {
     getCurrentScript () {
         const address = this.I32[L.CURRENT >>> 2];
         if (address === 0) return this.currentScript;
-        if ((address & 1) !== 0) return this.scheduler.batch[address >>> 1].generator;
+        if ((address & 1) !== 0) return this.scheduler.batchScripts[address >>> 1];
         return this.scripts[this.I32[(address + L.SCRIPT_ID) >>> 2]];
     }
 

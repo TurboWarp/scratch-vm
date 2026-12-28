@@ -221,6 +221,8 @@ class Scheduler {
         this.batchSize = MIN_BATCH;
         /** @type {any[]} Threads of the current batch, in the order of the list */
         this.batch = [];
+        /** @type {any[]} RunningScript or null for each thread in there. Threads forget it when they are stopped. */
+        this.batchScripts = [];
         /** Length of batch. 0 while no batch is running */
         this.batchCount = 0;
         /** settleFinished() has already been done for the ones before this index */
@@ -276,6 +278,7 @@ class Scheduler {
                 I32[entry + (ENTRY_FUNC >>> 2)] = thread.wasmScript.getTableIndex();
                 I32[entry + (ENTRY_TARGET >>> 2)] = store.getTarget(thread.target).address;
             }
+            this.batchScripts[count] = thread.generator;
             batch[count++] = thread;
             if (count === limit) break;
             kind = this.getKind(threads[start + count]);
@@ -317,6 +320,7 @@ class Scheduler {
         this.hasStopped = stopped !== 0;
         this.active = ran - 1 - stopped;
         batch.fill(null, 0, count);
+        this.batchScripts.fill(null, 0, count);
         return ran;
     }
 
@@ -331,10 +335,8 @@ class Scheduler {
             const entry = (this.list + (i << ENTRY_SIZE_LOG2)) >>> 2;
             if (store.I32[entry + (ENTRY_KIND >>> 2)] !== KIND_FINISHED) continue;
             this.settled = i + 1;
-            const thread = batch[i];
-            // Something else can have stopped it after that.
-            if (thread.generator !== null) thread.generator.release();
-            store.runtime.sequencer.retireThread(thread);
+            if (this.batchScripts[i] !== null) this.batchScripts[i].release();
+            store.runtime.sequencer.retireThread(batch[i]);
         }
     }
 

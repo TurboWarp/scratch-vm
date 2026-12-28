@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
     block, variable, setVariable, changeVariable, argument, flag, call, define, returns, project, compare,
-    addToList, run
+    addToList, run, stop
 } = require('../fixtures/wasm-compare');
 
 /**
@@ -592,4 +592,19 @@ test('waiting for scripts that restart each other', async () => {
         }
     });
     assert.strictEqual(difference, null);
+});
+
+// Scripts that start in the same frame run together, see Scheduler.runBatch().
+same('scripts that stop themselves or others right after they started', [{variables: {a: 0, b: 0}}, {
+    scripts: [
+        [flag(), changeVariable('a', 1), block('test_stopThread'), changeVariable('b', 1)],
+        [flag(), changeVariable('a', 1), block('test_stopThread'), block('test_yields', {N: 1}), changeVariable('b', 1)],
+        [flag(), changeVariable('a', 1)],
+        [flag(), changeVariable('a', 1), block('control_wait', {DURATION: 0}), changeVariable('b', 100)],
+        [flag(), changeVariable('a', 1), stop('other scripts in sprite'), changeVariable('a', 1)],
+        [flag(), changeVariable('b', 1)]
+    ]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable a'], 6);
+    assert.strictEqual(state.targets[0]['variable b'], 0);
 });
