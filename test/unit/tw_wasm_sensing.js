@@ -3,8 +3,10 @@ const assert = require('node:assert');
 const Runtime = require('../../src/engine/runtime');
 const RenderedTarget = require('../../src/sprites/rendered-target');
 const {Store} = require('../../src/compiler/wasm/store');
-const {Module, Func, I32} = require('../../src/compiler/wasm/encoder');
+const {Module, Func, I32, F64} = require('../../src/compiler/wasm/encoder');
 const {functions} = require('../../src/compiler/wasm/functions');
+const {helpers} = require('../../src/compiler/wasm/blocks');
+const motion = require('../../src/compiler/wasm/motion-functions');
 const sensing = require('../../src/compiler/wasm/sensing');
 const L = require('../../src/compiler/wasm/layout');
 
@@ -175,13 +177,20 @@ const setup = () => {
 
     const module = new Module();
     const funcs = new Map();
-    const helper = module.import('js', 'touchingColor', [I32, I32], [I32]);
+    const imported = new Map();
     const m = {
         store,
-        js: () => helper,
+        js: name => {
+            if (!imported.has(name)) {
+                const {params, result} = helpers[name];
+                const types = letters => [...letters].map(i => (i === 'f' ? F64 : I32));
+                imported.set(name, module.import('js', name, types(params), types(result || '')));
+            }
+            return imported.get(name);
+        },
         use: name => {
             if (!funcs.has(name)) {
-                const definition = sensing.functions[name] || functions[name];
+                const definition = sensing.functions[name] || motion.functions[name] || functions[name];
                 const func = new Func(name, definition.params, definition.results);
                 funcs.set(name, func);
                 module.add(func);
@@ -192,13 +201,28 @@ const setup = () => {
     };
     m.use('touchingColor').exported = true;
     m.use('sampleColor').exported = true;
+    m.use('touchingSprite').exported = true;
+    const {spriteTouching} = store;
+    const index = spriteTouching.getIndex('other');
+    const entry = spriteTouching.sprites[index];
     const js = {
         touchingColor: sensing.helpers.touchingColor.make({
             store,
             target: () => target,
             color: packed => [(packed >> 16) & 255, (packed >> 8) & 255, packed & 255]
-        })
+        }),
+        touchingSpriteSlow: () => {
+            // Also counts it
+            const result = renderer.isTouchingColor(0, [255, 255, 255]);
+            store.motion.flush();
+            spriteTouching.prepareMask(entry, target, address);
+            return result ? 1 : 0;
+        },
+        lookAtMask: sensing.helpers.lookAtMask.make({store})
     };
+    for (const name of imported.keys()) {
+        if (!js[name]) js[name] = () => assert.fail(`${name} was called`);
+    }
     const {exports} = new WebAssembly.Instance(
         new WebAssembly.Module(module.encode(true)), {env: {memory: store.memory}, js}
     );
@@ -208,6 +232,9 @@ const setup = () => {
         address,
         sampleColor: exports.sampleColor,
         ask: color => exports.touchingColor(address, color) !== 0,
+        entry,
+        /** Whether it is touching a sprite that is where the background is white */
+        askSprite: () => exports.touchingSprite(address, entry.address, index) !== 0,
         // Like setXY
         move: (x, y) => {
             store.F64[(address + L.TARGET_X) >>> 3] = x;
@@ -489,4 +516,96 @@ test('WebAssembly finds out colors after JavaScript had to do it several times',
     renderer.scene.revision++;
     renderer.listener.forget();
     assert.strictEqual(askEverywhere(), 1);
+});
+
+test('touching a sprite while moving', () => {
+    const {store, renderer, address, entry, askSprite, move} = setup();
+    store.I32[L.CAN_TOUCH >>> 2] = 1;
+    store.I32[(address + L.TARGET_CAN_TOUCH) >>> 2] = 1;
+    store.I32[(address + L.TARGET_VISIBLE) >>> 2] = 1;
+    store.spriteTouching.minQuestions = 0;
+    const white = codeOf(0xffffff);
+    const isIn = ([left, right, bottom, top], x, y) => x >= left && x <= right && y >= bottom && y <= top;
+    let state = null;
+    let looks = 0;
+    renderer.getTouchingMask = () => state;
+    const change = () => {
+        renderer.change();
+        const bounds = [int(20) - 25, int(30) - 5, int(15) - 18, int(20) - 5];
+        for (let i = 0; i < WIDTH * HEIGHT; i++) {
+            const x = (i % WIDTH) - 20;
+            const y = Math.floor(i / WIDTH) - 15;
+            renderer.colors[i] = (isIn(bounds, x, y) && int(3) === 0 ? white : 0) + 1;
+        }
+        const {colors} = renderer;
+        state = {
+            shape: renderer.shape,
+            mask: {
+                left: -20,
+                bottom: -15,
+                width: WIDTH,
+                height: HEIGHT,
+                version: seed,
+                getBounds: () => ({left: bounds[0], right: bounds[1], bottom: bounds[2], top: bounds[3]}),
+                look: (x, y) => {
+                    assert.ok(Math.abs(x) <= 20 && Math.abs(y) <= 15);
+                    looks++;
+                    return colors[((y + 15) * WIDTH) + x + 20] === white + 1 ? 2 : 1;
+                }
+            }
+        };
+        entry.asker = null;
+    };
+    let trueCount = 0;
+    let questions = 0;
+    for (let i = 0; i < 300; i++) {
+        change();
+        for (let j = 0; j < 30; j++) {
+            const x = int(60) - 30 + pick([0, 0.25, 0.5, -0.5]);
+            const y = int(46) - 23 + pick([0, 0.25, 0.5, -0.5]);
+            move(x, y);
+            const expected = renderer.isTouching(Math.round(x), Math.round(y), white);
+            assert.strictEqual(askSprite(), expected);
+            questions++;
+            if (expected) trueCount++;
+        }
+    }
+    assert.ok(trueCount > 1000 && trueCount < questions - 1000, `${trueCount} of ${questions} are true`);
+    // The very first question only connects the renderer.
+    assert.ok(renderer.questions <= 302, `${renderer.questions} questions`);
+    assert.ok(looks <= 300 * WIDTH * HEIGHT);
+
+    const isAsked = () => {
+        const before = renderer.questions;
+        askSprite();
+        return renderer.questions !== before;
+    };
+    assert.ok(!isAsked());
+    // Something visible changed
+    renderer.listener.forget();
+    assert.ok(isAsked());
+    assert.ok(!isAsked());
+    // The sprite also turned
+    store.I32[(address + L.TARGET_DIRTY) >>> 2] = L.DIRTY_DIRECTION;
+    store.I32[L.DIRTY_TARGETS >>> 2] = address;
+    assert.ok(isAsked());
+    assert.ok(!isAsked());
+    // Another sprite moved
+    store.I32[L.DIRTY_TARGETS >>> 2] = address + 1024;
+    assert.ok(isAsked());
+    // It has more clones now
+    store.spriteTouching.forget(entry);
+    assert.ok(isAsked());
+    assert.ok(!isAsked());
+    // scratch-render uses the mask for something else
+    state.mask.version++;
+    renderer.listener.forget();
+    assert.ok(isAsked());
+    state.mask.version++;
+    let wasAsked = false;
+    for (let x = -15; x <= 15; x++) {
+        move(x, 0);
+        wasAsked = isAsked() || wasAsked;
+    }
+    assert.ok(wasAsked);
 });

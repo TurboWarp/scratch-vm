@@ -26,7 +26,8 @@ Why this is faster than JavaScript:
 | `layout.js` | All addresses, offsets, tags and flags, usually imported as `L` |
 | `values.js`, `target-code.js` | Small pieces of code that many functions need |
 | `functions.js`, `text.js`, `trig.js` | Functions written in WebAssembly: conversions, comparisons, lists, text, sine |
-| `motion-functions.js`, `pen-functions.js`, `sensing.js` | The same for sprites, the pen, and touching colors |
+| `motion-functions.js`, `pen-functions.js` | The same for sprites and the pen |
+| `sensing.js`, `touching.js`, `own-shape.js` | Touching colors, touching sprites and the mouse, and the pixels of the sprite that asks |
 | `blocks.js` | Blocks and small functions that are JavaScript |
 | `motion.js`, `motion-helpers.js`, `target.js` | The JavaScript side of sprites: when to tell the renderer, slow cases, the class for targets |
 | `store.js` | Owner of the memory: strings, variables, lists, targets, garbage collection |
@@ -185,8 +186,9 @@ function, add that function there.** Then `noteForeignCode()` makes all scripts 
 - Blocks from extensions and addons, and other blocks in the compatibility layer, like most sound blocks.
 - Starting and stopping scripts, clones, and broadcasts. They change lists of threads and targets that extensions can
   see.
-- Questions about pixels: touching sprites, and the first questions about a color. The renderer has the data and good
-  ideas for not looking at all of it. Later questions about the same color are answered here (`sensing.js`).
+- The first questions about pixels. The renderer has the data and good ideas for not looking at all of it. If the same
+  sprite asks again after moving, that is answered here (`sensing.js`, `touching.js`). Sprites that are far away from each
+  other don't need pixels.
 - "go to layer", rotation styles, "if on edge, bounce", clearing the pen, backdrops, "say" and "think", showing and
   hiding monitors. They are rare, or most of their time is spent somewhere else.
 - `tan`, `asin`, `ln` and so on. Browsers must agree with JavaScript on the last digit. Sine and cosine are here
