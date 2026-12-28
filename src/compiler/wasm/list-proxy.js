@@ -27,7 +27,7 @@ const FIRST_CHECK = 16;
 const MAX_CALLS_UNTIL_CHECK = 4096;
 
 /** What one block does with one list */
-class ListUse {
+class BlockUse {
     /** @param {Function|null} block */
     constructor (block) {
         this.block = block;
@@ -365,14 +365,14 @@ methods.set(Symbol.iterator, values);
 /**
  * @param {any} list
  * @param {Function|null} block
- * @returns {ListUse}
+ * @returns {BlockUse}
  */
 const getUse = (list, block) => {
     if (list._use && list._use.block === block) return list._use;
     if (!list._usesByBlock) list._usesByBlock = new Map();
     let use = list._usesByBlock.get(block);
     if (!use) {
-        use = new ListUse(block);
+        use = new BlockUse(block);
         list._usesByBlock.set(block, use);
     }
     list._use = use;
@@ -381,7 +381,7 @@ const getUse = (list, block) => {
 
 /**
  * Decide what .value is during this call of a block.
- * @param {ListUse} use
+ * @param {BlockUse} use
  * @param {any} store
  * @param {number} length
  * @returns {boolean} true for a normal array

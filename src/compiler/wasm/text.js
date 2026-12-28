@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, I64, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, stringEntry, storeArg, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, stringEntry, isString, splitNumber, hashToIndex, storeArg, EMPTY} = require('./values');
 const L = require('./layout');
 
 /** @typedef {import('./encoder').Func} Func */
@@ -83,18 +83,12 @@ const powerOf10 = exponent => [exponent, op.i32(3), op.i32shl, op.f64load(L.POWE
  * @param {number} low local variable for what is missing
  */
 const exactProduct = (f, a, b, high, low) => {
-    const SPLIT = 134217729; // 2^27 + 1
     const aHigh = f.local(F64);
     const aLow = f.local(F64);
     const bHigh = f.local(F64);
     const bLow = f.local(F64);
-    const split = (x, xHigh, xLow) => [
-        op.get(x), op.f64(SPLIT), op.f64mul, op.tee(xHigh),
-        op.get(xHigh), op.get(x), op.f64sub, op.f64sub, op.set(xHigh),
-        op.get(x), op.get(xHigh), op.f64sub, op.set(xLow)
-    ];
     return [
-        split(a, aHigh, aLow), split(b, bHigh, bLow),
+        splitNumber(a, aHigh, aLow), splitNumber(b, bHigh, bLow),
         op.get(a), op.get(b), op.f64mul, op.set(high),
         op.get(aHigh), op.get(bHigh), op.f64mul, op.get(high), op.f64sub,
         op.get(aHigh), op.get(bLow), op.f64mul, op.f64add,
@@ -122,7 +116,7 @@ const isPowerOf2 = x => [op.get(x), op.i64reinterpret, op.i64(0xfffffffffffffn),
 // Parts of appendText and appendCode. Their first parameter is a value, their last one the handle of a string that only
 // that value uses, if it is the same.
 const isOwned = [
-    highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, lowWord(op.get(0)), op.get(2), op.i32eq, op.i32and
+    isString(op.get(0)), lowWord(op.get(0)), op.get(2), op.i32eq, op.i32and
 ];
 
 /**
@@ -461,7 +455,7 @@ const functions = {
                 // Projects often need the text of the same number again, for example to get each of its digits.
                 op.get(0), op.i64reinterpret, op.tee(bits),
                 op.get(bits), op.i64(32n), op.i64shru, op.i64xor, op.i32wrap,
-                op.i32(0x9e3779b1), op.i32mul, op.i32(32 - Math.log2(L.KNOWN_NUMBERS_COUNT)), op.i32shru,
+                hashToIndex([], L.KNOWN_NUMBERS_COUNT),
                 op.i32(4), op.i32shl, op.tee(known),
                 op.i64load(L.KNOWN_NUMBERS), op.get(bits), op.i64eq,
                 op.if(VOID, [op.get(known), op.i32load(L.KNOWN_NUMBERS + 8), op.return]),
@@ -799,7 +793,7 @@ const functions = {
         make: (m, f) => {
             const entry = f.local(I32);
             return [
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(0)),
                 op.if(VOID, [
                     stringEntry(lowWord(op.get(0))), op.tee(entry), op.i32load(L.STRING_FLAGS),
                     op.i32(L.STRING_IS_NUMBER), op.i32and,
@@ -816,7 +810,7 @@ const functions = {
         make: (m, f) => {
             const entry = f.local(I32);
             return [
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(0)),
                 op.if(VOID, [
                     stringEntry(lowWord(op.get(0))), op.tee(entry), op.i32load(L.STRING_FLAGS),
                     op.i32(L.STRING_PARSED), op.i32and,
@@ -1458,7 +1452,7 @@ const functions = {
                     op.if(VOID, [
                         op.get(item), op.i64reinterpret, op.get(2), op.i64reinterpret, op.i64eq,
                         op.if(VOID, [op.get(0), op.return]),
-                        highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isSimple), op.i32and,
+                        isString(op.get(item)), op.get(isSimple), op.i32and,
                         op.if(VOID, [
                             stringEntry(lowWord(op.get(item))), op.tee(entry), op.i32load(L.STRING_LENGTH),
                             op.get(length), op.i32eq,

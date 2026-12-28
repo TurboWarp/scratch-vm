@@ -1,7 +1,10 @@
 // @ts-check
 
 const {I32, I64, F64, V128, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, boxString, storeArg, stringEntry, noteListItem, forgetSearches, EMPTY} = require('./values');
+const {
+    highWord, lowWord, boxString, storeArg, stringEntry, isString, isObject, isFiniteNumber, splitNumber, hashBits, hashToIndex,
+    noteListItem, forgetSearches, EMPTY
+} = require('./values');
 const text = require('./text');
 const trig = require('./trig');
 const L = require('./layout');
@@ -59,12 +62,6 @@ const moveItems = (f, to, from, count) => {
     ];
 };
 
-/** @param {any} value code */
-const isObject = value => [highWord(value), op.i32(L.TAG_OBJECT), op.i32eq];
-
-/** @param {any} value code for f64 */
-const isFiniteNumber = value => [value, op.f64abs, op.f64(Infinity), op.f64lt];
-
 /**
  * @param {any} m
  * @param {import('./encoder').Func} f
@@ -114,7 +111,7 @@ const makeItemToNumber = isReplaced => ({
         return [
             op.get(2), op.call(m.use('toNumber')), op.set(number),
             // An index like "random" could be another item now.
-            highWord(op.get(2)), op.i32(L.TAG_STRING), op.i32eq, op.get(1), op.get(1), op.f64eq, op.i32and,
+            isString(op.get(2)), op.get(1), op.get(1), op.f64eq, op.i32and,
             op.if(VOID, [
                 stringEntry(lowWord(op.get(2))), isReplaced(op.get(number)),
                 op.if(VOID, [op.get(0), op.get(1), op.get(number), op.call(m.use('listReplace'))])
@@ -179,7 +176,7 @@ const functions = {
             const entry = f.local(I32);
             return [
                 op.get(0), op.get(0), op.f64eq, op.if(VOID, [op.get(0), op.return]),
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(0)),
                 op.if(VOID, [
                     lowWord(op.get(0)), op.call(m.use('parsedEntry')), op.tee(entry),
                     op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and,
@@ -245,7 +242,7 @@ const functions = {
                 op.get(a), op.get(a), op.f64eq, op.get(b), op.get(b), op.f64eq, op.i32and,
                 op.if(VOID, [op.get(a), op.get(b), op.f64eq, op.return]),
                 // Text that isn't a number is not the same as the text of a finite number
-                op.get(0), op.f64abs, op.f64(Infinity), op.f64lt, op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
+                isFiniteNumber(op.get(0)), isFiniteNumber(op.get(1)),
                 op.i32or, op.if(VOID, [op.i32(0), op.return]),
                 op.get(0), op.call(m.use('toString')), op.get(1), op.call(m.use('toString')),
                 op.call(m.use('equalText'))
@@ -289,7 +286,7 @@ const functions = {
         make: (m, f) => {
             const entry = f.local(I32);
             return [
-                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(0)),
                 op.if(VOID, [
                     stringEntry(lowWord(op.get(0))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
                     op.get(1), op.i32(L.STRING_CONSTANT_SHIFT), op.i32shl, op.i32or, op.i32store(L.STRING_FLAGS)
@@ -303,11 +300,11 @@ const functions = {
     equalToText: {
         params: [F64, I32], results: [I32],
         make: m => [
-            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+            isString(op.get(0)),
             op.if(I32,
                 [lowWord(op.get(0)), op.get(1), op.call(m.use('equalText'))],
                 [
-                    op.get(0), op.f64abs, op.f64(Infinity), op.f64lt,
+                    isFiniteNumber(op.get(0)),
                     op.if(I32, op.i32(0), [op.get(0), boxString(op.get(1)), op.call(m.use('equal'))])
                 ]
             )
@@ -425,12 +422,6 @@ const functions = {
             const divisorHigh = f.local(F64);
             const divisorLow = f.local(F64);
             const result = f.local(F64);
-            // Split a number into two halves with 26 bits, whose products are exact.
-            const split = (from, toHigh, toLow) => [
-                op.get(from), op.f64((2 ** 27) + 1), op.f64mul, op.tee(toHigh),
-                op.get(toHigh), op.get(from), op.f64sub, op.f64sub, op.set(toHigh),
-                op.get(from), op.get(toHigh), op.f64sub, op.set(toLow)
-            ];
             return [
                 op.get(0), op.f64abs, op.tee(size), op.get(1), op.f64abs, op.tee(divisor), op.f64div, op.f64trunc,
                 op.tee(quotient), op.f64(2 ** 52), op.f64lt,
@@ -440,8 +431,8 @@ const functions = {
                 op.get(divisor), op.f64(1e200), op.f64lt, op.i32and,
                 op.ifLikely(VOID, [
                     op.get(quotient), op.get(divisor), op.f64mul, op.set(product),
-                    split(quotient, high, low),
-                    split(divisor, divisorHigh, divisorLow),
+                    splitNumber(quotient, high, low),
+                    splitNumber(divisor, divisorHigh, divisorLow),
                     // The difference to the product is exact, and so is the rounding error of the product.
                     op.get(size), op.get(product), op.f64sub,
                     op.get(high), op.get(divisorHigh), op.f64mul, op.get(product), op.f64sub,
@@ -505,8 +496,8 @@ const functions = {
                 op.get(0), op.f64trunc, op.get(0), op.f64eq, op.get(0), op.f64abs, op.f64(1e21), op.f64lt, op.i32and,
                 op.return
             ]),
-            highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-            highWord(op.get(0)), op.i32(L.TAG_OBJECT), op.i32eq, op.i32or,
+            isString(op.get(0)),
+            isObject(op.get(0)), op.i32or,
             op.if(VOID, [storeArg(0, op.get(0)), op.call(m.js('isInt')), op.return]),
             op.i32(1)
         ]
@@ -577,7 +568,7 @@ const functions = {
                     op.return
                 ]),
                 // Text that is a number
-                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(1)),
                 op.if(VOID, [
                     lowWord(op.get(1)), op.call(m.use('parsedEntry')),
                     op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IS_NAN), op.i32and, op.i32eqz,
@@ -819,8 +810,8 @@ const functions = {
                     [lowWord(op.get(1)), op.call(m.use('hashText'))],
                     [lowWord(op.get(1)), op.get(tag), op.i32(31), op.i32mul, op.i32add]
                 ),
-                op.i32(0x9e3779b1 | 0), op.i32mul, op.get(searches), op.i32xor, op.i32(0x9e3779b1 | 0), op.i32mul,
-                op.i32(32 - Math.log2(L.SEARCHES_COUNT)), op.i32shru, op.i32(4), op.i32shl, op.set(known),
+                hashBits, op.get(searches), op.i32xor, hashToIndex([], L.SEARCHES_COUNT),
+                op.i32(4), op.i32shl, op.set(known),
                 op.get(known), op.i32load(L.SEARCHES + 8), op.get(searches), op.i32eq,
                 op.if(I32, [
                     op.get(known), op.i64load(L.SEARCHES), op.get(1), op.i64reinterpret, op.i64eq,
@@ -883,7 +874,7 @@ const functions = {
                 op.get(start), op.get(0), op.i32load(L.LIST_LENGTH), op.i32(3), op.i32shl, op.i32add, op.set(end),
                 op.block(done, VOID,
                     op.block(found, VOID,
-                        highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                        isString(op.get(1)),
                         op.if(VOID, [
                             op.get(1), op.call(m.use('toComparable')), op.tee(comparable),
                             op.get(comparable), op.f64ne,
@@ -892,10 +883,10 @@ const functions = {
                                 op.get(end), op.i32eq, op.brIf(done), op.br(found)
                             ]),
                             // Finite numbers find the same things as their text. (Infinity can be equal to "infinity")
-                            op.get(comparable), op.f64abs, op.f64(Infinity), op.f64lt,
+                            isFiniteNumber(op.get(comparable)),
                             op.if(VOID, [op.get(comparable), op.set(1)])
                         ]),
-                        op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.set(isFinite),
+                        isFiniteNumber(op.get(1)), op.set(isFinite),
                         op.get(1), op.get(1), op.f64eq,
                         op.if(VOID, op.loop(again, VOID,
                             // Skip four items at once as long as all are other numbers. Comparisons with NaN are false.
@@ -918,7 +909,7 @@ const functions = {
                                     op.get(item), op.i64reinterpret, op.get(last), op.i64ne,
                                     op.if(VOID, [
                                         // Finite numbers are only equal to text that is the same number.
-                                        highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq,
+                                        isString(op.get(item)),
                                         op.get(isFinite), op.i32and,
                                         op.if(I32, [
                                             lowWord(op.get(item)), op.call(m.use('parsedEntry')),

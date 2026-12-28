@@ -2,7 +2,7 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const {I32, I64, F64, VOID, Label, op} = require('./encoder');
-const {lowWord, highWord, boxString, stringEntry, storeArg} = require('./values');
+const {lowWord, boxString, stringEntry, isString, isFiniteNumber, hashToIndex, storeArg} = require('./values');
 const {self, addPending, requestRedraw, drawnPosition} = require('./target-code');
 const {EFFECTS, SHAPE_EFFECTS} = require('./motion');
 const pen = require('./pen-functions');
@@ -152,7 +152,7 @@ const functions = {
     setDirection: {
         params: [I32, F64], results: [],
         make: m => [
-            op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.i32eqz, op.if(VOID, op.return),
+            isFiniteNumber(op.get(1)), op.i32eqz, op.if(VOID, op.return),
             self, op.i32load(L.TARGET_SIMPLE), op.i32eqz,
             op.ifUnlikely(VOID, [
                 self, op.get(1), op.call(m.js('setDirectionSlow')), op.i32eqz,
@@ -443,7 +443,7 @@ const functions = {
                 op.ifUnlikely(VOID, [
                     self, op.get(1), op.call(m.js('setCostumeSlow')), op.i32eqz, op.if(VOID, op.return)
                 ]),
-                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt,
+                isFiniteNumber(op.get(1)),
                 op.if(F64, [op.get(1), op.call(m.use('round'))], op.f64(0)), op.set(1),
                 self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_COUNT), op.f64converts, op.set(count),
                 // MathUtil.wrapClamp(index, 0, count - 1). Adding 0 changes -0 to 0.
@@ -493,7 +493,7 @@ const functions = {
                 ])
             ];
             return [
-                highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
+                isString(op.get(1)),
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
                 op.if(VOID, [
                     lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.tee(chars),
@@ -626,8 +626,7 @@ const functions = {
             return [
                 self, op.f64load(L.TARGET_DIRECTION), op.tee(direction), op.i64reinterpret, op.tee(bits), op.i32wrap,
                 op.get(bits), op.i64(32n), op.i64shru, op.i32wrap, op.i32xor,
-                op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.TURNS_COUNT)), op.i32shru,
-                op.i32(5), op.i32shl, op.i32(L.TURNS), op.i32add, op.set(turn),
+                hashToIndex([], L.TURNS_COUNT), op.i32(5), op.i32shl, op.i32(L.TURNS), op.i32add, op.set(turn),
                 op.get(turn), op.f64load(), op.get(direction), op.f64ne,
                 op.ifUnlikely(VOID, [op.get(turn), op.get(direction), op.call(m.js('calculateTurn'))]),
                 self, op.get(direction), op.f64store(L.TARGET_TURNED),

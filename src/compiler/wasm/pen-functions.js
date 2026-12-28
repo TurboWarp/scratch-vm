@@ -2,7 +2,7 @@
 
 const {StackOpcode, InputOpcode} = require('../enums');
 const {I32, F64, VOID, op} = require('./encoder');
-const {storeArg} = require('./values');
+const {isFiniteNumber, hashToIndex, storeArg} = require('./values');
 const {self, addPending, requestRedraw, drawnPosition} = require('./target-code');
 const {PEN_PARAMS, EFFECTS, LEGACY_CHANGE, LEGACY_SHADE} = require('./motion');
 const L = require('./layout');
@@ -329,7 +329,7 @@ const functions = {
         make: (m, f) => {
             const entry = f.local(I32);
             return [
-                op.get(0), op.i32(0x9e3779b1 | 0), op.i32mul, op.i32(32 - Math.log2(L.PEN_COLORS)), op.i32shru,
+                hashToIndex(op.get(0), L.PEN_COLORS),
                 op.i32(L.PEN_COLOR_SIZE), op.i32mul, op.i32(m.store.motion.penColors), op.i32add, op.tee(entry),
                 op.i32load(L.PEN_COLOR_KEY), op.get(0), op.i32(1), op.i32add, op.i32ne,
                 op.if(VOID, [
@@ -463,7 +463,7 @@ const functions = {
                 // table then.
                 op.get(entry), op.i32(0), op.i32ne,
                 op.get(3), op.i32(PEN_PARAMS.indexOf('brightness')), op.i32eq, op.i32and,
-                op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.i32and,
+                isFiniteNumber(op.get(1)), op.i32and,
                 op.if(VOID, [
                     self,
                     op.get(1), self, op.f64load(L.PEN_BRIGHTNESS), op.f64(0), op.get(2), op.select, op.f64add,
@@ -513,13 +513,12 @@ const functions = {
         params: [I32, F64, I32], results: [],
         make: m => {
             const slow = [self, op.get(1), op.get(2), op.call(m.js('penSetLegacySlow')), op.return];
-            const isFinite = [op.get(1), op.f64abs, op.f64(Infinity), op.f64lt];
             const old = property => [
                 op.get(2), op.i32(LEGACY_CHANGE), op.i32and,
                 op.if(F64, [self, op.f64load(property)], op.f64(0))
             ];
             return [
-                self, op.i32load(L.PEN_READY), op.i32eqz, isFinite, op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
+                self, op.i32load(L.PEN_READY), op.i32eqz, isFiniteNumber(op.get(1)), op.i32eqz, op.i32or, op.ifUnlikely(VOID, slow),
                 self, op.i32load(L.PEN_IS_LAZY), op.i32(L.PEN_LAZY_PARAMS), op.i32eq,
                 op.if(VOID, [self, op.call(m.use('penCalculate')), op.drop]),
                 // This calculates all of color4f.

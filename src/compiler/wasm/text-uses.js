@@ -108,6 +108,53 @@ class Flow {
 }
 
 /**
+ * @param {Record<string, any>} blocks
+ * @returns {Map<string, string|undefined>} For each block that reports an argument, the code of the custom block that it is in.
+ *   Blocks that aren't here never run.
+ */
+const findArguments = blocks => {
+    const procedureCodes = new Map();
+    for (const definitionId in blocks) {
+        const definition = blocks[definitionId];
+        if (definition.opcode !== 'procedures_definition') continue;
+        const prototype = definition.inputs.custom_block && blocks[definition.inputs.custom_block.block];
+        const code = prototype && prototype.mutation && prototype.mutation.proccode;
+        const queue = [definition.next];
+        while (queue.length !== 0) {
+            const id = queue.pop();
+            const block = blocks[id];
+            if (!block || procedureCodes.has(id)) continue;
+            if (block.opcode.startsWith('argument_reporter')) procedureCodes.set(id, code);
+            if (block.next) queue.push(block.next);
+            for (const name in block.inputs) queue.push(block.inputs[name].block);
+        }
+    }
+    return procedureCodes;
+};
+
+/**
+ * @param {Record<string, any>} blocks
+ * @param {any} input
+ * @returns {number} The number that is written in the block, or NaN
+ */
+const constantOf = (blocks, input) => {
+    const block = input && blocks[input.block];
+    if (!block || block.opcode !== 'text') return NaN;
+    const {value} = block.fields.TEXT;
+    return `${value}`.trim() === '' ? NaN : +value;
+};
+
+/**
+ * @param {Record<string, any>} blocks
+ * @param {any} input
+ * @returns {boolean} true if it certainly is a number, or text that is one
+ */
+const isNumber = (blocks, input) => {
+    const block = input && blocks[input.block];
+    return !!block && (NUMBER_BLOCKS.has(block.opcode) || !Number.isNaN(constantOf(blocks, input)));
+};
+
+/**
  * @param {any} target
  * @param {any} runtime
  * @returns {Flow}
@@ -130,26 +177,7 @@ const analyze = (target, runtime) => {
         return variable ? variable.name : value;
     };
 
-    /**
-     * For each block that reports an argument, the code of the custom block that it is in. Blocks that aren't here never run.
-     * @type {Map<string, string>}
-     */
-    const procedureCodes = new Map();
-    /** @param {any} definition */
-    const findArguments = definition => {
-        const prototype = definition.inputs.custom_block && blocks[definition.inputs.custom_block.block];
-        const code = prototype && prototype.mutation && prototype.mutation.proccode;
-        const queue = [definition.next];
-        while (queue.length !== 0) {
-            const id = queue.pop();
-            const block = blocks[id];
-            if (!block || procedureCodes.has(id)) continue;
-            if (block.opcode.startsWith('argument_reporter')) procedureCodes.set(id, code);
-            if (block.next) queue.push(block.next);
-            for (const name in block.inputs) queue.push(block.inputs[name].block);
-        }
-    };
-
+    const procedureCodes = findArguments(blocks);
     /**
      * @param {any} input
      * @returns {string|null} The thing that it has the unchanged value of. null if it is always a new value.
@@ -193,24 +221,6 @@ const analyze = (target, runtime) => {
         sources.add(source);
     };
 
-    /**
-     * @param {any} input
-     * @returns {number} The number that is written in the block, or NaN
-     */
-    const constantOf = input => {
-        const block = input && blocks[input.block];
-        if (!block || block.opcode !== 'text') return NaN;
-        const {value} = block.fields.TEXT;
-        return `${value}`.trim() === '' ? NaN : +value;
-    };
-    /**
-     * @param {any} input
-     * @returns {boolean} true if it certainly is a number, or text that is one
-     */
-    const isNumber = input => {
-        const block = input && blocks[input.block];
-        return !!block && (NUMBER_BLOCKS.has(block.opcode) || !Number.isNaN(constantOf(input)));
-    };
     /** Find inputs whose characters matter. */
     const addSpelled = ({opcode, inputs}) => {
         for (const name in inputs) {
@@ -222,10 +232,10 @@ const analyze = (target, runtime) => {
             if (isInequality || NUMBER_INPUTS.has(place)) flow.calculated.add(source);
             if (NUMBER_INPUTS.has(place)) {
                 // Text is never equal to a constant like 5, and neither is 0.
-                if (COMPARED_INPUTS.test(place) && !(opcode === 'operator_equals' && constantOf(other))) {
+                if (COMPARED_INPUTS.test(place) && !(opcode === 'operator_equals' && constantOf(blocks, other))) {
                     flow.compared.add(source);
                 }
-            } else if (isInequality && isNumber(other)) {
+            } else if (isInequality && isNumber(blocks, other)) {
                 // Compared with other text, "1.50" could be on the other side than 1.5.
                 flow.compared.add(source);
             } else {
@@ -234,7 +244,6 @@ const analyze = (target, runtime) => {
         }
     };
 
-    for (const id in blocks) if (blocks[id].opcode === 'procedures_definition') findArguments(blocks[id]);
     /** @type {Map<string, string>} */
     const sensitiveInputs = new Map();
     for (const id in blocks) {
