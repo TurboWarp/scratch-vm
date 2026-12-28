@@ -2399,6 +2399,50 @@ class FunctionGenerator {
     }
 
     /**
+     * Same as the most frequent cases of the function mod, without the call.
+     * @param {IntermediateInput} right The divisor
+     * @returns {any} code that replaces two numbers with the remainder
+     */
+    modulo (right) {
+        const slow = op.call(this.generator.use('mod'));
+        const number = this.temporary(F64);
+        const result = this.temporary(F64);
+        if (right.opcode === InputOpcode.CONSTANT) {
+            const value = +right.inputs.value;
+            // Random numbers and hashes are often made like this: x * a mod 2147483647. The quotient can have too many
+            // bits for the ways that use doubles.
+            if (!Number.isInteger(value) || value < 1 || value > Number.MAX_SAFE_INTEGER) return slow;
+            const whole = this.temporary(I64);
+            return [
+                op.drop, op.tee(number), op.i64truncs, op.tee(whole), op.f64convertsi64, op.get(number), op.f64eq,
+                op.get(number), op.f64(0), op.f64gt, op.i32and,
+                op.get(number), op.f64(2 ** 62), op.f64lt, op.i32and,
+                op.ifLikely(F64, [
+                    op.get(whole), op.i64(BigInt(value)), op.i64remu, op.f64convertsi64
+                ], [op.get(number), op.f64(value), slow])
+            ];
+        }
+        const divisor = this.temporary(F64);
+        return [
+            op.set(divisor), op.tee(number), op.f64(0), op.f64ge, op.get(number), op.get(divisor), op.f64lt, op.i32and,
+            // Often there is nothing to do, and dividing takes much longer than finding that out.
+            op.if(F64, op.get(number), [
+                op.get(number),
+                op.get(number), op.get(divisor), op.f64div, op.f64floor, op.get(divisor), op.f64mul, op.f64sub,
+                op.tee(result), op.f64(0), op.f64ge,
+                op.get(number), op.f64abs, op.get(divisor), op.f64(2 ** 26), op.f64mul, op.f64lt, op.i32and,
+                op.get(divisor), op.f64trunc, op.get(divisor), op.f64eq, op.i32and,
+                op.get(divisor), op.f64(2 ** 26), op.f64lt, op.i32and,
+                op.ifLikely(F64, [
+                    // -6 mod 3 is -0
+                    op.f64(0), op.get(number), op.f64copysign,
+                    op.get(result), op.get(result), op.f64(0), op.f64eq, op.select
+                ], [op.get(number), op.get(divisor), slow])
+            ])
+        ];
+    }
+
+    /**
      * @param {IntermediateInput} input Something from ARITHMETIC
      * @returns {any} code that turns the values of its inputs into its result
      */
@@ -2438,7 +2482,11 @@ class FunctionGenerator {
                         op.get(number), op.f64(divisor), op.f64div, op.f64floor, op.f64(divisor), op.f64mul,
                         op.f64sub, op.tee(result), op.f64(0), op.f64gt,
                         op.get(number), op.f64abs, isSmall,
-                        op.if(F64, op.get(result), otherwise)
+                        op.if(F64, op.get(result), [
+                            op.get(result), op.f64(0), op.f64eq, op.get(number), op.f64abs, isSmall,
+                            // -6 mod 3 is -0
+                            op.if(F64, [op.f64(0), op.get(number), op.f64copysign], otherwise)
+                        ])
                     ];
                 }
                 const quotient = this.temporary(F64);
@@ -2454,7 +2502,7 @@ class FunctionGenerator {
                     op.if(F64, op.get(result), otherwise)
                 ];
             }
-            return op.call(generator.use('mod'));
+            return this.modulo(input.inputs.right);
         case InputOpcode.OP_ABS: return op.f64abs;
         case InputOpcode.OP_FLOOR: return op.f64floor;
         case InputOpcode.OP_CEILING: return op.f64ceil;

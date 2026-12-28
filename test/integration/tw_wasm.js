@@ -1607,3 +1607,31 @@ test('other scripts change variables while a loop in a loop pauses', async () =>
         assert.ok(log.some(value => value !== log[0]));
     }
 });
+
+{
+    const remainder = (left, right) => binary('operator_mod', left, right);
+    const item = list => block('data_itemoflist', {INDEX: variable('i')}, {LIST: list});
+    const numbers = [
+        0, '-0', 5, -5, 6, -6, 0.3, -1e-300, 1e300, 2 ** 26 + 5, 2 ** 31, 2 ** 53, 2 ** 62 - 512, 2 ** 62, 2 ** 63,
+        -(2 ** 62), 4611686014132420608, 2147483647 * 5, -2147483647, '12', '', 'x', 'Infinity', 'NaN'
+    ];
+    const divisors = [3, -3, 0, '-0', 0.1, 2 ** 26, 2 ** 26 - 1, 2147483647, 1e-300, 1e300, '3', '', 'x', 'Infinity'];
+    const pairs = numbers.flatMap(number => divisors.map(divisor => [number, divisor]));
+    same('remainders', [{
+        variables: {i: 1}, lists: {log: [], numbers: pairs.map(i => i[0]), divisors: pairs.map(i => i[1])}
+    }, {
+        scripts: [
+            define('all', [], [block('control_repeat', {TIMES: pairs.length, SUBSTACK: [
+                ...[item('divisors'), 3, 2147483647, 1000000007, 2 ** 53, 0, -7].flatMap(divisor => [
+                    addToList('log', remainder(item('numbers'), divisor)),
+                    // -0 is something else than 0
+                    addToList('log', binary('operator_divide', 1, remainder(item('numbers'), divisor)))
+                ]),
+                changeVariable('i', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, pairs.length * 14);
+    });
+}
