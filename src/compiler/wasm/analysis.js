@@ -343,6 +343,8 @@ class Analysis {
         case StackOpcode.CONTROL_REPEAT:
         case StackOpcode.CONTROL_WHILE:
             result.loops = true;
+            // Pauses if it runs for too long, even if no other loop does.
+            if (inputs.warpTimer) result.exits = true;
             break;
         case StackOpcode.PROCEDURE_CALL:
             // InputOpcode.PROCEDURE_CALL is the same
