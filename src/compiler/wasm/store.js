@@ -1727,6 +1727,14 @@ class Store {
     }
 
     /**
+     * @param {any} error
+     * @returns {boolean}
+     */
+    isOutOfMemory (error) {
+        return error instanceof Allocator.OutOfMemoryError;
+    }
+
+    /**
      * Has to be called before anything that needs to know what the current thread is.
      */
     syncThread () {
