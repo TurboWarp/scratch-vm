@@ -1,6 +1,7 @@
 // @ts-check
 
 const {globalState} = require('../jsexecute');
+const Timer = require('../../util/timer');
 const {STATUS_PAUSED, STATUS_IDLE} = require('./wasmgen');
 const L = require('./layout');
 
@@ -285,7 +286,7 @@ class RunningScript {
         const {store, address} = this;
         if (address === 0) return null;
         const wakeAt = (address + L.SCRIPT_WAKE_AT) >>> 3;
-        if (store.F64[wakeAt] === 0) return null;
+        if (store.F64[wakeAt] <= 0) return null;
         // Only the end of the wait matters.
         return {
             get startTime () {
@@ -294,6 +295,28 @@ class RunningScript {
             set startTime (time) {
                 store.F64[wakeAt] = time;
             }
+        };
+    }
+
+    /**
+     * The same for glide blocks.
+     * @returns {{timer: Timer}|null} null if the script isn't gliding
+     */
+    getGlideFrame () {
+        const {store, address} = this;
+        if (address === 0) return null;
+        const wakeAt = (address + L.SCRIPT_WAKE_AT) >>> 3;
+        if (store.F64[wakeAt] >= 0) return null;
+        return {
+            timer: Object.create(Timer.prototype, {
+                nowObj: {value: Timer.nowObj},
+                startTime: {
+                    get: () => -store.F64[wakeAt],
+                    set: time => {
+                        store.F64[wakeAt] = -time;
+                    }
+                }
+            })
         };
     }
 

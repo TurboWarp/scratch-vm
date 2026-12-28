@@ -5311,8 +5311,10 @@ class FunctionGenerator {
     }
 
     /**
-     * Move a sprite to another place a bit further each frame. Unlike "wait", this doesn't use the time when the frame
-     * started. See glide() in scratch3_motion.
+     * Move a sprite to another place a bit further each frame. Only for scripts that aren't in warp. Unlike "wait", this
+     * doesn't use the time when the frame started. See glide() in scratch3_motion.
+     *
+     * While the script is paused, the time when it started is only in SCRIPT_WAKE_AT. See RunningScript.getGlideFrame()
      * @param {any} inputs
      * @returns {any} code to run at the end
      */
@@ -5321,14 +5323,18 @@ class FunctionGenerator {
         const now = op.call(generator.js('now'));
         const setXY = op.call(generator.use('setXY'));
         const values = this.operands([[seconds, 'n'], [x, 'n'], [y, 'n']]);
-        const [duration, endX, endY, start, startX, startY] = Array.from({length: 6}, () => this.savedTemporary(F64));
+        const [duration, endX, endY, startX, startY] = Array.from({length: 5}, () => this.savedTemporary(F64));
         const part = this.temporary(F64);
+        const start = this.temporary(F64);
         this.before.push(this.atom([
             values, op.set(endY), op.set(endX), op.f64(1000), op.f64mul, op.set(duration),
             now, op.set(start),
             op.get(0), op.f64load(L.TARGET_X), op.set(startX),
             op.get(0), op.f64load(L.TARGET_Y), op.set(startY)
         ]));
+        const saveStart = [op.i32(0), op.get(start), op.f64neg, op.f64store(L.WAKE_AT)];
+        // After a script was resumed and all of its functions loaded their local variables, only the header is left.
+        const header = [op.i32(0), op.i32load(L.SP), op.i32(L.SCRIPT_HEADER), op.i32sub];
         // JavaScript finds out the position again each time, which only makes a difference for the next random numbers.
         const random = [op.call(generator.use('random')), op.drop];
         const wasteRandom = x.opcode === InputOpcode.MOTION_RANDOM_X ? [random, random] : [];
@@ -5337,16 +5343,18 @@ class FunctionGenerator {
             op.get(from), op.get(part), op.get(to), op.get(from), op.f64sub, op.f64mul, op.f64add
         ];
         this.before.push(this.ifAtom([op.get(duration), op.f64(0), op.f64gt], () => this.collect(() => {
-            if (!this.script.isWarp) this.before.push(this.yieldAtom());
+            this.before.push(this.atom(saveStart), this.yieldAtom());
             this.waitLoop(() => [
                 wasteRandom,
+                header, op.f64load(L.SCRIPT_WAKE_AT), op.f64neg, op.set(start),
                 now, op.get(start), op.f64sub, op.tee(part), op.get(duration), op.f64lt,
                 op.if(I32, [
                     op.get(part), op.get(duration), op.f64div, op.set(part),
                     op.get(0), move(startX, endX), move(startY, endY), setXY,
                     op.i32(1)
                 ], op.i32(0))
-            ], this.noteBusy());
+            ], [this.noteBusy(), saveStart]);
+            this.before.push(this.atom([header, op.f64(0), op.f64store(L.SCRIPT_WAKE_AT)]));
         })[0]));
         return [this.noteBusy(), op.get(0), op.get(endX), op.get(endY), setXY];
     }

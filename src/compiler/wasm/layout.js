@@ -47,7 +47,7 @@ module.exports = {
     RESULT: 32,
     /** f64: runtime.currentMSecs */
     NOW: 40,
-    /** f64: NOW when the current thread should run again */
+    /** f64: NOW when the current thread should run again. In a glide block, minus the time when that started. */
     WAKE_AT: 48,
     /** i32: where the space for characters ends */
     TEXT_END: 56,
@@ -220,7 +220,7 @@ module.exports = {
     SCRIPT_LIMIT: 12,
     /** i32: index in Store.scripts */
     SCRIPT_ID: 16,
-    /** f64: The script has nothing to do before runtime.currentMSecs is this. */
+    /** f64: The script has nothing to do before runtime.currentMSecs is this. See WAKE_AT */
     SCRIPT_WAKE_AT: 24,
     SCRIPT_HEADER: 32,
 

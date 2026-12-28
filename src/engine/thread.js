@@ -234,7 +234,7 @@ class Thread {
          */
         this.compiledFunction = null;
         this.executableHat = false;
-        this.compatibilityStackFrame = null;
+        this._compatibilityStackFrame = null;
         /**
          * Set if the thread was compiled to WebAssembly.
          * @type {any}
@@ -252,6 +252,21 @@ class Thread {
 
     set timer (timer) {
         this._timer = timer;
+    }
+
+    /**
+     * What a block in the compatibility layer remembers, or null. Addons change timer.startTime.
+     */
+    get compatibilityStackFrame () {
+        if (this.wasmScript !== null && this.generator && this.generator.getGlideFrame) {
+            const frame = this.generator.getGlideFrame();
+            if (frame !== null) return frame;
+        }
+        return this._compatibilityStackFrame;
+    }
+
+    set compatibilityStackFrame (frame) {
+        this._compatibilityStackFrame = frame;
     }
 
     /**
