@@ -2114,14 +2114,30 @@ class FunctionGenerator {
                 this.equalsLetter(inputs.right, inputs.left) ||
                 this.compare(inputs.left, inputs.right, op.f64eq, 'equal')
             );
-        case InputOpcode.OP_LESS: return this.compare(inputs.left, inputs.right, op.f64lt, 'less');
-        case InputOpcode.OP_GREATER: return this.compare(inputs.left, inputs.right, op.f64gt, 'greater');
+        case InputOpcode.OP_LESS:
+            return (
+                this.isNotEmpty(inputs.right, inputs.left) ||
+                this.compare(inputs.left, inputs.right, op.f64lt, 'less')
+            );
+        case InputOpcode.OP_GREATER:
+            return (
+                this.isNotEmpty(inputs.left, inputs.right) ||
+                this.compare(inputs.left, inputs.right, op.f64gt, 'greater')
+            );
 
         case InputOpcode.SENSING_MOUSE_DOWN:
             this.generator.store.usesMouse = true;
             return [op.i32(0), op.i32load(L.MOUSE_DOWN)];
 
         case InputOpcode.OP_CONTAINS: {
+            const {contains} = inputs;
+            const other = contains.opcode === InputOpcode.CAST_STRING ? contains.inputs.target : contains;
+            if (other.opcode === InputOpcode.OP_LETTER_OF && !this.hasEffects(input)) {
+                return [
+                    this.string(inputs.string), this.letter(other, 'letterCode'),
+                    op.call(generator.use('containsCode'))
+                ];
+            }
             const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);
             return [string, part, op.call(generator.use('containsText'))];
         }
@@ -2311,6 +2327,19 @@ class FunctionGenerator {
     }
 
     /**
+     * Compile whether something is greater than empty text. That is true for all other text.
+     * @param {IntermediateInput} input
+     * @param {IntermediateInput} other
+     * @returns {any} code that leaves i32, or null if the other one isn't empty text or this isn't known to be simpler
+     */
+    isNotEmpty (input, other) {
+        const constant = this.constantOf(other);
+        if (constant === null || constant.inputs.value !== '') return null;
+        const isEmpty = this.equalsLetter(input, constant);
+        return isEmpty && [isEmpty, op.i32eqz];
+    }
+
+    /**
      * @param {any} code that leaves i32
      * @param {number[]} values
      * @returns {any} code that leaves i32: 0 or 1
@@ -2346,7 +2375,23 @@ class FunctionGenerator {
         const call = op.call(this.generator.use(func));
         if (parts.length < 2 || parts.length > 4) {
             const [string, letter] = this.operands([[inputs.string, 's'], [inputs.letter, 'i']]);
-            return [string, letter, op.i32(1), op.i32sub, call];
+            if (func !== 'letterCode' || this.loops.length === 0) return [string, letter, op.i32(1), op.i32sub, call];
+            // Same as the function, but without calling it if possible
+            const handle = this.temporary(I32);
+            const index = this.temporary(I32);
+            const entry = this.temporary(I32);
+            const chars = this.temporary(I32);
+            return [
+                string, op.set(handle), letter, op.i32(1), op.i32sub, op.set(index),
+                op.get(index), stringEntry(op.get(handle)), op.tee(entry), op.i32load(L.STRING_LENGTH), op.i32ltu,
+                op.if(I32, [
+                    op.get(entry), op.i32load(L.STRING_CHARS), op.tee(chars),
+                    op.ifLikely(
+                        I32, [op.get(chars), op.get(index), op.i32(1), op.i32shl, op.i32add, op.i32load16u()],
+                        [op.get(handle), op.get(index), call]
+                    )
+                ], op.i32(-1))
+            ];
         }
         // Find the part with this letter instead of making a string.
         const codes = this.operands([

@@ -1291,6 +1291,43 @@ const functions = {
         }
     },
 
+    // (handle, character code or -1) -> whether the text contains this character. -1 stands for empty text.
+    containsCode: {
+        params: [I32, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            const at = f.local(I32);
+            const end = f.local(I32);
+            const code = f.local(I32);
+            const first = f.local(I32);
+            const caseBit = f.local(I32);
+            const other = new Label();
+            return [
+                op.block(other, VOID,
+                    // This also is -1.
+                    op.get(1), op.i32(128), op.i32geu, op.brIf(other),
+                    entryOf(0), op.tee(entry), op.i32load(L.STRING_CHARS), op.tee(at), op.i32eqz, op.brIf(other),
+                    // For long text it is worth it to look at several characters at once.
+                    op.get(entry), op.i32load(L.STRING_LENGTH), op.tee(end), op.i32(32), op.i32gtu, op.brIf(other),
+                    op.get(at), op.get(end), op.i32(1), op.i32shl, op.i32add, op.set(end),
+                    toLowerCase(1, first),
+                    // ASCII letters are the same in both cases except for this bit.
+                    op.get(first), op.i32(97), op.i32sub, op.i32(26), op.i32ltu, op.i32(5), op.i32shl, op.set(caseBit),
+                    whileLoop(
+                        [op.get(at), op.get(end), op.i32ltu],
+                        op.get(at), op.i32load16u(), op.tee(code), op.i32(128), op.i32geu, op.brIf(other),
+                        op.get(code), op.get(caseBit), op.i32or, op.get(first), op.i32eq,
+                        op.if(VOID, [op.i32(1), op.return]),
+                        increase(at, 2)
+                    ),
+                    op.i32(0), op.return
+                ),
+                op.get(1), op.i32(-1), op.i32eq, op.if(VOID, [op.i32(1), op.return]),
+                op.get(0), op.get(1), op.call(m.use('character')), op.call(m.use('containsText'))
+            ];
+        }
+    },
+
     // (address of first item, end of items, text that isn't a number) -> address of the first item that is equal to it,
     // or the end
     findText: {
