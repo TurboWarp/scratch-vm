@@ -40,6 +40,13 @@ for (let i = 0, sizeClass = 0; i < CLASS_OF.length; i++) {
  */
 const HEADER = 8;
 
+/** The memory can't get any larger. See Runtime._stepThreads() for what happens then. */
+class OutOfMemoryError extends RangeError {
+    constructor () {
+        super('wasm: out of memory');
+    }
+}
+
 class Allocator {
     /** @param {import('./store').Store} store */
     constructor (store) {
@@ -192,7 +199,7 @@ class Allocator {
             start = Math.ceil(this.top / alignment) * alignment;
             if (!this.reserve(start + size)) {
                 this.store.isFull = true;
-                throw new RangeError('wasm: out of memory');
+                throw new OutOfMemoryError();
             }
         }
         const oldTop = this.top;
@@ -285,5 +292,7 @@ class Allocator {
         return true;
     }
 }
+
+Allocator.OutOfMemoryError = OutOfMemoryError;
 
 module.exports = Allocator;

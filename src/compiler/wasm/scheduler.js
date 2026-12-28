@@ -422,6 +422,8 @@ class Scheduler {
             return result;
         } catch (e) {
             if (store.I32[L.FINISHED >>> 2] !== 0) this.settleFinished();
+            // The sequencer has to know which one had the error.
+            store.syncThread();
             const script = store.getCurrentScript();
             if (script !== null) script.stopAfterError();
             throw e;

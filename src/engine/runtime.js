@@ -2695,6 +2695,27 @@ class Runtime extends EventEmitter {
     }
 
     /**
+     * Run the scripts for one frame. If WebAssembly's memory is full, that only stops the script that needed more. Other
+     * errors stop the frame, and the same script would cause them again in every frame.
+     * @returns {Array<!Thread>} Threads that finished
+     */
+    _stepThreads () {
+        try {
+            return this.sequencer.stepThreads();
+        } catch (error) {
+            const {activeThread} = this.sequencer;
+            if (this.wasmStore === null || !this.wasmStore.isOutOfMemory(error) || activeThread === null) throw error;
+            log.error(
+                'wasm: stopped a script because the lists and text need more memory than the browser allows.',
+                'The project will be compiled to JavaScript when the green flag is clicked again.'
+            );
+            this.sequencer.retireThread(activeThread);
+            this.sequencer.activeThread = null;
+            return [];
+        }
+    }
+
+    /**
      * Repeatedly run `sequencer.stepThreads` and filter out
      * inactive threads after each iteration.
      */
@@ -2739,7 +2760,7 @@ class Runtime extends EventEmitter {
             this.profiler.start(stepThreadsProfilerId);
         }
         this.emit(Runtime.BEFORE_EXECUTE);
-        const doneThreads = this.sequencer.stepThreads();
+        const doneThreads = this._stepThreads();
         if (this.profiler !== null) {
             this.profiler.stop();
         }
