@@ -91,6 +91,39 @@ const USES = {
     'random numbers': [note(random(1, number)), note(random('0.0', number)), note(random(text, join(number, '.0')))]
 };
 
+/** @type {Record<string, any[]>} Some things are only remembered in loops with few blocks. */
+const SMALL_USES = {
+    'one item': [note(item(i))],
+    'one item as a number': [note(add(item(i), 1))],
+    'items next to each other': [note(item(i)), note(item(add(i, 1)))],
+    'one item that was replaced': [replace(i, number), note(item(i))],
+    'one item that was replaced with a changed index': [replace(i, call('move and get')), note(item(i))],
+    'the last item': [note(item(variable('last'))), note(item(add(variable('last'), 1)))],
+    'an item that stays the same': [note(add(item(2), 1)), note(mathOf('sqrt', item(argument('a'))))]
+};
+
+/** @type {any[][]} */
+const SMALL_BETWEEN = [
+    [replace(i, number)],
+    [replace(1, number)],
+    [replace(add(1, i), number)],
+    [replace('last', number)],
+    [replace(add(variable('last'), 1), 'new')],
+    [remove(1)],
+    [block('data_insertatlist', {INDEX: 1, ITEM: number}, {LIST: 'list'})],
+    [block('data_deletealloflist', {}, {LIST: 'list'}), addToList('list', i)],
+    [changeVariable('i', 1)],
+    [call('replace')],
+    [call('wait')],
+    [repeat(2, [changeVariable('n', 1)])],
+    [repeat(2, [replace(i, variable('n')), changeVariable('n', 1)])],
+    [when(compareValues('gt', number, 2), [replace(i, 'yes')], [replace(2, 'no')])],
+    [when(compareValues('gt', number, 2), [note(item(i))], [changeVariable('i', 1), note(item(i))])],
+    [block('test_reverseList', {NAME: 'list'})],
+    [block('test_setVariable', {NAME: 'i', VALUE: 2})],
+    [setVariable('n', block('test_promiseReport', {A: 1, FRAMES: 1}))]
+];
+
 /** @type {any[][]} Blocks that could change that */
 const BETWEEN = [
     [repeat(3, [changeVariable('n', 1)])],
@@ -130,9 +163,12 @@ const change = [
     ])
 ];
 
-/** @param {any[]} use */
-const makeProject = use => project([{
-    variables: {number: 3, text: 'abc', i: 1, same: 0, n: 0, changes: 0, garbage: '', depth: 0, found: 0, done: 0},
+/**
+ * @param {any[]} use
+ * @param {any[][]} between
+ */
+const makeProject = (use, between) => project([{
+    variables: {number: 3, text: 'abc', i: 1, same: 0, last: 'last', n: 0, changes: 0, garbage: '', depth: 0, found: 0, done: 0},
     lists: {
         list: [4, 5, 'abc', 7, 8, 9], numbers: [1, '2.50', -3, 1000, '7x'], texts: ['abc', 'xyz', '12', '1.5', '', true],
         long: Array.from({length: 250}, (_, index) => `item ${index}`), log: []
@@ -145,10 +181,12 @@ const makeProject = use => project([{
         define('loop', [], [repeat(3, [changeVariable('n', 1), changeVariable('n', 1)])], {warp: true}),
         define('wait', [], [block('control_wait', {DURATION: 0})], {warp: true}),
         define('later %s', ['value'], [block('control_wait', {DURATION: 0}), returns(argument('value'))], {warp: true}),
+        define('replace', [], [replace(i, variable('changes')), changeVariable('changes', 1)], {warp: true}),
+        define('move and get', [], [changeVariable('i', 1), returns(variable('changes'))], {warp: true}),
         // One loop for each, because what is remembered depends on what else is in the loop
         define('work %s %s', ['a', 'b'], [
-            ...BETWEEN.map(between => repeat(2, [...use, ...between, ...use])),
-            ...BETWEEN.flatMap(between => [...between, ...use])
+            ...between.map(blocks => repeat(2, [...use, ...blocks, ...use])),
+            ...between.flatMap(blocks => [...blocks, ...use])
         ], {warp: true}),
         [flag(), setVariable('depth', 1), call('work %s %s', number, text), call('work %s %s', 2, 'abc'), setVariable('done', 1)],
         [flag(), block('control_forever', {SUBSTACK: [call('change')]})],
@@ -156,11 +194,12 @@ const makeProject = use => project([{
     ]
 }]);
 
-for (const [name, use] of Object.entries(USES)) {
+for (const [name, use] of Object.entries({...USES, ...SMALL_USES})) {
+    const json = makeProject(use, name in USES ? BETWEEN : SMALL_BETWEEN);
     for (const warpTimer of [false, true]) {
         for (const isStressed of [false, true]) {
             test(`${name}${warpTimer ? ' with warp timer' : ''}${isStressed ? ' with stress' : ''}`, async () => {
-                const result = await compare(makeProject(use), {
+                const result = await compare(json, {
                     frames: 60,
                     // That one pauses in more loops.
                     passes: name === 'searching long lists' && warpTimer ? 1000 : 25,
