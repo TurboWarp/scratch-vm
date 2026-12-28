@@ -87,6 +87,8 @@ const merge = (first, second) => {
     const next = second.inputs.value;
     const key = variableKey(variable);
     if (variable.isCloud || variableKey(second.inputs.variable) !== key) return null;
+    // "set x to x" doesn't make it a number.
+    if (next.opcode === InputOpcode.VAR_GET) return null;
     if (sizeOf(value) + sizeOf(next) > MAX_SIZE || countUses(next, key) !== 1) return null;
     const merged = replaceVariable(next, key, value);
     return merged && new IntermediateStackBlock(StackOpcode.VAR_SET, {variable, value: merged});
