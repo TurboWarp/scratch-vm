@@ -14,6 +14,12 @@ const MINIMUM_TIME = 5;
 /** These run right after the start. Others may never run. */
 const FIRST_HATS = new Set(['event_whenflagclicked']);
 
+/** For browsers without requestIdleCallback: how long to work at once, and how long to wait before that (ms) */
+const FALLBACK_TIME = 10;
+const FALLBACK_DELAY = 30;
+/** How long to wait if a project is running then */
+const FALLBACK_BUSY_DELAY = 1000;
+
 class IdleCompiler {
     /** @param {any} runtime */
     constructor (runtime) {
@@ -25,14 +31,18 @@ class IdleCompiler {
          * @type {{continue: function({timeRemaining: function(): number}): boolean}|null}
          */
         this.skinPreparer = null;
-        /** @type {number|null} */
+        /**
+         * From requestIdleCallback or setTimeout
+         * @type {any}
+         */
         this.request = null;
     }
 
     /** Call this when a project was loaded. */
     start () {
         this.stop();
-        if (typeof requestIdleCallback !== 'function') return;
+        // Not in Node
+        if (typeof requestIdleCallback !== 'function' && typeof requestAnimationFrame !== 'function') return;
         const {compilerOptions, renderer} = this.runtime;
         if (renderer && typeof renderer.prepareSkins === 'function') this.skinPreparer = renderer.prepareSkins();
         // Compiling to JavaScript is quick because browsers only look at most of it when it runs.
@@ -57,18 +67,37 @@ class IdleCompiler {
     stop () {
         this.queue = [];
         this.skinPreparer = null;
-        if (this.request !== null) cancelIdleCallback(this.request);
+        if (this.request !== null) {
+            if (typeof requestIdleCallback === 'function') cancelIdleCallback(this.request);
+            else clearTimeout(this.request);
+        }
         this.request = null;
     }
 
     schedule () {
-        this.request = requestIdleCallback(deadline => {
-            this.request = null;
-            const isPreparing = this.prepareSkins(deadline);
-            let isBusy = this.doNext();
-            while (isBusy && deadline.timeRemaining() > MINIMUM_TIME) isBusy = this.doNext();
-            if (isBusy || isPreparing) this.schedule();
-        });
+        if (typeof requestIdleCallback === 'function') {
+            this.request = requestIdleCallback(deadline => this.work(deadline));
+            return;
+        }
+        // Safari doesn't have it. Nothing says when it is idle there, so don't do anything while a project is running.
+        const isRunning = this.runtime.threads.length !== 0;
+        this.request = setTimeout(() => {
+            if (this.runtime.threads.length !== 0) {
+                this.schedule();
+                return;
+            }
+            const end = performance.now() + FALLBACK_TIME;
+            this.work({timeRemaining: () => Math.max(0, end - performance.now())});
+        }, isRunning ? FALLBACK_BUSY_DELAY : FALLBACK_DELAY);
+    }
+
+    /** @param {{timeRemaining: function(): number}} deadline */
+    work (deadline) {
+        this.request = null;
+        const isPreparing = this.prepareSkins(deadline);
+        let isBusy = this.doNext();
+        while (isBusy && deadline.timeRemaining() > MINIMUM_TIME) isBusy = this.doNext();
+        if (isBusy || isPreparing) this.schedule();
     }
 
     /**

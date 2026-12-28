@@ -486,6 +486,8 @@ class Runtime extends EventEmitter {
          * @type {import('../compiler/wasm/store').Store|null}
          */
         this.wasmStore = null;
+        /** Whether WebAssembly can't have enough memory for this project, so that its scripts have to be JavaScript */
+        this.needsMoreThanWasm = false;
         /** An extension listens for moving sprites or replaced a function for that. See hasForeignCode in wasmgen.js */
         this.wasmHasForeignCode = false;
         this.idleCompiler = new IdleCompiler(this);
@@ -2325,6 +2327,7 @@ class Runtime extends EventEmitter {
         // The next project gets new memory
         if (this.wasmStore) this.wasmStore.touching.disconnect();
         this.wasmStore = null;
+        this.needsMoreThanWasm = false;
         this.wasmHasForeignCode = false;
         this.extensionStorage = {};
         // tw: explicitly emit a MONITORS_UPDATE instead of relying on implicit behavior of _step()
@@ -2510,6 +2513,12 @@ class Runtime extends EventEmitter {
      */
     greenFlag () {
         this.stopAll();
+        if (this.wasmStore && this.wasmStore.isFull && !this.needsMoreThanWasm) {
+            // Something failed the last time. JavaScript can use more memory.
+            this.needsMoreThanWasm = true;
+            this.wasmStore.moveListsToJS();
+            this.resetAllCaches();
+        }
         this.emit(Runtime.PROJECT_START);
         if (this.wasmStore) this.wasmStore.motion.beforeFrame();
         this.updateCurrentMSecs();
@@ -2793,6 +2802,11 @@ class Runtime extends EventEmitter {
      */
     setCompilerOptions (compilerOptions) {
         this.compilerOptions = Object.assign({}, this.compilerOptions, compilerOptions);
+        if (this.compilerOptions.wasm) {
+            // Avoid circular dependencies
+            const {isSupported} = require('../compiler/wasm');
+            if (!isSupported()) this.compilerOptions.wasm = false;
+        }
         this.resetAllCaches();
         this.idleCompiler.start();
         this.emit(Runtime.COMPILER_OPTIONS_CHANGED, this.compilerOptions);
