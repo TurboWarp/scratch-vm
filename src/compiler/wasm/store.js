@@ -781,6 +781,7 @@ class Store {
         this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
+        this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
         // At the end, so that nothing is lost if there isn't enough memory
         variable._array = null;
     }
@@ -1430,6 +1431,7 @@ class Store {
 
         this.motion.forgetCostumeNames();
         this.U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
+        this.U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));
 
         // Forget strings in JavaScript
         const {text, strings} = this;

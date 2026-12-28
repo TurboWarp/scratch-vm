@@ -129,10 +129,11 @@ const isOwned = [
  * @param {number} entry local variable for the entry of the string
  * @param {number} end local variable for the end of its characters
  * @param {number} limit local variable for the end of the space after it
- * @param {Label} fail Goes there if there is no space after it or if JavaScript has the string too.
+ * @param {Label} fail Goes there if there is no space after it or if something else remembers the string.
  */
 const findEnd = (entry, end, limit, fail) => [
-    entryOf(2), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IN_JS), op.i32and, op.brIf(fail),
+    entryOf(2), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IN_JS | L.STRING_IN_SEARCHES), op.i32and,
+    op.brIf(fail),
     op.get(entry), op.i32load(L.STRING_CHARS),
     op.get(entry), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
     // Another string might have used the space

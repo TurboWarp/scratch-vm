@@ -7,7 +7,7 @@ const {IntermediateInput} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
-const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, EMPTY} = require('./values');
+const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, forgetSearches, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
 const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
@@ -3523,6 +3523,7 @@ class FunctionGenerator {
             const {length, prepare} = this.listLocals(inputs.list);
             return [
                 prepare, base, op.i32(0), op.tee(length), op.i32store(offset + L.LIST_LENGTH),
+                forgetSearches(base, offset),
                 // Nothing was added, but the text that was in it is garbage now.
                 base, op.i32(1), op.i32store(offset + L.LIST_CHANGED)
             ];
@@ -3534,6 +3535,7 @@ class FunctionGenerator {
                 return [
                     prepare, op.get(length),
                     op.if(VOID, [
+                        forgetSearches(base, offset),
                         base, op.get(length), op.i32(1), op.i32sub, op.tee(length), op.i32store(offset + L.LIST_LENGTH)
                     ])
                 ];
@@ -3579,7 +3581,7 @@ class FunctionGenerator {
                     prepare,
                     isInside(op.get(length)),
                     op.ifLikely(VOID, [
-                        this.noteListItem(inputs.list, inputs.item, item),
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ])
                 ];
@@ -3605,7 +3607,7 @@ class FunctionGenerator {
                     quick, op.set(at), value, op.set(item), prepare,
                     op.get(at), op.get(length), op.i32ltu,
                     op.ifLikely(VOID, [
-                        this.noteListItem(inputs.list, inputs.item, item),
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
                         op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
@@ -3618,7 +3620,8 @@ class FunctionGenerator {
                 index, op.set(local), value, op.set(item),
                 this.listItem(
                     inputs.list, local, VOID, address => [
-                        this.noteListItem(inputs.list, inputs.item, item), address, op.get(item), op.f64store()
+                        this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
+                        address, op.get(item), op.f64store()
                     ],
                     [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
                 )

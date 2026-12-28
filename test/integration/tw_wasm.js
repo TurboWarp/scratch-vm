@@ -678,3 +678,36 @@ inWarp('numbers and booleans that are added to text', '', [
 ], state => {
     assert.strictEqual(state.targets[0]['variable x'], '=0.1-Infinity01e+217true\u65e5'.repeat(4));
 });
+
+/** WebAssembly remembers where things are in lists. See LIST_SEARCHES in layout.js */
+const words = Array.from({length: 20}, (_, i) => `word${i}`);
+const find = value => block('data_itemnumoflist', {ITEM: value}, {LIST: 'words'});
+const searching = (name, blocks, expected) => same(name, [{
+    variables: {steps: 0, i: 0, x: '', y: '', z: ''}, lists: {log: [], words}
+}, {
+    scripts: [define('main', [], blocks, {warp: true}), [
+        flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [call('main'), changeVariable('i', 1)]})
+    ]]
+}], state => {
+    assert.deepStrictEqual(log(state), expected);
+});
+
+searching('text that is added to after searching for it', [
+    setVariable('x', ''), append('x', 'wor'), append('x', 'd'), append('x', 1),
+    addToList('log', find(variable('x'))), append('x', 2), addToList('log', find(variable('x')))
+], [2, 13, 2, 13, 2, 13]);
+
+searching('text with the same handle as garbage that was searched for', [
+    addToList('log', find(join('wor', join('d', block('operator_add', {NUM1: variable('i'), NUM2: 3})))))
+], [4, 5, 6]);
+
+searching('searching in lists that change', [
+    setVariable('z', 'word19'),
+    addToList('log', find(variable('z'))), addToList('words', 'new'), addToList('log', find('new')),
+    block('data_replaceitemoflist', {INDEX: 5, ITEM: 'WORD19'}, {LIST: 'words'}),
+    addToList('log', find(variable('z'))), addToList('log', find('later')), addToList('words', 'Later'),
+    addToList('log', find('later')), block('data_deleteoflist', {INDEX: 'last'}, {LIST: 'words'}),
+    addToList('log', find('later')),
+    block('data_replaceitemoflist', {INDEX: 5, ITEM: 7}, {LIST: 'words'}),
+    addToList('log', find(variable('z'))), addToList('log', find('7')), addToList('log', find(' 7.0'))
+], Array.from({length: 3}, (_, i) => [20, 21, 5, 0, 22 + i, 0, 20, 5, 5]).flat());

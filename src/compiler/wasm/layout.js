@@ -152,7 +152,15 @@ module.exports = {
      */
     KNOWN_NUMBERS: 4096 + (1280 * 8) + (72 * 8) + 2048,
     KNOWN_NUMBERS_COUNT: 256,
-    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096,
+    /**
+     * {i64 value, i32 LIST_SEARCHES, i32 result}[SEARCHES_COUNT]: results of "item # of" since the last garbage collection.
+     * The result starts at 1. If nothing was found, it is minus the length that the list had.
+     */
+    SEARCHES: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096,
+    SEARCHES_COUNT: 512,
+    /** i32: last number used as LIST_SEARCHES */
+    LAST_SEARCHES: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16),
+    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16) + 16,
 
     // Something that a sprite can touch
     /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */
@@ -220,6 +228,8 @@ module.exports = {
     STRING_IS_NUMBER: 8,
     /** JavaScript has this string too (store.strings), so its characters must not change */
     STRING_IN_JS: 16,
+    /** This string is in SEARCHES, so its characters must not change */
+    STRING_IN_SEARCHES: 32,
 
     // The first string table entry of a range of unused handles
     /** i32 */
@@ -259,6 +269,11 @@ module.exports = {
     LIST_OWNER: 20,
     /** i32: 1 if text could have been put into the list since the last garbage collection, see store.markLists() */
     LIST_CHANGED: 24,
+    /**
+     * i32: a number that no other list had, for finding results in SEARCHES. Everything that changes items sets it to 0,
+     * except for adding some at the end.
+     */
+    LIST_SEARCHES: 28,
     LIST_SIZE: 32,
 
     // Targets
