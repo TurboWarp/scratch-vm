@@ -986,6 +986,15 @@ class RenderedTarget extends Target {
     }
 
     /**
+     * Copy the state of the pen from another target. For subclasses that store it elsewhere.
+     * @param {RenderedTarget} _source
+     * @returns {boolean} false if the pen extension has to do it
+     */
+    copyPenState (_source) {
+        return false;
+    }
+
+    /**
      * Make a duplicate using a duplicate sprite.
      * @return {RenderedTarget} New clone.
      */

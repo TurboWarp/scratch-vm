@@ -9,14 +9,32 @@ const L = require('./layout');
  * VM and extensions can use their properties like those of any other target.
  */
 
+/** How many targets share one PrivateMemory. Making an ArrayBuffer takes longer than everything else a clone needs. */
+const PRIVATE_TARGETS = 64;
+/** A multiple of 8 */
+const PRIVATE_SIZE = (L.TARGET_PROPERTIES_END + 7) & -8;
+
 /** Same interface as Store for targets that no WebAssembly uses (yet). */
 class PrivateMemory {
     constructor () {
-        const buffer = new ArrayBuffer(L.TARGET_PROPERTIES_END);
+        const buffer = new ArrayBuffer(PRIVATE_TARGETS * PRIVATE_SIZE);
         this.F64 = new Float64Array(buffer);
         this.I32 = new Int32Array(buffer);
+        this.used = 0;
+    }
+
+    /** @returns {number} Address of space for one target, filled with 0 */
+    allocate () {
+        return this.used++ * PRIVATE_SIZE;
     }
 }
+
+let privateMemory = new PrivateMemory();
+/** @returns {PrivateMemory} Has space for at least one target */
+const getPrivateMemory = () => {
+    if (privateMemory.used === PRIVATE_TARGETS) privateMemory = new PrivateMemory();
+    return privateMemory;
+};
 
 const originalIsTouchingSprite = RenderedTarget.prototype.isTouchingSprite;
 const originalDuplicateVariables = RenderedTarget.prototype.duplicateVariables;
@@ -81,11 +99,12 @@ class WasmRenderedTarget extends RenderedTarget {
      * @override
      */
     initProperties () {
-        const memory = new PrivateMemory();
-        memory.F64[L.TARGET_REACH_X >>> 3] = -Infinity;
-        memory.F64[L.TARGET_REACH_Y >>> 3] = -Infinity;
-        memory.F64[L.TARGET_TURNED >>> 3] = NaN;
-        memory.F64[L.TARGET_ROTATED >>> 3] = NaN;
+        const memory = getPrivateMemory();
+        const address = memory.allocate();
+        memory.F64[(address + L.TARGET_REACH_X) >>> 3] = -Infinity;
+        memory.F64[(address + L.TARGET_REACH_Y) >>> 3] = -Infinity;
+        memory.F64[(address + L.TARGET_TURNED) >>> 3] = NaN;
+        memory.F64[(address + L.TARGET_ROTATED) >>> 3] = NaN;
 
         /**
          * Where the properties are.
@@ -93,7 +112,7 @@ class WasmRenderedTarget extends RenderedTarget {
          */
         this._memory = memory;
         /** Address in there */
-        this._address = 0;
+        this._address = address;
         /**
          * The function in onTargetMoved, or the last one if it is currently null.
          * @type {Function|null}
@@ -151,7 +170,8 @@ class WasmRenderedTarget extends RenderedTarget {
 
     /** The store is about to free the memory of this target. */
     detach () {
-        this.moveProperties(new PrivateMemory(), 0);
+        const memory = getPrivateMemory();
+        this.moveProperties(memory, memory.allocate());
         this.forgetReach();
     }
 
@@ -391,6 +411,37 @@ class WasmRenderedTarget extends RenderedTarget {
         if (stateId === 'Scratch.looks') this.forgetBubble();
         super.setCustomState(stateId, newValue);
     }
+
+    /**
+     * Used by the pen extension for clones.
+     * @param {any} source
+     * @returns {boolean} false if this can't copy the state
+     */
+    copyPenState (source) {
+        if (!(source instanceof WasmRenderedTarget)) return false;
+        const state = source.getCustomState('Scratch.pen');
+        if (!isPenStateAttached(source, state) || !isUsualPenState(source, state)) return false;
+        const from = source._memory;
+        const to = this._memory;
+        const start = source._address + L.PEN_DIAMETER;
+        const end = source._address + L.PEN_SHADE + 8;
+        const difference = this._address - source._address;
+        let sum = 0;
+        for (let i = start; i < end; i += 8) {
+            const value = from.F64[i >>> 3];
+            sum += value;
+            to.F64[(i + difference) >>> 3] = value;
+        }
+        // Clone.simple() replaces these with null.
+        if (!Number.isFinite(sum)) return false;
+        for (const offset of [L.PEN_DOWN, L.PEN_IS_LAZY, L.PEN_SOURCE]) {
+            to.I32[(this._address + offset) >>> 2] = from.I32[(source._address + offset) >>> 2];
+        }
+        this._penColor = null;
+        this._penAttributes = new CopiedPenAttributes(this);
+        this.setCustomState('Scratch.pen', new CopiedPenState(this));
+        return true;
+    }
 }
 
 // Extensions replace these functions for all targets or for a single one, at any time. This finds out right away if it's
@@ -467,17 +518,32 @@ const penNumber = (offset, needs) => ({
 /** Items of color4f. This is still the same array. */
 const COLOR_PROPERTIES = Object.fromEntries([0, 1, 2, 3].map(i => [i, penNumber(L.PEN_COLOR4F + (i * 8), L.PEN_LAZY_COLOR4F)]));
 
+/**
+ * @param {WasmRenderedTarget} target
+ * @returns {number[]} color4f
+ */
+const getPenColor = target => {
+    if (target._penColor === null) {
+        // Clones only get this array when it is needed.
+        const color = [0, 0, 0, 0];
+        Object.defineProperty(color, OWNER, {value: target, configurable: true});
+        for (const i in COLOR_PROPERTIES) Object.defineProperty(color, i, COLOR_PROPERTIES[i]);
+        target._penColor = color;
+    }
+    return target._penColor;
+};
+
 /** @type {Record<string, PropertyDescriptor>} */
 const ATTRIBUTE_PROPERTIES = {
     color4f: {
         get () {
-            return this[OWNER]._penColor;
+            return getPenColor(this[OWNER]);
         },
         set (value) {
             /** @type {WasmRenderedTarget} */
             const target = this[OWNER];
             if (value === target._penColor) return;
-            detach(target._penColor, COLOR_PROPERTIES);
+            detach(getPenColor(target), COLOR_PROPERTIES);
             target._penColor = value;
             attach(target, value, COLOR_PROPERTIES);
         },
@@ -571,7 +637,7 @@ const attachAttributes = (target, attributes) => {
 /** @param {WasmRenderedTarget} target */
 const detachAttributes = target => {
     const attributes = target._penAttributes;
-    detach(target._penColor, COLOR_PROPERTIES);
+    detach(getPenColor(target), COLOR_PROPERTIES);
     detach(attributes, ATTRIBUTE_PROPERTIES);
 };
 
@@ -602,6 +668,53 @@ const detachPenState = state => {
  * @returns {boolean} true if this pen state is in the memory of this target
  */
 const isPenStateAttached = (target, state) => state[OWNER] === target;
+
+/**
+ * @param {any} target
+ * @param {any} state Has to be attached
+ * @returns {boolean} false if an extension added something
+ */
+const isUsualPenState = (target, state) => (
+    state.penAttributes === target._penAttributes &&
+    (state instanceof CopiedPenState ?
+        Object.keys(state).length === 0 :
+        Object.keys(state).length === Object.keys(PEN_PROPERTIES).length) &&
+    (target._penAttributes instanceof CopiedPenAttributes ?
+        Object.keys(target._penAttributes).length === 0 :
+        Object.keys(target._penAttributes).length === Object.keys(ATTRIBUTE_PROPERTIES).length) &&
+    (target._penColor === null || target._penColor.length === 4)
+);
+
+/**
+ * The pen states of clones are always in memory, so their properties can be in the prototype. Defining them for each
+ * object is slow.
+ */
+class CopiedPenState {
+    /** @param {WasmRenderedTarget} target */
+    constructor (target) {
+        // @ts-ignore
+        this[OWNER] = target;
+    }
+
+    toJSON () {
+        return Object.fromEntries(Object.keys(PEN_PROPERTIES).map(name => [name, /** @type {any} */ (this)[name]]));
+    }
+}
+Object.defineProperties(CopiedPenState.prototype, PEN_PROPERTIES);
+
+/** Same for penAttributes */
+class CopiedPenAttributes {
+    /** @param {WasmRenderedTarget} target */
+    constructor (target) {
+        // @ts-ignore
+        this[OWNER] = target;
+    }
+
+    toJSON () {
+        return Object.fromEntries(Object.keys(ATTRIBUTE_PROPERTIES).map(name => [name, /** @type {any} */ (this)[name]]));
+    }
+}
+Object.defineProperties(CopiedPenAttributes.prototype, ATTRIBUTE_PROPERTIES);
 
 module.exports = {
     WasmRenderedTarget,

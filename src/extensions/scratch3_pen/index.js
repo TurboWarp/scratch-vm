@@ -255,7 +255,9 @@ class Scratch3PenBlocks {
         if (sourceTarget) {
             const penState = sourceTarget.getCustomState(Scratch3PenBlocks.STATE_KEY);
             if (penState) {
-                newTarget.setCustomState(Scratch3PenBlocks.STATE_KEY, Clone.simple(penState));
+                if (!newTarget.copyPenState(sourceTarget)) {
+                    newTarget.setCustomState(Scratch3PenBlocks.STATE_KEY, Clone.simple(penState));
+                }
                 if (penState.penDown) {
                     newTarget.onTargetMoved = this._onTargetMoved;
                 }

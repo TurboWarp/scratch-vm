@@ -420,6 +420,55 @@ test('variables of clones', () => {
     assert.strictEqual(original.variables.a.value, 1);
 });
 
+test('variables of clones are copied in memory', async () => {
+    const {runtime, store} = await load([{}, {
+        name: 'Sprite', variables: {a: 'text', b: 1.5, 10: 'number as ID'}, lists: {list: [1, 'b', 3], empty: []},
+        scripts: [[flag(), changeVariable('b', 1), addToList('list', variable('a'))]]
+    }]);
+    const target = runtime.targets.find(i => !i.isStage);
+    const values = i => Object.fromEntries(Object.keys(i.variables).map(id => [id, i.variables[id].value]));
+    const {address} = store.getTarget(target);
+    const lists = Object.values(target.variables).filter(i => i.type === Variable.LIST_TYPE);
+    assert.strictEqual(lists.length, 2);
+    for (const inWasm of [false, true]) {
+        for (const list of lists) if (inWasm && list._array !== null) store.moveListToWasm(list._address);
+        const clone = target.makeClone();
+        assert.notStrictEqual(clone._copiedVariables, null);
+        assert.notStrictEqual(store.getTarget(clone).address, address);
+        const cloneOfClone = clone.makeClone();
+        assert.notStrictEqual(cloneOfClone._copiedVariables, null);
+        // Garbage collection has to find what is only in there
+        const [text] = Object.values(target.variables).filter(i => i.value === 'text');
+        text.value = 'something else';
+        store.collect();
+        text.value = 'text';
+        assert.deepStrictEqual(values(clone), values(target));
+        assert.deepStrictEqual(Object.keys(clone.variables), Object.keys(target.variables));
+        assert.strictEqual(clone._copiedVariables, null);
+        for (const id of Object.keys(target.variables)) {
+            assert.notStrictEqual(clone.variables[id], target.variables[id]);
+            assert.strictEqual(clone.variables[id], clone.variables[id]);
+            assert.strictEqual(clone.variables[id].id, id);
+            assert.strictEqual(clone.variables[id].name, target.variables[id].name);
+        }
+        clone.variables[lists[0].id].value.push('new');
+        assert.deepStrictEqual(values(cloneOfClone), values(target));
+
+        // A new variable
+        target.createVariable(`new ${inWasm}`, `new ${inWasm}`, Variable.SCALAR_TYPE);
+        assert.strictEqual(Object.keys(target.makeClone().variables).length, Object.keys(target.variables).length);
+        const later = clone.makeClone();
+        assert.deepStrictEqual(Object.keys(later.variables), Object.keys(clone.variables));
+        store.addVariable(store.getTarget(target), `new ${inWasm}`);
+
+        const removed = target.makeClone();
+        removed.dispose();
+        store.removeTarget(removed);
+        store.cleanUp();
+        assert.strictEqual(Object.keys(removed.variables).length, Object.keys(target.variables).length);
+    }
+});
+
 test('copies of variables', () => {
     const store = makeStore();
     const target = makeTarget({a: 'text', list: [1, 'b']});

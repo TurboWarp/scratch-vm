@@ -178,11 +178,66 @@ test('pen state', () => {
     assert.ok(store.motion.preparePen(target, address));
     assert.strictEqual(JSON.stringify(pen._getPenState(target)), before);
 
-    // Clones get a normal copy
+    // Clones get a copy
     pen._penDown(target);
     const clone = target.makeClone();
     assert.strictEqual(pen._getPenState(clone).penDown, true);
     assert.strictEqual(clone.onTargetMoved, pen._onTargetMoved);
+});
+
+test('pen states of clones', () => {
+    const {runtime, target} = setup(true);
+    const store = getStore(runtime);
+    const pen = runtime.ext_pen;
+    const {address} = store.getTarget(target);
+    pen._getPenLayerID();
+    pen._setPenColorToColor('#ff8000', target);
+    pen._setPenSizeTo(7, target);
+    pen._penDown(target);
+    const normal = target.makeClone();
+    assert.ok(!isPenStateAttached(normal, pen._getPenState(normal)));
+    assert.ok(store.motion.preparePen(target, address));
+    const expected = JSON.stringify(pen._getPenState(target));
+    assert.strictEqual(JSON.stringify(pen._getPenState(normal)), expected);
+
+    const clone = target.makeClone();
+    const state = pen._getPenState(clone);
+    assert.ok(isPenStateAttached(clone, state));
+    assert.strictEqual(JSON.stringify(state), expected);
+    assert.strictEqual(clone.onTargetMoved, pen._onTargetMoved);
+    // Colors are calculated later
+    store.I32[(address + L.PEN_IS_LAZY) >>> 2] = L.PEN_LAZY_COLOR4F;
+    store.F64[(address + L.PEN_COLOR) >>> 3] = 50;
+    const second = target.makeClone();
+    assert.strictEqual(JSON.stringify(pen._getPenState(second)), JSON.stringify(pen._getPenState(target)));
+    // They are independent
+    state.penAttributes.color4f[0] = 0.25;
+    state.penAttributes.diameter = 3;
+    state.penDown = false;
+    assert.strictEqual(state.penAttributes.color4f, state.penAttributes.color4f);
+    assert.ok(Array.isArray(state.penAttributes.color4f));
+    assert.strictEqual(state.penAttributes.color4f[0], 0.25);
+    assert.strictEqual(pen._getPenState(target).penAttributes.diameter, 7);
+    assert.strictEqual(pen._getPenState(target).penDown, true);
+    // Moving to other memory
+    const {address: cloneAddress} = store.getTarget(clone);
+    assert.ok(store.motion.preparePen(clone, cloneAddress));
+    assert.strictEqual(store.F64[(cloneAddress + L.PEN_DIAMETER) >>> 3], 3);
+    store.removeTarget(clone);
+    store.cleanUp();
+    assert.strictEqual(state.penAttributes.diameter, 3);
+    assert.strictEqual(state.penAttributes.color4f[0], 0.25);
+    // An extension replaces it or a part of it
+    const third = target.makeClone();
+    const thirdState = pen._getPenState(third);
+    thirdState.penAttributes = {color4f: [0, 1, 0, 1], diameter: 5};
+    assert.strictEqual(thirdState.penAttributes.color4f[1], 1);
+    third.setCustomState('Scratch.pen', JSON.parse(expected));
+    assert.strictEqual(thirdState.penAttributes.diameter, 5);
+    assert.strictEqual(JSON.stringify(pen._getPenState(third)), expected);
+    // Something was added
+    pen._getPenState(target).added = 1;
+    assert.strictEqual(pen._getPenState(target.makeClone()).added, 1);
 });
 
 test('things that WebAssembly must not do by itself', () => {
