@@ -580,7 +580,12 @@ const createEnvironment = (store, sites) => {
             const returnValue = blockFunction(inputs, blockUtility);
             if (thread.status === 0 /* STATUS_RUNNING */ && !isPromise(returnValue)) {
                 finishBlock(site, returnValue);
-                return 0;
+                if (site.isCore || store.depth !== 1 || !store.shouldCollect()) return 0;
+                // Extensions can make thousands of strings at once, for example when they change a long list. Loops don't
+                // check for that often enough.
+                script.isInternalPause = true;
+                store.noteEvent();
+                return STATUS_PAUSED;
             }
             script.pending = continueBlock(script, site, blockFunction, inputs, stackFrame, returnValue);
             script.pendingSite = site;

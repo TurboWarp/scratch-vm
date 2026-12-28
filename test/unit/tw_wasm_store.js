@@ -8,7 +8,7 @@ const L = require('../../src/compiler/wasm/layout');
 const createMarker = require('../../src/compiler/wasm/mark');
 const {getStore} = require('../../src/compiler/wasm');
 const {
-    block, variable, changeVariable, addToList, flag, project
+    block, variable, changeVariable, addToList, define, call, flag, project
 } = require('../fixtures/wasm-compare');
 
 /**
@@ -986,4 +986,27 @@ test('clones keep the names of variables that are renamed later', async () => {
     start();
     sprite.renameVariable('local', 'newer');
     assert.deepStrictEqual(runtime.targets.slice(1).map(names), [['newer', 'new list'], ['new', 'new list']]);
+});
+
+test('garbage of extension blocks is collected in loops without screen refresh', async () => {
+    const {vm, runtime, store} = await load([{variables: {i: 0}, lists: {list: []}}, {
+        scripts: [define('loop', [], [block('control_repeat', {TIMES: 300, SUBSTACK: [
+            changeVariable('i', 1),
+            call('replace all'),
+            block('data_replaceitemoflist', {INDEX: 1, ITEM: variable('i')}, {LIST: 'list'})
+        ]})], {warp: true}), [flag(), call('loop')]]
+    }]);
+    let calls = 0;
+    vm.addAddonBlock({procedureCode: 'replace all', arguments: [], callback: () => {
+        calls++;
+        const {list} = runtime.getTargetForStage().variables;
+        if (calls > 1) assert.deepStrictEqual(list.value.slice(0, 2), [calls - 1, `${calls - 1} 1`]);
+        list.value = Array.from({length: 2000}, (_, i) => `${calls} ${i}`);
+    }});
+    vm.greenFlag();
+    runtime._step();
+    assert.strictEqual(calls, 300);
+    assert.strictEqual(runtime.getTargetForStage().variables.list.value[1999], '300 1999');
+    // Without collecting, there would be 600000
+    assert.ok(store.strings.length < 100000, `${store.strings.length}`);
 });
