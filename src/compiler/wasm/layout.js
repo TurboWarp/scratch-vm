@@ -139,30 +139,26 @@ module.exports = {
     HSV: 2224,
     /** f64[3]: result of hsvFactors for hsvToColor */
     HSV_FACTORS: 2312,
-    /** f64[1280]: sinTable from tw-trig.js */
-    SIN_TABLE: 4096,
+    /** f64[2][14]: numbers that trig.js uses */
+    TRIG_NUMBERS: 4096,
     /** f64[POWERS * 2 + 1]: 10 to the power of -POWERS to POWERS */
-    POWER_TABLE: 4096 + (1280 * 8),
+    POWER_TABLE: 4096 + (14 * 16),
     POWERS: 32,
-    /** {f64 angle, f64 result}[2 ** TRIG_CACHE_BITS] */
-    SIN_CACHE: 4096 + (1280 * 8) + (72 * 8),
-    COS_CACHE: 4096 + (1280 * 8) + (72 * 8) + 1024,
-    TRIG_CACHE_BITS: 6,
     /**
      * {f64 number, i32 handle, unused}[KNOWN_NUMBERS_COUNT]: text of numbers that was made since the last garbage
      * collection. The number is 0 if there is none.
      */
-    KNOWN_NUMBERS: 4096 + (1280 * 8) + (72 * 8) + 2048,
+    KNOWN_NUMBERS: 4096 + (14 * 16) + (72 * 8),
     KNOWN_NUMBERS_COUNT: 256,
     /**
      * {i64 value, i32 LIST_SEARCHES, i32 result}[SEARCHES_COUNT]: results of "item # of" since the last garbage collection.
      * The result starts at 1. If nothing was found, it is minus the length that the list had.
      */
-    SEARCHES: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096,
+    SEARCHES: 4096 + (14 * 16) + (72 * 8) + 4096,
     SEARCHES_COUNT: 512,
     /** i32: last number used as LIST_SEARCHES */
-    LAST_SEARCHES: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16),
-    HEAP: 4096 + (1280 * 8) + (72 * 8) + 2048 + 4096 + (512 * 16) + 16,
+    LAST_SEARCHES: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16),
+    HEAP: 4096 + (14 * 16) + (72 * 8) + 4096 + (512 * 16) + 16,
 
     // Something that a sprite can touch
     /** f64[4]: left, right, bottom, top. Nothing is visible outside of these. */
