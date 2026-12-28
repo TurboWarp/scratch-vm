@@ -97,4 +97,22 @@ const compile = thread => {
     }
 };
 
+/**
+ * Compile a script to WebAssembly before it is needed, without anybody noticing.
+ * @param {import("../engine/thread")} thread
+ * @returns {any} null if that isn't possible. Then compile() will find out why when the script starts.
+ */
+const compileInAdvance = thread => {
+    if (!wasm.isSupported() || !canUseWasm(thread)) return null;
+    thread.isOnlyCompiling = true;
+    try {
+        const ir = new IRGenerator(thread).generate();
+        new IROptimizer(ir).optimize();
+        return wasm.compileToWasm(thread, ir);
+    } catch (error) {
+        return null;
+    }
+};
+
 module.exports = compile;
+module.exports.compileInAdvance = compileInAdvance;

@@ -1301,6 +1301,9 @@ class ScriptTreeGenerator {
             }
         }
 
+        // This changes the project, so it must not happen before the script starts.
+        if (this.thread.isOnlyCompiling) throw new Error('IR: variable does not exist yet');
+
         // Create it locally...
         const newVariable = Variable.create(id, name, type, false);
 
