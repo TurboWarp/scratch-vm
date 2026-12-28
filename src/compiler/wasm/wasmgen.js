@@ -687,6 +687,16 @@ const isNumberOfItem = ({opcode, inputs}) => (
 /** @param {IntermediateInput} input */
 const withoutNumberCast = input => (input.opcode === InputOpcode.CAST_NUMBER ? input.inputs.target : input);
 
+/**
+ * @param {IntermediateInput} input
+ * @returns {boolean} true if this certainly is text with a point, so that "pick random" with it makes decimals
+ */
+const containsPoint = ({opcode, inputs}) => {
+    if (opcode === InputOpcode.CONSTANT) return typeof inputs.value === 'string' && inputs.value.includes('.');
+    if (opcode === InputOpcode.CAST_STRING) return containsPoint(inputs.target);
+    return opcode === InputOpcode.OP_JOIN && (containsPoint(inputs.left) || containsPoint(inputs.right));
+};
+
 /** @param {import('./facts').Fact|undefined} fact */
 const isNumber = fact => !!fact && (fact.type & ~InputType.NUMBER) === 0;
 
@@ -2459,6 +2469,15 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {IntermediateInput} input
+     * @returns {boolean} true if this is text like ".0", which projects add to numbers to get decimals from "pick random"
+     */
+    isPointZero (input) {
+        const constant = this.constantOf(input);
+        return !!constant && /^\.0+$/.test(`${constant.inputs.value}`);
+    }
+
+    /**
      * Which representation an input naturally has.
      * @param {IntermediateInput} input
      * @returns {'n'|'b'|'s'|'v'}
@@ -2544,6 +2563,19 @@ class FunctionGenerator {
             const isNumberOrNaN = this.isAlways(target, InputType.NUMBER_OR_NAN);
             const known = isNumberOrNaN ? null : this.knownNumber(target);
             if (known) return known;
+            if (target.opcode === InputOpcode.OP_JOIN && this.isPointZero(target.inputs.right)) {
+                const left = target.inputs.left.opcode === InputOpcode.CAST_STRING ?
+                    target.inputs.left.inputs.target : target.inputs.left;
+                if (this.isAlways(left, InputType.NUMBER_OR_NAN)) {
+                    // The text of all other numbers already has a point, an exponent or letters, so it becomes 0.
+                    const number = this.temporary(F64);
+                    return [
+                        this.number(left), op.tee(number), op.f64(0), op.f64add, op.f64(0),
+                        op.get(number), op.f64trunc, op.get(number), op.f64eq,
+                        op.get(number), op.f64abs, op.f64(1e21), op.f64lt, op.i32and, op.select
+                    ];
+                }
+            }
             const code = isNumberOrNaN ? this.number(target) : (
                 target.opcode === InputOpcode.LIST_GET ? this.listGet(target, true) : this.value(target)
             );
@@ -2583,6 +2615,13 @@ class FunctionGenerator {
 
         case InputOpcode.OP_RANDOM: {
             if (!inputs.useInts && !inputs.useFloats) {
+                if (containsPoint(inputs.low) || containsPoint(inputs.high)) {
+                    // toType() would change constants, but this can run more than once.
+                    const [low, high] = [inputs.low, inputs.high].map(target => (
+                        new IntermediateInput(InputOpcode.CAST_NUMBER, InputType.NUMBER, {target})
+                    ));
+                    return [this.operands([[low, 'n'], [high, 'n']]), op.call(generator.use('pickRandomFloat'))];
+                }
                 return [this.operands([[inputs.low, 'v'], [inputs.high, 'v']]), op.call(generator.use('pickRandom'))];
             }
             const [low, high] = this.operands([[inputs.low, 'n'], [inputs.high, 'n']]);
@@ -2778,6 +2817,13 @@ class FunctionGenerator {
                         op.i64load(L.LETTER_SETS + 8), op.get(code), op.i64extendu, op.i64shru, op.i32wrap,
                         op.i32(1), op.i32and
                     ], [op.get(handle), op.get(code), op.call(generator.use('containsCode'))])
+                ];
+            }
+            // Something like "contains 1"
+            const character = other.opcode === InputOpcode.CONSTANT ? `${other.inputs.value}` : '';
+            if (/^[\0-@[-`{-\x7f]$/.test(character)) {
+                return [
+                    this.string(inputs.string), op.i32(character.charCodeAt(0)), op.call(generator.use('containsExactly'))
                 ];
             }
             const [string, part] = this.operands([[inputs.string, 's'], [inputs.contains, 's']]);

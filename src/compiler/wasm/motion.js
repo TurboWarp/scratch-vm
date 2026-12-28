@@ -763,6 +763,11 @@ class Motion {
      */
     prepareSilent (target, address) {
         const {I32} = this.store;
+        if (!target.getCustomState('Scratch.looks')) {
+            // Most clones never have a bubble. setCustomState() notices the first one.
+            I32[(address + L.TARGET_IS_SILENT) >>> 2] = 1;
+            return true;
+        }
         const state = this.runtime.ext_scratch3_looks._getBubbleState(target);
         let {text} = state;
         if (!this.watchedBubbles.has(state)) {

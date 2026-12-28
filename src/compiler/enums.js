@@ -223,6 +223,7 @@ const InputOpcode = {
     MOTION_X_GET: 'motion.x',
     MOTION_Y_GET: 'motion.y',
     MOTION_DIRECTION_GET: 'motion.direction',
+    MOTION_DIRECTION_TO: 'motion.directionTo',
 
     OP_ADD: 'op.add',
     OP_AND: 'op.and',

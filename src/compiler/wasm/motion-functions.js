@@ -698,6 +698,36 @@ const inputs = {
     [InputOpcode.LOOKS_COSTUME_NAME]: ({generator}) => [self, op.call(generator.use('costumeName'))]
 };
 
+inputs[InputOpcode.MOTION_DIRECTION_TO] = (func, {inputs: {x, y}}) => [
+    op.f64(90),
+    func.number(y), property(L.TARGET_Y), op.f64sub, func.number(x), property(L.TARGET_X), op.f64sub,
+    op.call(func.generator.js('atan2')), op.f64(180), op.f64mul, op.f64(Math.PI), op.f64div, op.f64sub
+];
+
+inputs[InputOpcode.SENSING_DISTANCE] = (func, {inputs: {target}}) => {
+    const {generator} = func;
+    if (generator.target.isStage) return op.f64(10000);
+    if (target.opcode !== InputOpcode.CONSTANT) return null;
+    const name = `${target.inputs.value}`;
+    let address = 0;
+    if (name === '_mouse_') {
+        generator.store.usesMouse = true;
+    } else {
+        address = generator.addressOfTarget(name);
+        // The blocks for the stage and for sprites that don't exist are never run often.
+        if (address === 0 || name === '_stage_') return null;
+    }
+    const distance = [[L.MOUSE_X, L.TARGET_X], [L.MOUSE_Y, L.TARGET_Y]].map(([mouse, coordinate]) => {
+        const difference = func.temporary(F64);
+        return [
+            property(coordinate),
+            address === 0 ? [op.i32(0), op.f64load(mouse)] : [op.i32(address), op.f64load(coordinate)],
+            op.f64sub, op.tee(difference), op.get(difference), op.f64mul
+        ];
+    });
+    return [distance, op.f64add, op.f64sqrt];
+};
+
 for (const opcode of Object.keys(OTHER_TARGET)) {
     inputs[opcode] = ({generator}, input) => {
         const {object} = input.inputs;
