@@ -737,7 +737,7 @@ const createImports = (store, generator) => {
         }
     }
     const env = createEnvironment(store, sites);
-    const imports = {env: {memory: store.memory}, js: {}, input: {}, stacked: {}, fallback: {}};
+    const imports = {env: {memory: store.memory}, js: {}, input: {}, stacked: {}, fallback: {}, resume: {}};
     for (const {module, callable} of generator.module.imports) {
         const {name} = callable;
         if (module === 'js') imports.js[name] = blocks.helpers[name].make(env);
@@ -787,8 +787,8 @@ const noteWrongGuesses = (store, guess, target) => {
 const MAX_VERSIONS = 4;
 
 /**
- * Make functions that run the versions of functions that don't depend on guesses. They are compiled when they are used
- * for the first time.
+ * Make functions that run the versions of functions that don't depend on guesses, or that can resume. They are compiled
+ * when they are used for the first time.
  * @param {Store} store
  * @param {any} sprite
  * @param {{entry: any, procedures: Record<string, any>}} scripts
@@ -836,6 +836,12 @@ const addFallbacks = (store, sprite, scripts, mainGenerator, mainImports) => {
     };
     for (const name of mainGenerator.frameLayouts.keys()) {
         mainImports.fallback[name] = makeFallback(name, mainGenerator.guesses.get(name), 1);
+        /** @type {Function|null} */
+        let resume = null;
+        mainImports.resume[name] = (...args) => {
+            if (resume === null) resume = compile(name, 1);
+            return resume(...args);
+        };
     }
 };
 

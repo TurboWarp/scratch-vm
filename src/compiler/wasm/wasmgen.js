@@ -40,6 +40,9 @@ const L = require('./layout');
  * resumed, see settle(). If it is wrong, the function saves its local variables like for a pause and lets another
  * version of itself go on, which was generated without such guesses. Both versions have the same places and save the
  * same things.
+ *
+ * Blocks that run without screen refresh usually only pause if they take very long. Being able to jump into the middle of
+ * loops makes them slower, so the normal version of these functions can't do that. Another version resumes them.
  */
 
 /** Something that can't be compiled to WebAssembly (but probably to JavaScript). */
@@ -466,7 +469,9 @@ class WasmGenerator {
             }
         });
         for (const [script, func] of generated) {
-            const generator = new FunctionGenerator(this, script, func, canGuess);
+            const {exits, pauses} = /** @type {import('./analysis').ScriptInfo} */ (this.analysis.scripts.get(script));
+            const canResume = only !== null || !script.isWarp || !exits || pauses;
+            const generator = new FunctionGenerator(this, script, func, canGuess, canResume);
             generator.generate();
             const layout = `${generator.places} ${generator.saved.map(i => i[0]).join()}`;
             if (generator.fallback) {
@@ -481,7 +486,7 @@ class WasmGenerator {
                 if (this.frameLayouts.get(func.name) !== layout) {
                     throw new Error(`wasm: versions of ${func.name} are different`);
                 }
-            } else if (generator.fallback) {
+            } else if (generator.fallback || !canResume) {
                 this.frameLayouts.set(func.name, layout);
             }
         }
@@ -606,12 +611,13 @@ class VariableState {
 }
 
 /**
- * Variables that are used as an index get another local variable with their value as an integer if it is one between
- * -MAX_INDEX and MAX_INDEX, and otherwise NO_INDEX. No list is long enough for the sum of up to MAX_INDEX_PARTS of these
- * with NO_INDEX in it to be the index of an item, so nothing has to be checked except for the length of the list.
+ * Variables that are used as an index get another local variable with their value as a 64 bit integer if it is one that
+ * fits into 32 bits, and otherwise NO_INDEX. No list is long enough for the sum of up to MAX_INDEX_PARTS of these with
+ * NO_INDEX in it to be the index of an item, so nothing has to be checked except for the length of the list.
  */
+const NO_INDEX = 2n ** 40n;
+/** Other parts of an index are used without NO_INDEX if they are certain to be between -MAX_INDEX and MAX_INDEX. */
 const MAX_INDEX = 2 ** 27;
-const NO_INDEX = -(2 ** 30);
 const MAX_INDEX_PARTS = 4;
 
 /** The bits of the 64 bit float 2 ** 63 */
@@ -730,10 +736,12 @@ class FunctionGenerator {
      * @param {any} script
      * @param {Func} func
      * @param {boolean} canGuess true to generate code that only works if variables contain what is expected
+     * @param {boolean} canResume false if this version of the function doesn't have to be able to resume
      */
-    constructor (generator, script, func, canGuess) {
+    constructor (generator, script, func, canGuess, canResume) {
         this.generator = generator;
         this.canGuess = canGuess;
+        this.canResume = canResume;
         /**
          * Another version of this function that always works. It is only generated when it is needed for the first time.
          * @type {import('./encoder').Callable|null}
@@ -1627,7 +1635,7 @@ class FunctionGenerator {
      * @returns {any} code
      */
     assemble (atoms, startPlace = -1, startCode = []) {
-        const resumable = atoms.filter(i => i.first !== -1);
+        const resumable = this.canResume ? atoms.filter(i => i.first !== -1) : [];
         if (resumable.length === 0) return atoms.map(i => i.code);
         if (startPlace === -1 && resumable.length === 1 && atoms[0] === resumable[0]) {
             return atoms.map(i => i.code);
@@ -1691,12 +1699,14 @@ class FunctionGenerator {
             first: place,
             last: place,
             code: [
-                op.get(this.place),
-                op.ifUnlikely(I32, [
-                    op.i32(0), op.set(this.place),
-                    this.reloadVariables(this.state, op.i32(place)),
-                    resume
-                ], start),
+                this.canResume ? [
+                    op.get(this.place),
+                    op.ifUnlikely(I32, [
+                        op.i32(0), op.set(this.place),
+                        this.reloadVariables(this.state, op.i32(place)),
+                        resume
+                    ], start)
+                ] : start,
                 op.tee(this.status),
                 op.ifUnlikely(VOID, [
                     special,
@@ -1752,7 +1762,7 @@ class FunctionGenerator {
         const {state, endOfA, endOfB} = this.merge(thenState, this.state);
         this.state = state;
 
-        const resumable = [...thenAtoms, ...elseAtoms].filter(i => i.first !== -1);
+        const resumable = this.canResume ? [...thenAtoms, ...elseAtoms].filter(i => i.first !== -1) : [];
         const thenCanResume = thenAtoms.some(i => i.first !== -1);
         const hasElse = elseAtoms.length > 0 || endOfB.length > 0;
         if (skip && resumable.length !== 0) {
@@ -3210,13 +3220,13 @@ class FunctionGenerator {
 
     /**
      * @param {string} key of a valid variable or of an argument
-     * @returns {any} code that updates the local variable for using it as an index. See MAX_INDEX
+     * @returns {any} code that updates the local variable for using it as an index. See NO_INDEX
      */
     updateIndex (key) {
         let local = this.indexLocals.get(key);
         if (typeof local === 'undefined') {
             local = this.freeIndexLocals.pop();
-            if (typeof local === 'undefined') local = this.func.local(I32);
+            if (typeof local === 'undefined') local = this.func.local(I64);
             this.indexLocals.set(key, local);
         }
         const base = factorlessKey(key);
@@ -3239,10 +3249,12 @@ class FunctionGenerator {
      * @returns {any} code that sets the local variable to the value, or NO_INDEX if it can't be an index
      */
     toIndex (value, local) {
+        const integer = this.temporary(I32);
         return [
-            value, TO_I32, op.tee(local), op.i32(NO_INDEX),
-            op.get(local), op.f64converts, value, op.f64eq,
-            op.get(local), op.i32(MAX_INDEX), op.i32add, op.i32(MAX_INDEX * 2), op.i32ltu, op.i32and,
+            value, TO_I32, op.tee(integer), op.i64extends, op.i64(NO_INDEX),
+            // Comparing floats would need a branch for NaN. The bits of the difference are only 0 if they are equal, also
+            // for -0.
+            op.get(integer), op.f64converts, value, op.f64sub, op.i64reinterpret, op.i64eqz,
             op.select, op.set(local)
         ];
     }
@@ -3405,7 +3417,7 @@ class FunctionGenerator {
             if (++parts > MAX_INDEX_PARTS) return null;
             const {opcode, inputs} = input;
             const {low, high} = this.indexFact(input);
-            if (low >= -MAX_INDEX && high <= MAX_INDEX) return this.integerCode(input);
+            if (low >= -MAX_INDEX && high <= MAX_INDEX) return [this.integerCode(input), op.i64extends];
             switch (opcode) {
             case InputOpcode.CAST_NUMBER:
                 parts--;
@@ -3416,7 +3428,7 @@ class FunctionGenerator {
                 const isSubtraction = opcode === InputOpcode.OP_SUBTRACT;
                 const left = visit(inputs.left, isNegative);
                 const right = left && visit(inputs.right, isNegative !== isSubtraction);
-                return right && [left, right, isSubtraction ? op.i32sub : op.i32add];
+                return right && [left, right, isSubtraction ? op.i64sub : op.i64add];
             }
             case InputOpcode.VAR_GET:
             case InputOpcode.PROCEDURE_ARGUMENT: {
@@ -3462,7 +3474,7 @@ class FunctionGenerator {
                 uncertain++;
                 if (isNegative) isSubtracted = true;
                 before.push(bits.prepare);
-                return [bits.isQuick, op.ifLikely(I32, bits.bits, op.i32(NO_INDEX))];
+                return [bits.isQuick, op.ifLikely(I64, [bits.bits, op.i64extendu], op.i64(NO_INDEX))];
             }
             }
             return null;
@@ -3473,7 +3485,7 @@ class FunctionGenerator {
             this.state = oldState;
             return null;
         }
-        return [before, code, op.i32(1), op.i32sub];
+        return [before, code, op.i64(1n), op.i64sub];
     }
 
     /**
@@ -3578,13 +3590,14 @@ class FunctionGenerator {
             return [list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))];
         }
         const {length, prepare} = this.listLocals(variable);
+        const wide = this.temporary(I64);
         const limit = [op.get(length), extra ? [op.i32(extra), op.i32add] : []];
         const otherwise = integer ? op.i32(-1) : this.isolated(() => [
             list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))
         ]);
         return [
-            integer ? integer.code : [quick, op.set(at)], prepare,
-            integer ? integer.isInside(limit) : [op.get(at), limit, op.i32ltu],
+            integer ? integer.code : [quick, op.tee(wide), op.i32wrap, op.set(at)], prepare,
+            integer ? integer.isInside(limit) : [op.get(wide), limit, op.i64extendu, op.i64ltu],
             op.ifLikely(I32, op.get(at), otherwise)
         ];
     }
@@ -3734,11 +3747,12 @@ class FunctionGenerator {
         const quick = this.quickIndex(indexInput);
         if (quick) {
             const {data, length, prepare} = this.listLocals(inputs.list);
+            const wide = this.temporary(I64);
             return [
-                quick, op.set(at), prepare,
-                op.get(at), op.get(length), op.i32ltu,
+                quick, op.set(wide), prepare,
+                op.get(wide), op.get(length), op.i64extendu, op.i64ltu,
                 op.ifLikely(F64, [
-                    load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
+                    load([op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add])
                 ], this.isolated(() => [
                     list.pointer, this.value(indexInput), op.call(this.generator.use(slow))
                 ]))
@@ -4337,12 +4351,13 @@ class FunctionGenerator {
             if (quick) {
                 const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 const {data, length, prepare} = this.listLocals(inputs.list);
+                const wide = this.temporary(I64);
                 return [
-                    quick, op.set(at), value, op.set(item), prepare,
-                    op.get(at), op.get(length), op.i32ltu,
+                    quick, op.set(wide), value, op.set(item), prepare,
+                    op.get(wide), op.get(length), op.i64extendu, op.i64ltu,
                     op.ifLikely(VOID, [
                         this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
-                        op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
+                        op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
                     ]))
@@ -4911,12 +4926,14 @@ class FunctionGenerator {
             ]));
         }
 
-        const resume = this.reloadVariables(header, placeCode);
+        const resume = this.canResume ? this.reloadVariables(header, placeCode) : [];
         this.before.push({
             first: firstPlace ? firstPlace.first : place,
             last: place,
             code: [
-                firstPlace ? [] : [op.get(this.place), op.if(VOID, [op.i32(0), op.set(this.place), resume])],
+                firstPlace || !this.canResume ? [] : [
+                    op.get(this.place), op.if(VOID, [op.i32(0), op.set(this.place), resume])
+                ],
                 op.block(end, VOID,
                     op.loop(label, VOID,
                         // Blocks that just resumed from a promise go to the end of this without pausing again
@@ -5104,12 +5121,15 @@ class FunctionGenerator {
         this.func.code = [
             this.budget === -1 ? [] : [op.i32(this.generator.store.loopBudget), op.set(this.budget)],
             op.get(1),
-            op.if(VOID, [
+            this.canResume ? op.if(VOID, [
                 op.i32(0), op.i32(0), op.i32load(L.SP), op.i32(size), op.i32sub, op.tee(pointer), op.i32store(L.SP),
                 op.get(pointer), op.i32load(), op.set(this.place),
                 this.canBeIdle ? [op.get(this.place), op.set(this.resumedAt)] : [],
                 load,
                 this.loadVariables(variables)
+            ]) : op.ifUnlikely(VOID, [
+                op.get(0), op.i32(1), this.script.arguments.map(() => op.f64(0)),
+                op.call(this.generator.module.import('resume', this.func.name, this.func.params, this.func.results)), op.return
             ]),
             this.canBeIdle ? [op.get(1), op.i32eqz, op.set(this.busy)] : [],
             op.block(this.exitLabel, VOID, start, body, op.unreachable),

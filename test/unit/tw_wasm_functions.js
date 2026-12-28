@@ -196,6 +196,16 @@ test('listFind', () => {
     }
     find([], 1);
     find([], 'a');
+    for (let length = 1; length < 24; length++) {
+        const numbers = Array.from({length}, (_, i) => i - 5);
+        for (let i = 0; i < length; i++) {
+            find(numbers, numbers[i]);
+            find(numbers.map((value, j) => (i === j ? `${value}.0` : value)), numbers[i]);
+            find(numbers.map((value, j) => (i === j ? 'x' : value)), numbers[length - 1]);
+        }
+        find(numbers, 100);
+        find([...numbers, '1e2', 100], 100);
+    }
 });
 
 test('itemToNumber', t => {
