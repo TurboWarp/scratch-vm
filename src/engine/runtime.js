@@ -237,6 +237,19 @@ class Runtime extends EventEmitter {
          */
         this._lastRestartedIndex = -1;
 
+        /**
+         * Changes when scripts were started or stopped, and when a script with Thread.isAtStart ran for the first time.
+         * See broadcast().
+         * @type {number}
+         */
+        this.scriptChanges = 0;
+
+        /**
+         * Messages, and scriptChanges after they were sent the last time
+         * @type {Map<string, number>}
+         */
+        this._sentMessages = new Map();
+
         /** @type {!Sequencer} */
         this.sequencer = new Sequencer(this);
 
@@ -2066,6 +2079,7 @@ class Runtime extends EventEmitter {
     _stopThread (thread) {
         // Mark the thread for later removal
         thread.isKilled = true;
+        this.scriptChanges++;
         if (this.wasmStore) this.wasmStore.noteEvent();
         // Inform sequencer to stop executing that thread.
         this.sequencer.retireThread(thread);
@@ -2240,6 +2254,7 @@ class Runtime extends EventEmitter {
             // No known hat with this opcode.
             return;
         }
+        this.scriptChanges++;
         const instance = this;
         const newThreads = [];
         // Look up metadata for the relevant hat.
@@ -2313,6 +2328,26 @@ class Runtime extends EventEmitter {
 
 
     /**
+     * Start everything that receives a message. For blocks that don't wait for these scripts.
+     * @param {string} message
+     */
+    broadcast (message) {
+        // Sometimes hundreds of clones send the same message before the scripts that receive it can run. Those are all
+        // still at their start then, so there is no need to restart them.
+        if (this.wasmStore) this.wasmStore.scheduler.noteStarted();
+        if (this._sentMessages.get(message) === this.scriptChanges) return;
+        const before = this.scriptChanges;
+        const threads = this.startHats('event_whenbroadcastreceived', {BROADCAST_OPTION: message});
+        // Extensions can replace startHats() to do something for each message, or how threads run.
+        if (this.startHats !== Runtime.prototype.startHats || !this.sequencer._canUseScheduler()) return;
+        for (const thread of threads) thread.isAtStart = true;
+        // Scripts that receive other messages are still at their start as well if nothing else happened.
+        if (this.scriptChanges === before + 1) this.scriptChanges = before;
+        if (this._sentMessages.size > 1000) this._sentMessages.clear();
+        this._sentMessages.set(message, this.scriptChanges);
+    }
+
+    /**
      * Dispose all targets. Return to clean state.
      */
     dispose () {
@@ -2374,6 +2409,7 @@ class Runtime extends EventEmitter {
      * @param {Target} target target to add
      */
     addTarget (target) {
+        this.scriptChanges++;
         this.targets.push(target);
         this.executableTargets.push(target);
         if (target.isStage && !this._stageTarget) {
@@ -2462,6 +2498,7 @@ class Runtime extends EventEmitter {
      * @param {!Target} disposingTarget Target to dispose of.
      */
     disposeTarget (disposingTarget) {
+        this.scriptChanges++;
         const {targets} = this;
         const index = targets.indexOf(disposingTarget);
         if (index !== -1) {
@@ -2540,6 +2577,7 @@ class Runtime extends EventEmitter {
      * Stop "everything."
      */
     stopAll () {
+        this.scriptChanges++;
         // Emit stop event to allow blocks to clean up any state.
         this.emit(Runtime.PROJECT_STOP_ALL);
 

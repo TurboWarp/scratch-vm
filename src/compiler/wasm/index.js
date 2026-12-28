@@ -63,7 +63,7 @@ const isSupported = () => {
                 68, 0, 0, 0, 0, 0, 0, 0, 0, 252, 2, 26, 11
             ]));
             // The JavaScript around it is generated too, and a page can allow only WebAssembly.
-            supported = module instanceof WebAssembly.Module && new Function('return true')();
+            supported = Boolean(module) && new Function('return true')();
         } catch (e) {
             // ignore
         }
