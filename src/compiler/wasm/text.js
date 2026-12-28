@@ -1,7 +1,7 @@
 // @ts-check
 
 const {I32, I64, F64, VOID, Label, op} = require('./encoder');
-const {highWord, lowWord, stringEntry, storeArg} = require('./values');
+const {highWord, lowWord, boxString, stringEntry, storeArg, EMPTY} = require('./values');
 const L = require('./layout');
 
 /** @typedef {import('./encoder').Func} Func */
@@ -118,6 +118,48 @@ const halfOfLastBit = x => [
 
 /** @param {number} x local variable */
 const isPowerOf2 = x => [op.get(x), op.i64reinterpret, op.i64(0xfffffffffffffn), op.i64and, op.i64eqz];
+
+// Parts of appendText and appendCode. Their first parameter is a value, their last one the handle of a string that only
+// that value uses, if it is the same.
+const isOwned = [
+    highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq, lowWord(op.get(0)), op.get(2), op.i32eq, op.i32and
+];
+
+/**
+ * @param {number} entry local variable for the entry of the string
+ * @param {number} end local variable for the end of its characters
+ * @param {number} limit local variable for the end of the space after it
+ * @param {Label} fail Goes there if there is no space after it or if JavaScript has the string too.
+ */
+const findEnd = (entry, end, limit, fail) => [
+    entryOf(2), op.tee(entry), op.i32load(L.STRING_FLAGS), op.i32(L.STRING_IN_JS), op.i32and, op.brIf(fail),
+    op.get(entry), op.i32load(L.STRING_CHARS),
+    op.get(entry), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
+    // Another string might have used the space
+    op.get(entry), op.i32load(L.STRING_BUFFER), op.tee(limit),
+    op.if(VOID, [
+        op.get(limit), op.i32load(L.BUFFER_USED), op.get(end), op.i32ne, op.brIf(fail),
+        op.get(limit), op.i32load(L.BUFFER_LIMIT), op.set(limit)
+    ], [
+        op.i32(0), op.i32load(L.TEXT_TOP), op.get(end), op.i32ne, op.brIf(fail),
+        op.i32(0), op.i32load(L.TEXT_END), op.set(limit)
+    ])
+];
+
+/**
+ * @param {number} entry local variable from findEnd
+ * @param {number} newEnd local variable
+ * @param {any} added code that leaves how many characters were added
+ */
+const moveEnd = (entry, newEnd, added) => [
+    op.get(entry), op.get(entry), op.i32load(L.STRING_LENGTH), added, op.i32add, op.i32store(L.STRING_LENGTH),
+    // It might have been converted to a number.
+    op.get(entry), op.i32(0), op.i32store(L.STRING_FLAGS),
+    op.get(entry), op.i32load(L.STRING_BUFFER),
+    op.if(VOID, [
+        op.get(entry), op.i32load(L.STRING_BUFFER), op.get(newEnd), op.i32store(L.BUFFER_USED)
+    ], [op.i32(0), op.get(newEnd), op.i32store(L.TEXT_TOP)])
+];
 
 /** @type {Record<string, {params: number[], results: number[], make: (m: any, f: Func) => any}>} */
 const functions = {
@@ -936,6 +978,67 @@ const functions = {
                 op.get(1), op.get(start), op.i32sub, op.i32(1), op.i32shru, op.call(m.use('newString')), op.set(result),
                 entryOf(result), op.get(buffer), op.i32store(L.STRING_BUFFER),
                 op.get(result)
+            ];
+        }
+    },
+
+    // appendText and appendCode are for blocks like "set x to (join x letter)". The result is always a string that nothing
+    // else uses yet. If the last parameter is the handle that the last call returned, nothing else uses that one either.
+    // Then it gets longer instead of making another string. See FunctionGenerator.append in wasmgen.js.
+
+    // (value, value, handle) -> handle
+    appendText: {
+        params: [F64, F64, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            const other = f.local(I32);
+            const length = f.local(I32);
+            const end = f.local(I32);
+            const newEnd = f.local(I32);
+            const limit = f.local(I32);
+            const join = new Label();
+            return [
+                op.block(join, VOID,
+                    isOwned, op.i32eqz, op.brIf(join),
+                    highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32ne, op.brIf(join),
+                    stringEntry(lowWord(op.get(1))), op.tee(other), op.i32load(L.STRING_CHARS), op.i32eqz, op.brIf(join),
+                    op.get(other), op.i32load(L.STRING_LENGTH), op.tee(length), op.i32(MAX_COPIED), op.i32gtu, op.brIf(join),
+                    findEnd(entry, end, limit, join),
+                    op.get(end), op.get(length), op.i32(1), op.i32shl, op.i32add, op.tee(newEnd),
+                    op.i32(8), op.i32add, op.get(limit), op.i32gtu, op.brIf(join),
+                    op.get(end), op.get(other), op.i32load(L.STRING_CHARS), op.get(length), op.call(m.use('copyText')), op.drop,
+                    moveEnd(entry, newEnd, op.get(length)),
+                    op.get(2), op.return
+                ),
+                op.get(0), op.get(1), op.call(m.use('join2'))
+            ];
+        }
+    },
+
+    // (value, character code or -1, handle) -> handle
+    appendCode: {
+        params: [F64, I32, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            const end = f.local(I32);
+            const newEnd = f.local(I32);
+            const limit = f.local(I32);
+            const join = new Label();
+            return [
+                op.block(join, VOID,
+                    isOwned, op.i32eqz, op.brIf(join),
+                    op.get(1), op.i32(-1), op.i32eq, op.brIfUnlikely(join),
+                    findEnd(entry, end, limit, join),
+                    op.get(end), op.i32(2), op.i32add, op.tee(newEnd),
+                    op.i32(8), op.i32add, op.get(limit), op.i32gtu, op.brIf(join),
+                    op.get(end), op.get(1), op.i32store16(),
+                    moveEnd(entry, newEnd, op.i32(1)),
+                    op.get(2), op.return
+                ),
+                op.get(0),
+                op.get(1), op.i32(-1), op.i32eq,
+                op.if(F64, EMPTY, boxString([op.get(1), op.call(m.use('character'))])),
+                op.call(m.use('join2'))
             ];
         }
     },

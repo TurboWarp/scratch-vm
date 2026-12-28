@@ -218,6 +218,8 @@ module.exports = {
      * blocks in text-uses.js.
      */
     STRING_IS_NUMBER: 8,
+    /** JavaScript has this string too (store.strings), so its characters must not change */
+    STRING_IN_JS: 16,
 
     // The first string table entry of a range of unused handles
     /** i32 */

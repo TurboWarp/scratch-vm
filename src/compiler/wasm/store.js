@@ -592,7 +592,7 @@ class Store {
         U32[entry + (L.STRING_LENGTH >>> 2)] = length;
         U32[entry + (L.STRING_CHARS >>> 2)] = 0;
         U32[entry + (L.STRING_BUFFER >>> 2)] = 0;
-        U32[entry + (L.STRING_FLAGS >>> 2)] = 0;
+        U32[entry + (L.STRING_FLAGS >>> 2)] = L.STRING_IN_JS;
     }
 
     /**
@@ -618,6 +618,7 @@ class Store {
         if (string !== null) return string;
         const entry = (this.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
         this.handlesInJS.push(handle);
+        this.U32[entry + (L.STRING_FLAGS >>> 2)] |= L.STRING_IN_JS;
         return (this.strings[handle] = this.text.read(
             this.U32[entry + (L.STRING_CHARS >>> 2)],
             this.U32[entry + (L.STRING_LENGTH >>> 2)]
