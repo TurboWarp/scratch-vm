@@ -160,6 +160,20 @@ const isNumber = (blocks, input) => {
 };
 
 /**
+ * @param {Record<string, any>} blocks
+ * @param {any} block
+ * @returns {boolean} true if an input is text like "random", except for the index of an item
+ */
+const hasRandomText = (blocks, {opcode, inputs}) => {
+    for (const name in inputs) {
+        if (name === 'INDEX' && opcode.startsWith('data_')) continue;
+        const text = blocks[inputs[name].block];
+        if (text && text.opcode === 'text' && RANDOM.test(text.fields.TEXT.value)) return true;
+    }
+    return false;
+};
+
+/**
  * @param {any} target
  * @param {any} runtime
  * @returns {Flow}
@@ -255,13 +269,7 @@ const analyze = (target, runtime) => {
         const block = blocks[id];
         const {opcode, inputs} = block;
         if (opcode !== 'procedures_call') addUsed(inputs);
-        for (const name in inputs) {
-            const text = blocks[inputs[name].block];
-            if (
-                text && text.opcode === 'text' && RANDOM.test(text.fields.TEXT.value) &&
-                !(name === 'INDEX' && opcode.startsWith('data_'))
-            ) flow.hasRandom = true;
-        }
+        if (hasRandomText(blocks, block)) flow.hasRandom = true;
         switch (opcode) {
         case 'data_setvariableto':
             addSource(variableUse(nameOf(block.fields.VARIABLE)), inputs.VALUE);
