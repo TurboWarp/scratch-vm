@@ -160,6 +160,7 @@ const StackOpcode = {
     MOTION_Y_SET: 'motion.setY',
     MOTION_Y_CHANGE: 'motion.changeY',
     MOTION_XY_SET: 'motion.setXY',
+    MOTION_GLIDE: 'motion.glide',
     MOTION_IF_ON_EDGE_BOUNCE: 'motion.ifOnEdgeBounce',
     MOTION_STEP: 'motion.step',
     MOTION_ROTATION_STYLE_SET: 'motion.setRotationStyle',
@@ -224,6 +225,8 @@ const InputOpcode = {
     MOTION_Y_GET: 'motion.y',
     MOTION_DIRECTION_GET: 'motion.direction',
     MOTION_DIRECTION_TO: 'motion.directionTo',
+    MOTION_RANDOM_X: 'motion.randomX',
+    MOTION_RANDOM_Y: 'motion.randomY',
 
     OP_ADD: 'op.add',
     OP_AND: 'op.and',

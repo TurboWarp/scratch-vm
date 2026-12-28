@@ -236,12 +236,27 @@ class ScriptTreeGenerator {
                 y: new IntermediateInput(InputOpcode.SENSING_MOUSE_Y, InputType.NUMBER)
             };
         }
+        if (name === '_random_' && inputName === 'TO') {
+            return {
+                x: new IntermediateInput(InputOpcode.MOTION_RANDOM_X, InputType.NUMBER),
+                y: new IntermediateInput(InputOpcode.MOTION_RANDOM_Y, InputType.NUMBER)
+            };
+        }
+        // "point towards random direction" doesn't use a position.
         if (name === '_random_' || !this.runtime.getSpriteTargetByName(name)) return null;
         const object = this.createConstantInput(name, true).toType(InputType.STRING);
         return {
             x: new IntermediateInput(InputOpcode.SENSING_OF_POS_X, InputType.NUMBER, {object}),
             y: new IntermediateInput(InputOpcode.SENSING_OF_POS_Y, InputType.NUMBER, {object})
         };
+    }
+
+    /**
+     * @returns {boolean} Whether to compile blocks that glide. Always false for JavaScript.
+     * @private
+     */
+    canGlide () {
+        return this.runtime.compilerOptions.wasm && !this.runtime.wasmHasForeignCode && !this.target.isStage;
     }
 
     /**
@@ -950,6 +965,21 @@ class ScriptTreeGenerator {
                 });
             }
             return this.descendCompatLayerStack(block);
+        }
+        case 'motion_glidesecstoxy':
+            if (!this.canGlide()) return this.descendCompatLayerStack(block);
+            return new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
+                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
+                x: this.descendInputOfBlock(block, 'X').toType(InputType.NUMBER),
+                y: this.descendInputOfBlock(block, 'Y').toType(InputType.NUMBER)
+            }, true);
+        case 'motion_glideto': {
+            const position = this.canGlide() ? this.knownPosition(block, 'TO') : null;
+            if (!position) return this.descendCompatLayerStack(block);
+            return new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
+                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
+                ...position
+            }, true);
         }
         case 'motion_gotoxy':
             return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, {

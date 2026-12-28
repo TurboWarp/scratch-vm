@@ -66,6 +66,8 @@ const UNCHANGING_BLOCKS = new Set([
 /** Inputs that can have another value each time without anything else happening */
 const CHANGING_INPUTS = new Set([
     InputOpcode.OP_RANDOM,
+    InputOpcode.MOTION_RANDOM_X,
+    InputOpcode.MOTION_RANDOM_Y,
     InputOpcode.PROCEDURE_CALL,
     InputOpcode.COMPATIBILITY_LAYER,
     InputOpcode.ADDON_CALL,
@@ -364,6 +366,7 @@ class Analysis {
             break;
         case StackOpcode.CONTROL_WAIT:
         case StackOpcode.CONTROL_WAIT_UNTIL:
+        case StackOpcode.MOTION_GLIDE:
         case StackOpcode.HAT_EDGE:
         case StackOpcode.HAT_PREDICATE:
             result.pauses = true;

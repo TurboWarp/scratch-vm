@@ -698,6 +698,17 @@ const inputs = {
     [InputOpcode.LOOKS_COSTUME_NAME]: ({generator}) => [self, op.call(generator.use('costumeName'))]
 };
 
+// See getTargetXY() in scratch3_motion
+for (const [opcode, size] of [
+    [InputOpcode.MOTION_RANDOM_X, L.STAGE_WIDTH],
+    [InputOpcode.MOTION_RANDOM_Y, L.STAGE_HEIGHT]
+]) {
+    inputs[opcode] = ({generator}) => [
+        op.i32(0), op.f64load(size), op.call(generator.use('random')), op.f64(0.5), op.f64sub, op.f64mul,
+        op.call(generator.use('round'))
+    ];
+}
+
 inputs[InputOpcode.MOTION_DIRECTION_TO] = (func, {inputs: {x, y}}) => [
     op.f64(90),
     func.number(y), property(L.TARGET_Y), op.f64sub, func.number(x), property(L.TARGET_X), op.f64sub,

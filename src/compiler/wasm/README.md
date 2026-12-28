@@ -211,6 +211,7 @@ Projects do the same with both. These are the only known differences:
 - If an input deletes all items of a list that the same block uses, the block uses the list as it is after that.
   JavaScript already has the old array.
 - The duration of "wait" can be a custom block that waits too. In JavaScript that is an error.
+- If a sprite is deleted while another one glides to it, the other one finishes gliding. In JavaScript it stops there.
 - Each script counts by itself how often it checks whether it is stuck, so the warp timer can stop it a few iterations
   earlier or later. A loop that only deletes items from a list is done at once and never checks it.
 - `Math.random()` is called 64 times at once, unless something replaced it.

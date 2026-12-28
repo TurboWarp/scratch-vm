@@ -328,6 +328,10 @@ class JSGenerator {
             const angle = `Math.atan2(${this.descendInput(node.y)} - target.y, ${this.descendInput(node.x)} - target.x)`;
             return `(90 - ((${angle} * 180) / Math.PI))`;
         }
+        case InputOpcode.MOTION_RANDOM_X:
+            return 'Math.round(runtime.stageWidth * (Math.random() - 0.5))';
+        case InputOpcode.MOTION_RANDOM_Y:
+            return 'Math.round(runtime.stageHeight * (Math.random() - 0.5))';
         case InputOpcode.MOTION_DIRECTION_GET:
             return 'target.direction';
         case InputOpcode.MOTION_X_GET:
@@ -894,6 +898,27 @@ class JSGenerator {
         case StackOpcode.MOTION_ROTATION_STYLE_SET:
             this.source += `target.setRotationStyle("${sanitize(node.style)}");\n`;
             break;
+        case StackOpcode.MOTION_GLIDE: {
+            const [duration, x, y, start, startX, startY, elapsed] = Array.from(
+                {length: 7},
+                () => this.localVariables.next()
+            );
+            this.source += `var ${duration} = ${this.descendInput(node.seconds)} * 1000;\n`;
+            this.source += `var ${x} = ${this.descendInput(node.x)}, ${y} = ${this.descendInput(node.y)};\n`;
+            this.source += `if (${duration} > 0) {\n`;
+            this.source += `var ${start} = Date.now(), ${startX} = target.x, ${startY} = target.y, ${elapsed};\n`;
+            this.yieldStuckOrNotWarp();
+            // glide() finds out the position again each time, which only makes a difference for the next random numbers.
+            const wasteRandom = node.x.opcode === InputOpcode.MOTION_RANDOM_X ? 'Math.random(), Math.random(), ' : '';
+            this.source += `while ((${wasteRandom}${elapsed} = Date.now() - ${start}) < ${duration}) {\n`;
+            const move = (from, to) => `${from} + ((${elapsed} / ${duration}) * (${to} - ${from}))`;
+            this.source += `target.setXY(${move(startX, x)}, ${move(startY, y)});\n`;
+            this.yieldStuckOrNotWarp();
+            this.source += '}\n';
+            this.source += '}\n';
+            this.source += `target.setXY(${x}, ${y});\n`;
+            break;
+        }
         case StackOpcode.MOTION_X_SET: // fallthrough
         case StackOpcode.MOTION_Y_SET: // fallthrough
         case StackOpcode.MOTION_XY_SET: {

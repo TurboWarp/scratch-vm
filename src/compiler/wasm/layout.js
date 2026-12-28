@@ -160,6 +160,9 @@ module.exports = {
     TOUCHING_SHAPE: 2756,
     /** i32: another number after anything visible changed in scratch-render, never 0 */
     TOUCHING_STATE: 2760,
+    /** f64: runtime.stageWidth and runtime.stageHeight */
+    STAGE_WIDTH: 2768,
+    STAGE_HEIGHT: 2776,
     /** f64[RANDOM_COUNT] */
     RANDOM_NUMBERS: 3072,
     RANDOM_COUNT: 64,
