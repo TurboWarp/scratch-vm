@@ -4,19 +4,18 @@
  */
 const copyPlain = original => {
     if (Object.getPrototypeOf(original) !== Object.prototype) return null;
-    const copy = {};
-    for (const key of Object.keys(original)) {
+    // Browsers can do this for all properties at once.
+    const copy = {...original};
+    for (const key in copy) {
         if (key === 'toJSON' || key === '__proto__') return null;
-        let value = original[key];
+        const value = copy[key];
         if (typeof value === 'object') {
-            value = value === null ? null : copyPlain(value);
-            if (value === null) return null;
+            if (value === null || (copy[key] = copyPlain(value)) === null) return null;
         } else if (typeof value === 'number') {
             if (!Number.isFinite(value) || Object.is(value, -0)) return null;
         } else if (typeof value !== 'string' && typeof value !== 'boolean') {
             return null;
         }
-        copy[key] = value;
     }
     return copy;
 };

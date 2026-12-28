@@ -18,6 +18,9 @@ class Scratch3SoundBlocks {
 
         this.waitingSounds = Object.create(null);
 
+        /** Whether there ever was anything in there. This matters for projects that delete many clones. */
+        this.hasWaitingSounds = false;
+
         // Clear sound effects on green flag and stop button events.
         this.stopAllSounds = this.stopAllSounds.bind(this);
         this._stopWaitingSoundsForTarget = this._stopWaitingSoundsForTarget.bind(this);
@@ -190,6 +193,7 @@ class Scratch3SoundBlocks {
     }
 
     _addWaitingSound (targetId, soundId) {
+        this.hasWaitingSounds = true;
         if (!this.waitingSounds[targetId]) {
             this.waitingSounds[targetId] = new Set();
         }
@@ -255,7 +259,7 @@ class Scratch3SoundBlocks {
     }
 
     _stopWaitingSoundsForTarget (target) {
-        if (target.sprite.soundBank) {
+        if (this.hasWaitingSounds && target.sprite.soundBank) {
             if (this.waitingSounds[target.id]) {
                 for (const soundId of this.waitingSounds[target.id].values()) {
                     target.sprite.soundBank.stop(target, soundId);
