@@ -879,3 +879,110 @@ test('touching the edge', async () => {
         helpers.touchingEdgeSlow = touchingEdgeSlow;
     }
 });
+
+test('touching sprites when only the drawable is visible or hidden', async () => {
+    const {helpers} = require('../../src/compiler/wasm/blocks');
+    const {touchingSpriteSlow} = helpers;
+    let slow = 0;
+    helpers.touchingSpriteSlow = {
+        ...touchingSpriteSlow,
+        make: env => {
+            const isTouching = touchingSpriteSlow.make(env);
+            return (...args) => {
+                slow++;
+                return isTouching(...args);
+            };
+        }
+    };
+
+    class TouchingRenderer extends TestRenderer {
+        createDrawable () {
+            const id = super.createDrawable();
+            this._allDrawables[id]._visible = true;
+            return id;
+        }
+        hasNormalTouching () {
+            return true;
+        }
+        getTouchingRange () {
+            return [0, Infinity];
+        }
+        updateDrawableVisible (id, visible) {
+            const drawable = this._allDrawables[id];
+            if (drawable._visible === visible) return;
+            drawable._visible = visible;
+            if (drawable.fenceReachListener) drawable.fenceReachListener.onVisibleChanged();
+        }
+        updateDrawablePosition (id, position) {
+            this._allDrawables[id].setPosition(...position);
+        }
+        // Costumes are 40 pixels wide.
+        isTouchingDrawables (id, candidates) {
+            const drawable = this._allDrawables[id];
+            return drawable._visible && candidates.some(i => {
+                const other = this._allDrawables[i];
+                return other._visible && Math.abs(other._position[0] - drawable._position[0]) < 40;
+            });
+        }
+    }
+
+    const QUESTIONS = 100;
+    const run = async wasm => {
+        slow = 0;
+        const vm = new VM();
+        const {runtime} = vm;
+        const renderer = new TouchingRenderer();
+        vm.attachRenderer(renderer);
+        vm.setCompilerOptions({wasm});
+        const touching = block('sensing_touchingobject', {TOUCHINGOBJECTMENU: 'Sprite2'});
+        await vm.loadProject(project([{variables: {touching: '', count: 0}}, {scripts: [
+            [flag(), block('control_forever', {SUBSTACK: [
+                setVariable('touching', touching),
+                // Scripts that change nothing only run once per frame.
+                block('data_changevariableby', {VALUE: 1}, {VARIABLE: 'count'})
+            ]})]
+        ]}, {scripts: []}]));
+        Object.assign(renderer._allSkins[0], {size: [40, 40], rotationCenter: [20, 20]});
+        const [stage, asker, other] = runtime.targets;
+        for (const target of [asker, other]) {
+            target.sprite.costumes = [{...target.sprite.costumes[0], skinId: 0}];
+            target.updateAllDrawableProperties();
+        }
+        vm.greenFlag();
+        const results = [];
+        // Ask so many times that WebAssembly remembers something again before the next change.
+        runtime.sequencer.passLimit = QUESTIONS;
+        runtime.currentStepTime = Infinity;
+        const step = change => {
+            if (change) change();
+            runtime._step();
+            results.push(stage.lookupVariableByNameAndType('touching', '').value);
+        };
+        other.setXY(10, 0);
+        step();
+        for (const target of [other, asker]) {
+            const showDrawable = visible => renderer.updateDrawableVisible(target.drawableID, visible);
+            // Extensions can do all of this. Only what the drawable is makes a difference.
+            step(() => {
+                target.visible = false;
+            });
+            step(() => target.setVisible(false));
+            step(() => showDrawable(true));
+            step(() => target.setVisible(true));
+            step(() => showDrawable(false));
+            step(() => showDrawable(true));
+        }
+        step(() => other.setXY(200, 0));
+        return results;
+    };
+    try {
+        const expected = await run(false);
+        const changes = [true, false, true, true, false, true];
+        assert.deepStrictEqual(expected, [true, ...changes, ...changes, false]);
+        assert.deepStrictEqual(await run(true), expected);
+        // It has to know some answers without JavaScript, or this doesn't test anything.
+        assert.ok(slow > 0 && slow < (expected.length - 2) * QUESTIONS, `${slow} questions`);
+    } finally {
+        helpers.touchingSpriteSlow = touchingSpriteSlow;
+    }
+});
