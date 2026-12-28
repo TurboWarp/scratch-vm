@@ -638,6 +638,7 @@ const helpers = {
     acos: {params: 'f', result: 'f', make: () => Math.acos},
     atan: {params: 'f', result: 'f', make: () => Math.atan},
     atan2: {params: 'ff', result: 'f', make: () => Math.atan2},
+    now: {params: '', result: 'f', make: () => () => Date.now()},
     exp: {params: 'f', result: 'f', make: () => Math.exp},
     log: {params: 'f', result: 'f', make: () => Math.log},
     pow: {params: 'ff', result: 'f', make: () => Math.pow},

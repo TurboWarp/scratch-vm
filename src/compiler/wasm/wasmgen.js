@@ -4457,6 +4457,8 @@ class FunctionGenerator {
             this.waitLoop(() => [now, op.get(start), op.f64sub, op.get(duration), op.f64lt], sleep);
             return [];
         }
+        case StackOpcode.MOTION_GLIDE:
+            return this.glide(inputs);
         case StackOpcode.CONTROL_WAIT_UNTIL:
             this.waitLoop(
                 () => [this.boolean(inputs.condition), op.i32eqz],
@@ -5306,6 +5308,48 @@ class FunctionGenerator {
             ]
         });
         this.state = exitState;
+    }
+
+    /**
+     * Move a sprite to another place a bit further each frame. Unlike "wait", this doesn't use the time when the frame
+     * started. See glide() in scratch3_motion.
+     * @param {any} inputs
+     * @returns {any} code to run at the end
+     */
+    glide ({seconds, x, y}) {
+        const {generator} = this;
+        const now = op.call(generator.js('now'));
+        const setXY = op.call(generator.use('setXY'));
+        const values = this.operands([[seconds, 'n'], [x, 'n'], [y, 'n']]);
+        const [duration, endX, endY, start, startX, startY] = Array.from({length: 6}, () => this.savedTemporary(F64));
+        const part = this.temporary(F64);
+        this.before.push(this.atom([
+            values, op.set(endY), op.set(endX), op.f64(1000), op.f64mul, op.set(duration),
+            now, op.set(start),
+            op.get(0), op.f64load(L.TARGET_X), op.set(startX),
+            op.get(0), op.f64load(L.TARGET_Y), op.set(startY)
+        ]));
+        // Between the start and the end
+        const move = (from, to) => [
+            op.get(from), op.get(part), op.get(to), op.get(from), op.f64sub, op.f64mul, op.f64add
+        ];
+        this.before.push(this.ifAtom([op.get(duration), op.f64(0), op.f64gt], () => this.collect(() => {
+            if (!this.script.isWarp) this.before.push(this.yieldAtom());
+            this.waitLoop(() => [
+                now, op.get(start), op.f64sub, op.tee(part), op.get(duration), op.f64lt,
+                op.if(I32, [
+                    op.get(part), op.get(duration), op.f64div, op.set(part),
+                    op.get(0), move(startX, endX), move(startY, endY), setXY,
+                    op.i32(1)
+                ], op.i32(0))
+            ], this.noteBusy());
+        })[0]));
+        return [this.noteBusy(), op.get(0), op.get(endX), op.get(endY), setXY];
+    }
+
+    /** @returns {any} code to run if the script does something without pausing afterwards. */
+    noteBusy () {
+        return this.canBeIdle ? [op.i32(1), op.set(this.busy)] : [];
     }
 
     // --- Putting it together ---

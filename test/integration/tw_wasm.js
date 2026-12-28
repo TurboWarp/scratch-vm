@@ -954,6 +954,65 @@ inWarp('looking for characters that are written in the script', '', [
     });
 }
 
+{
+    const glide = (SECS, X, Y) => block('motion_glidesecstoxy', {SECS, X, Y});
+    const glideTo = (SECS, TO) => block('motion_glideto', {SECS, TO});
+    const x = block('motion_xposition');
+    const y = block('motion_yposition');
+    const note = value => addToList('log', value);
+    // The input pauses before the glide starts
+    const later = define('later %s', ['value'], [
+        block('control_wait', {DURATION: 0.05}), changeVariable('calls', 1), returns(argument('value'))
+    ]);
+    const targets = [{
+        variables: {calls: 0, i: 0, text: '0.1'}, lists: {log: []},
+        scripts: [[flag(), glide(0.1, 5, 5), changeVariable('i', 1)]]
+    }, {
+        name: 'Sprite1',
+        scripts: [
+            later,
+            [flag(), block('control_forever', {SUBSTACK: [
+                glide(0.1, 100, -50), note(x), glide(variable('text'), 30.3, 1e6), note(y), glide(0, 1, 2), note(x),
+                glide(-1, variable('i'), 'abc'), note(y), glide('abc', x, 7.5), glide(0.0001, 3, 4), note(x),
+                glide(call('later %s', 0.1), call('later %s', -200.7), y), note(x), changeVariable('i', 1)
+            ]})],
+            [flag(), block('control_wait', {DURATION: 0.6}), block('control_forever', {SUBSTACK: [
+                block('motion_changexby', {DX: 3}), block('control_wait', {DURATION: 0.2})
+            ]})]
+        ]
+    }, {
+        name: 'Sprite2',
+        scripts: [
+            define('fast', [], [glide(0.1, 60, 70), note(x), glide(0, 5, 6), glideTo(0.07, 'Sprite1'), note(y)], {warp: true}),
+            [flag(), block('looks_hide'), block('control_create_clone_of', {CLONE_OPTION: '_myself_'}),
+                block('control_forever', {SUBSTACK: [
+                    ...['Sprite1', 'Sprite2', '_mouse_', '_random_', 'missing', variable('i')].flatMap(place => [
+                        glideTo(0.08, place), note(x)
+                    ]),
+                    call('fast')
+                ]})
+            ],
+            [block('control_start_as_clone'), block('looks_show'), glideTo(0.5, 'Sprite1'), note(x),
+                block('control_repeat', {TIMES: 3, SUBSTACK: [glideTo(0.1, '_mouse_')]}),
+                block('control_delete_this_clone')]
+        ]
+    }];
+    for (const [name, options] of [
+        ['gliding', {}], ['gliding with several passes per frame', {passes: 5}], ['gliding with the warp timer', {warpTimer: true}]
+    ]) {
+        same(name, targets, state => {
+            assert(state.targets[0]['list log'].length > 20);
+        }, {
+            frames: 90,
+            mustUseWasm: true,
+            beforeFrame: (vm, frame) => vm.postIOData('mouse', {
+                x: (frame * 31.7) % 480, y: (frame * 17.3) % 360, canvasWidth: 480, canvasHeight: 360
+            }),
+            ...options
+        });
+    }
+}
+
 inWarp('random numbers with text', '', [
     ...['1.0', '-0.5', '.5', '1.', '1', 'a.b', 'abc', '', '1e3', '1e-3'].flatMap(text => [setVariable('x', text), ...[
         [text, 5], [5, text], [variable('x'), 7], [variable('x'), '7.0'], [variable('x'), variable('x')],

@@ -894,6 +894,25 @@ class JSGenerator {
         case StackOpcode.MOTION_ROTATION_STYLE_SET:
             this.source += `target.setRotationStyle("${sanitize(node.style)}");\n`;
             break;
+        case StackOpcode.MOTION_GLIDE: {
+            const [duration, x, y, start, startX, startY, elapsed] = Array.from(
+                {length: 7},
+                () => this.localVariables.next()
+            );
+            this.source += `var ${duration} = ${this.descendInput(node.seconds)} * 1000;\n`;
+            this.source += `var ${x} = ${this.descendInput(node.x)}, ${y} = ${this.descendInput(node.y)};\n`;
+            this.source += `if (${duration} > 0) {\n`;
+            this.source += `var ${start} = Date.now(), ${startX} = target.x, ${startY} = target.y, ${elapsed};\n`;
+            this.yieldStuckOrNotWarp();
+            this.source += `while ((${elapsed} = Date.now() - ${start}) < ${duration}) {\n`;
+            const move = (from, to) => `${from} + ((${elapsed} / ${duration}) * (${to} - ${from}))`;
+            this.source += `target.setXY(${move(startX, x)}, ${move(startY, y)});\n`;
+            this.yieldStuckOrNotWarp();
+            this.source += '}\n';
+            this.source += '}\n';
+            this.source += `target.setXY(${x}, ${y});\n`;
+            break;
+        }
         case StackOpcode.MOTION_X_SET: // fallthrough
         case StackOpcode.MOTION_Y_SET: // fallthrough
         case StackOpcode.MOTION_XY_SET: {

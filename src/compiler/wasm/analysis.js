@@ -364,6 +364,7 @@ class Analysis {
             break;
         case StackOpcode.CONTROL_WAIT:
         case StackOpcode.CONTROL_WAIT_UNTIL:
+        case StackOpcode.MOTION_GLIDE:
         case StackOpcode.HAT_EDGE:
         case StackOpcode.HAT_PREDICATE:
             result.pauses = true;

@@ -245,6 +245,14 @@ class ScriptTreeGenerator {
     }
 
     /**
+     * @returns {boolean} Whether to compile blocks that glide. Always false for JavaScript.
+     * @private
+     */
+    canGlide () {
+        return this.runtime.compilerOptions.wasm && !this.runtime.wasmHasForeignCode && !this.target.isStage;
+    }
+
+    /**
      * @param {string} use See text-uses.js
      * @returns {boolean} false if it makes no difference whether something with this use is a number or its text
      * @private
@@ -950,6 +958,21 @@ class ScriptTreeGenerator {
                 });
             }
             return this.descendCompatLayerStack(block);
+        }
+        case 'motion_glidesecstoxy':
+            if (!this.canGlide()) return this.descendCompatLayerStack(block);
+            return new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
+                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
+                x: this.descendInputOfBlock(block, 'X').toType(InputType.NUMBER),
+                y: this.descendInputOfBlock(block, 'Y').toType(InputType.NUMBER)
+            }, true);
+        case 'motion_glideto': {
+            const position = this.canGlide() ? this.knownPosition(block, 'TO') : null;
+            if (!position) return this.descendCompatLayerStack(block);
+            return new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
+                seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
+                ...position
+            }, true);
         }
         case 'motion_gotoxy':
             return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, {
