@@ -264,6 +264,8 @@ const copyNumbers = (array, to, start) => {
 class Store {
     constructor (runtime) {
         this.runtime = runtime;
+        /** @type {{name: string, sprite: any}|null} See findSprite() in target.js */
+        this.lastSprite = null;
         const {memory, maximum} = createMemory();
         this.memory = memory;
         /** How many bytes there can be */

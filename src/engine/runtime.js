@@ -2327,6 +2327,11 @@ class Runtime extends EventEmitter {
         // The next project gets new memory
         if (this.wasmStore) this.wasmStore.touching.disconnect();
         this.wasmStore = null;
+        // The last thread has a target, which has the old memory. A block that is running still needs its thread.
+        if (this.sequencer.activeThread === null) {
+            execute.forgetThread();
+            compilerExecute.forgetThread();
+        }
         this.needsMoreThanWasm = false;
         this.wasmHasForeignCode = false;
         this.extensionStorage = {};
