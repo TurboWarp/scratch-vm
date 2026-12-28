@@ -1105,3 +1105,18 @@ for (const start of [1, '2', 0.5, '', -0, 'x', 2 ** 28, -1]) {
         assert.strictEqual(state.targets[0]['list log'].length, 6 * (2 + 4 + 6 + 8 + 2));
     });
 }
+
+same('functions of constants', [{variables: {x: 2}, lists: {log: []}}, {
+    scripts: [
+        define('log %s', ['p'], ['ln', 'log', 'e ^', '10 ^', 'tan', 'asin', 'acos', 'atan', 'sin', 'cos'].map(operator => [
+            addToList('log', calculate(operator, argument('p'))),
+            ...['2', 10, '', -1, '0.3', 90, 'x'].map(value => addToList('log', calculate(operator, value)))
+        ]).flat(), {warp: true}),
+        [flag(), call('log %s', 2), call('log %s', variable('x'))]
+    ]
+}], state => {
+    const log = state.targets[0]['list log'];
+    assert.strictEqual(log.length, 160);
+    assert.strictEqual(log[1], Math.log(2));
+    assert.deepStrictEqual(log.slice(0, 80), log.slice(80));
+});

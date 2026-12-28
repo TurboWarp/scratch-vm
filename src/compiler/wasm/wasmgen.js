@@ -3,6 +3,7 @@
 const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
+const Trig = require('../../util/tw-trig');
 const {IntermediateInput, IntermediateStack, IntermediateStackBlock} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
@@ -74,6 +75,18 @@ const COSTLY = new Set([
     InputOpcode.OP_TAN, InputOpcode.OP_ASIN, InputOpcode.OP_ACOS, InputOpcode.OP_ATAN, InputOpcode.OP_POW_E,
     InputOpcode.OP_POW_10, InputOpcode.OP_LOG_E, InputOpcode.OP_LOG_10
 ]);
+/** What the blocks do that call JavaScript, except for "sin" and "cos" */
+const FUNCTIONS = new Map([
+    [InputOpcode.OP_TAN, Trig.tan],
+    [InputOpcode.OP_ASIN, n => (Math.asin(n) * 180) / Math.PI],
+    [InputOpcode.OP_ACOS, n => (Math.acos(n) * 180) / Math.PI],
+    [InputOpcode.OP_ATAN, n => (Math.atan(n) * 180) / Math.PI],
+    [InputOpcode.OP_POW_E, Math.exp],
+    [InputOpcode.OP_POW_10, n => 10 ** n],
+    [InputOpcode.OP_LOG_E, Math.log],
+    [InputOpcode.OP_LOG_10, n => Math.log(n) / Math.LN10]
+]);
+
 /** How many of these are calculated before a loop. Each one needs a register. */
 const MAX_CONSTANTS_PER_LOOP = 24;
 /** How many blocks one of them can have */
@@ -2402,6 +2415,11 @@ class FunctionGenerator {
             }
             if (inputs.value) return [this.number(inputs.value), this.instruction(input)];
             return this.arithmetic(inputs.left, inputs.right, this.instruction(input));
+        }
+        if (FUNCTIONS.has(input.opcode)) {
+            // Many projects have blocks like "ln of 2" in their loops.
+            const constant = this.constantOf(withoutNumberCast(inputs.value));
+            if (constant) return op.f64(FUNCTIONS.get(input.opcode)(Cast.toNumber(constant.inputs.value)));
         }
         switch (input.opcode) {
         case InputOpcode.CONSTANT:
