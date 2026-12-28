@@ -210,7 +210,7 @@ Projects do the same with both. These are the only known differences:
   JavaScript already has the old array.
 - The duration of "wait" can be a custom block that waits too. In JavaScript that is an error.
 - Each script counts by itself how often it checks whether it is stuck, so the warp timer can stop it a few iterations
-  earlier or later.
+  earlier or later. A loop that only deletes items from a list is done at once and never checks it.
 - `Math.random()` is called 64 times at once, unless something replaced it.
 - Recursion without an end stops at another depth. If an error stops a script, variables that it changed directly
   before can have their old value.

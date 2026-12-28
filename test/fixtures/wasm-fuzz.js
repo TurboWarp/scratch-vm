@@ -22,10 +22,10 @@ const VARIABLES = ['g0', 'g1', 's0', 's1'];
 const LISTS = ['G0', 'S0'];
 const MESSAGES = ['m0', 'm1'];
 
-/** Values that are often handled in a special way */
+/** Values that are often handled in a special way. "all" is not here because of the difference in makeClear(). */
 const VALUES = [
     0, 1, 2, 3, -1, 0.5, -2.5, 10, 100, 1e20, '-0', '', ' ', 'a', 'Apple', 'APPLE', 'abc', 'true', 'false', 'Infinity',
-    '-Infinity', 'NaN', '0x10', '1e3', ' 5', '1.0', '007', 'last', 'all', 'äö', 'ÄÖ', 'straße', '日本', 'costume2'
+    '-Infinity', 'NaN', '0x10', '1e3', ' 5', '1.0', '007', 'last', 'äö', 'ÄÖ', 'straße', '日本', 'costume2'
 ];
 
 class ProjectGenerator {
@@ -180,7 +180,7 @@ class ProjectGenerator {
             () => block('data_insertatlist', {INDEX: this.index(1), ITEM: this.any(2)}, {LIST}),
             () => block('data_deleteoflist', {INDEX: this.chance(0.1) ? this.leaf() : this.index(1)}, {LIST})
         ])();
-        return [command, this.limit(block('data_listcontents', {}, {LIST}), block('data_deletealloflist', {}, {LIST}))];
+        return [command, this.limit(block('data_listcontents', {}, {LIST}), call(`clear ${LIST}`))];
     }
 
     pausingCommand () {
@@ -277,12 +277,28 @@ class ProjectGenerator {
         return define(code, names, body, {warp});
     }
 
+    /**
+     * "delete all" has a known difference if this runs in an input of a block that uses the same list, see README.md of the
+     * backend.
+     * @param {string} LIST
+     */
+    makeClear (LIST) {
+        return define(`clear ${LIST}`, [], [block('control_repeat', {
+            TIMES: block('data_lengthoflist', {}, {LIST}),
+            // With only the first block, WebAssembly would delete all at once and never check the warp timer.
+            SUBSTACK: [block('data_deleteoflist', {INDEX: 'last'}, {LIST}), changeVariable('deleted', 1)]
+        })], {warp: true});
+    }
+
     generate () {
         this.procedures = Array.from({length: 2 + this.integer(3)}, (_, i) => {
             const names = ['a', 'b', 'c'].slice(0, this.integer(4));
             return {code: `block${i}${' %s'.repeat(names.length)}`, names, warp: this.chance(0.5)};
         });
-        const scripts = this.procedures.map(procedure => this.makeProcedure(procedure));
+        const scripts = [
+            ...LISTS.map(list => this.makeClear(list)),
+            ...this.procedures.map(procedure => this.makeProcedure(procedure))
+        ];
         const hats = [flag(), flag(), ...MESSAGES.map(BROADCAST_OPTION => (
             block('event_whenbroadcastreceived', {}, {BROADCAST_OPTION})
         ))];
@@ -292,7 +308,7 @@ class ProjectGenerator {
         );
         const list = () => Array.from({length: this.integer(8)}, () => this.leafValue());
         return project([
-            {variables: {fuel: 40, ...variables('g')}, lists: {G0: list()}, broadcasts: MESSAGES},
+            {variables: {fuel: 40, deleted: 0, ...variables('g')}, lists: {G0: list()}, broadcasts: MESSAGES},
             {variables: variables('s'), lists: {S0: list()}, scripts}
         ]);
     }
