@@ -1607,3 +1607,65 @@ test('other scripts change variables while a loop in a loop pauses', async () =>
         assert.ok(log.some(value => value !== log[0]));
     }
 });
+
+{
+    const remainder = (left, right) => binary('operator_mod', left, right);
+    const item = list => block('data_itemoflist', {INDEX: variable('i')}, {LIST: list});
+    const numbers = [
+        0, '-0', 5, -5, 6, -6, 0.3, -1e-300, 1e300, 2 ** 26 + 5, 2 ** 31, 2 ** 53, 2 ** 62 - 512, 2 ** 62, 2 ** 63,
+        -(2 ** 62), 4611686014132420608, 2147483647 * 5, -2147483647, '12', '', 'x', 'Infinity', 'NaN'
+    ];
+    const divisors = [3, -3, 0, '-0', 0.1, 2 ** 26, 2 ** 26 - 1, 2147483647, 1e-300, 1e300, '3', '', 'x', 'Infinity'];
+    const pairs = numbers.flatMap(number => divisors.map(divisor => [number, divisor]));
+    same('remainders', [{
+        variables: {i: 1}, lists: {log: [], numbers: pairs.map(i => i[0]), divisors: pairs.map(i => i[1])}
+    }, {
+        scripts: [
+            define('all', [], [block('control_repeat', {TIMES: pairs.length, SUBSTACK: [
+                ...[item('divisors'), 3, 2147483647, 1000000007, 2 ** 53, 0, -7].flatMap(divisor => [
+                    addToList('log', remainder(item('numbers'), divisor)),
+                    // -0 is something else than 0
+                    addToList('log', binary('operator_divide', 1, remainder(item('numbers'), divisor)))
+                ]),
+                changeVariable('i', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, pairs.length * 14);
+    });
+}
+
+for (const [a, b] of [[2, 3], ['5', ''], ['Infinity', '-Infinity'], [0, 'x'], ['-0', '-0'], ['NaN', 1e308], [0.1, 0.2]]) {
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const note = value => addToList('log', value);
+    same(`setting a variable several times: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, x: 0, i: 0}, lists: {log: [], list: [a, b, 7, '1e3']}
+    }, {
+        scripts: [
+            define('all', [], [block('control_repeat', {TIMES: 3, SUBSTACK: [
+                setVariable('x', binary('operator_divide', variable('a'), variable('b'))),
+                changeVariable('x', variable('b')), changeVariable('x', variable('a')), note(variable('x')),
+                setVariable('x', variable('a')), changeVariable('x', variable('b')), note(variable('x')),
+                setVariable('x', item(1)), setVariable('x', binary('operator_subtract', item(2), variable('x'))),
+                note(variable('x')), note(binary('operator_divide', 1, variable('x'))),
+                // Uses the variable twice, as text, or not at all
+                setVariable('x', binary('operator_add', variable('x'), 1)),
+                setVariable('x', binary('operator_multiply', variable('x'), variable('x'))), note(variable('x')),
+                setVariable('x', variable('b')),
+                setVariable('x', block('operator_join', {STRING1: variable('x'), STRING2: 1})), note(variable('x')),
+                setVariable('x', variable('b')), setVariable('x', variable('a')), note(variable('x')),
+                // As an index
+                setVariable('i', 1), changeVariable('i', variable('a')), setVariable('i', item(variable('i'))),
+                changeVariable('i', 1), note(variable('i')),
+                setVariable('x', block('operator_random', {FROM: 1, TO: 1000})),
+                changeVariable('x', block('operator_random', {FROM: 1, TO: 10})), note(variable('x')),
+                changeVariable('x', 1), changeVariable('x', 1), changeVariable('x', '0.5'), note(variable('x')),
+                changeVariable('b', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, 30);
+    });
+}
