@@ -1635,3 +1635,37 @@ test('other scripts change variables while a loop in a loop pauses', async () =>
         assert.strictEqual(state.targets[0]['list log'].length, pairs.length * 14);
     });
 }
+
+for (const [a, b] of [[2, 3], ['5', ''], ['Infinity', '-Infinity'], [0, 'x'], ['-0', '-0'], ['NaN', 1e308], [0.1, 0.2]]) {
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const note = value => addToList('log', value);
+    same(`setting a variable several times: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, x: 0, i: 0}, lists: {log: [], list: [a, b, 7, '1e3']}
+    }, {
+        scripts: [
+            define('all', [], [block('control_repeat', {TIMES: 3, SUBSTACK: [
+                setVariable('x', binary('operator_divide', variable('a'), variable('b'))),
+                changeVariable('x', variable('b')), changeVariable('x', variable('a')), note(variable('x')),
+                setVariable('x', variable('a')), changeVariable('x', variable('b')), note(variable('x')),
+                setVariable('x', item(1)), setVariable('x', binary('operator_subtract', item(2), variable('x'))),
+                note(variable('x')), note(binary('operator_divide', 1, variable('x'))),
+                // Uses the variable twice, as text, or not at all
+                setVariable('x', binary('operator_add', variable('x'), 1)),
+                setVariable('x', binary('operator_multiply', variable('x'), variable('x'))), note(variable('x')),
+                setVariable('x', variable('b')),
+                setVariable('x', block('operator_join', {STRING1: variable('x'), STRING2: 1})), note(variable('x')),
+                setVariable('x', variable('b')), setVariable('x', variable('a')), note(variable('x')),
+                // As an index
+                setVariable('i', 1), changeVariable('i', variable('a')), setVariable('i', item(variable('i'))),
+                changeVariable('i', 1), note(variable('i')),
+                setVariable('x', block('operator_random', {FROM: 1, TO: 1000})),
+                changeVariable('x', block('operator_random', {FROM: 1, TO: 10})), note(variable('x')),
+                changeVariable('x', 1), changeVariable('x', 1), changeVariable('x', '0.5'), note(variable('x')),
+                changeVariable('b', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list log'].length, 30);
+    });
+}

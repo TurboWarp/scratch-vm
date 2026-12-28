@@ -10,6 +10,7 @@ const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
 const {highWord, lowWord, boxString, boxBoolean, stringEntry, storeArg, noteListItem, forgetSearches, EMPTY} = require('./values');
 const {Analysis, listKey, variableKey} = require('./analysis');
+const {ARITHMETIC, mergeAssignments} = require('./merge');
 const {
     ANYTHING, REAL_NUMBER, ANY_NUMBER, COUNTER, CHECKED_LIMIT, MAX_STEP,
     isWhole, fitsI32, either, isInRange, implies, factOf
@@ -61,13 +62,6 @@ const STATUS_IDLE = 4;
 
 /** Only used inside of functions: a guess was wrong, so the other version of the function has to go on. */
 const STATUS_WRONG_GUESS = 5;
-
-/** Blocks whose result is NaN if one of their inputs is NaN */
-const ARITHMETIC = new Set([
-    InputOpcode.OP_ADD, InputOpcode.OP_SUBTRACT, InputOpcode.OP_MULTIPLY, InputOpcode.OP_DIVIDE, InputOpcode.OP_MOD,
-    InputOpcode.OP_ABS, InputOpcode.OP_FLOOR, InputOpcode.OP_CEILING, InputOpcode.OP_SQRT, InputOpcode.OP_ROUND,
-    InputOpcode.OP_SIN, InputOpcode.OP_COS
-]);
 
 /** Blocks in ARITHMETIC that take longer */
 const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]);
@@ -194,6 +188,7 @@ class WasmGenerator {
             this.analysis = previous.analysis.withoutFunctions();
             this.loopAnalysis = previous.loopAnalysis;
         } else {
+            for (const {stack} of [...scripts, ...Object.values(procedures)]) if (stack) mergeAssignments(stack);
             this.analysis = new Analysis(scripts, procedures, input => this.ofVariable(input), this.hasForeignCode);
             this.loopAnalysis = new LoopAnalysis(procedures);
         }
