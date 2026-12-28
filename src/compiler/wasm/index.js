@@ -796,7 +796,9 @@ const addFallbacks = (store, sprite, scripts, mainGenerator, mainImports) => {
      * @param {number} version 0 for no guesses
      */
     const compile = (name, version) => {
-        const generator = new WasmGenerator(store, sprite.clones[0], [scripts.entry], scripts.procedures);
+        const generator = new WasmGenerator(
+            store, sprite.clones[0], [scripts.entry], scripts.procedures, mainGenerator
+        );
         generator.frameLayouts = mainGenerator.frameLayouts;
         generator.addresses = mainGenerator.addresses;
         // Decides how arguments are passed
