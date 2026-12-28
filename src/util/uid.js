@@ -19,11 +19,12 @@ const soup_ = '!#%()*+,-./:;=?@[]^_`{|}~' +
 const uid = function () {
     const length = 20;
     const soupLength = soup_.length;
-    const id = [];
+    // Each clone needs one, so don't make a string for each character.
+    const codes = new Array(length);
     for (let i = 0; i < length; i++) {
-        id[i] = soup_.charAt(Math.random() * soupLength);
+        codes[i] = soup_.charCodeAt(Math.random() * soupLength);
     }
-    return id.join('');
+    return String.fromCharCode.apply(null, codes);
 };
 
 module.exports = uid;
