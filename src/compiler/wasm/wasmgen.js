@@ -606,12 +606,13 @@ class VariableState {
 }
 
 /**
- * Variables that are used as an index get another local variable with their value as an integer if it is one between
- * -MAX_INDEX and MAX_INDEX, and otherwise NO_INDEX. No list is long enough for the sum of up to MAX_INDEX_PARTS of these
- * with NO_INDEX in it to be the index of an item, so nothing has to be checked except for the length of the list.
+ * Variables that are used as an index get another local variable with their value as a 64 bit integer if it is one that
+ * fits into 32 bits, and otherwise NO_INDEX. No list is long enough for the sum of up to MAX_INDEX_PARTS of these with
+ * NO_INDEX in it to be the index of an item, so nothing has to be checked except for the length of the list.
  */
+const NO_INDEX = 2n ** 40n;
+/** Other parts of an index are used without NO_INDEX if they are certain to be between -MAX_INDEX and MAX_INDEX. */
 const MAX_INDEX = 2 ** 27;
-const NO_INDEX = -(2 ** 30);
 const MAX_INDEX_PARTS = 4;
 
 /** The bits of the 64 bit float 2 ** 63 */
@@ -3210,13 +3211,13 @@ class FunctionGenerator {
 
     /**
      * @param {string} key of a valid variable or of an argument
-     * @returns {any} code that updates the local variable for using it as an index. See MAX_INDEX
+     * @returns {any} code that updates the local variable for using it as an index. See NO_INDEX
      */
     updateIndex (key) {
         let local = this.indexLocals.get(key);
         if (typeof local === 'undefined') {
             local = this.freeIndexLocals.pop();
-            if (typeof local === 'undefined') local = this.func.local(I32);
+            if (typeof local === 'undefined') local = this.func.local(I64);
             this.indexLocals.set(key, local);
         }
         const base = factorlessKey(key);
@@ -3239,10 +3240,12 @@ class FunctionGenerator {
      * @returns {any} code that sets the local variable to the value, or NO_INDEX if it can't be an index
      */
     toIndex (value, local) {
+        const integer = this.temporary(I32);
         return [
-            value, TO_I32, op.tee(local), op.i32(NO_INDEX),
-            op.get(local), op.f64converts, value, op.f64eq,
-            op.get(local), op.i32(MAX_INDEX), op.i32add, op.i32(MAX_INDEX * 2), op.i32ltu, op.i32and,
+            value, TO_I32, op.tee(integer), op.i64extends, op.i64(NO_INDEX),
+            // Comparing floats would need a branch for NaN. The bits of the difference are only 0 if they are equal, also
+            // for -0.
+            op.get(integer), op.f64converts, value, op.f64sub, op.i64reinterpret, op.i64eqz,
             op.select, op.set(local)
         ];
     }
@@ -3405,7 +3408,7 @@ class FunctionGenerator {
             if (++parts > MAX_INDEX_PARTS) return null;
             const {opcode, inputs} = input;
             const {low, high} = this.indexFact(input);
-            if (low >= -MAX_INDEX && high <= MAX_INDEX) return this.integerCode(input);
+            if (low >= -MAX_INDEX && high <= MAX_INDEX) return [this.integerCode(input), op.i64extends];
             switch (opcode) {
             case InputOpcode.CAST_NUMBER:
                 parts--;
@@ -3416,7 +3419,7 @@ class FunctionGenerator {
                 const isSubtraction = opcode === InputOpcode.OP_SUBTRACT;
                 const left = visit(inputs.left, isNegative);
                 const right = left && visit(inputs.right, isNegative !== isSubtraction);
-                return right && [left, right, isSubtraction ? op.i32sub : op.i32add];
+                return right && [left, right, isSubtraction ? op.i64sub : op.i64add];
             }
             case InputOpcode.VAR_GET:
             case InputOpcode.PROCEDURE_ARGUMENT: {
@@ -3462,7 +3465,7 @@ class FunctionGenerator {
                 uncertain++;
                 if (isNegative) isSubtracted = true;
                 before.push(bits.prepare);
-                return [bits.isQuick, op.ifLikely(I32, bits.bits, op.i32(NO_INDEX))];
+                return [bits.isQuick, op.ifLikely(I64, [bits.bits, op.i64extendu], op.i64(NO_INDEX))];
             }
             }
             return null;
@@ -3473,7 +3476,7 @@ class FunctionGenerator {
             this.state = oldState;
             return null;
         }
-        return [before, code, op.i32(1), op.i32sub];
+        return [before, code, op.i64(1n), op.i64sub];
     }
 
     /**
@@ -3578,13 +3581,14 @@ class FunctionGenerator {
             return [list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))];
         }
         const {length, prepare} = this.listLocals(variable);
+        const wide = this.temporary(I64);
         const limit = [op.get(length), extra ? [op.i32(extra), op.i32add] : []];
         const otherwise = integer ? op.i32(-1) : this.isolated(() => [
             list.pointer, this.value(index), op.i32(extra), op.call(this.generator.use('listIndex'))
         ]);
         return [
-            integer ? integer.code : [quick, op.set(at)], prepare,
-            integer ? integer.isInside(limit) : [op.get(at), limit, op.i32ltu],
+            integer ? integer.code : [quick, op.tee(wide), op.i32wrap, op.set(at)], prepare,
+            integer ? integer.isInside(limit) : [op.get(wide), limit, op.i64extendu, op.i64ltu],
             op.ifLikely(I32, op.get(at), otherwise)
         ];
     }
@@ -3734,11 +3738,12 @@ class FunctionGenerator {
         const quick = this.quickIndex(indexInput);
         if (quick) {
             const {data, length, prepare} = this.listLocals(inputs.list);
+            const wide = this.temporary(I64);
             return [
-                quick, op.set(at), prepare,
-                op.get(at), op.get(length), op.i32ltu,
+                quick, op.set(wide), prepare,
+                op.get(wide), op.get(length), op.i64extendu, op.i64ltu,
                 op.ifLikely(F64, [
-                    load([op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add])
+                    load([op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add])
                 ], this.isolated(() => [
                     list.pointer, this.value(indexInput), op.call(this.generator.use(slow))
                 ]))
@@ -4337,12 +4342,13 @@ class FunctionGenerator {
             if (quick) {
                 const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 const {data, length, prepare} = this.listLocals(inputs.list);
+                const wide = this.temporary(I64);
                 return [
-                    quick, op.set(at), value, op.set(item), prepare,
-                    op.get(at), op.get(length), op.i32ltu,
+                    quick, op.set(wide), value, op.set(item), prepare,
+                    op.get(wide), op.get(length), op.i64extendu, op.i64ltu,
                     op.ifLikely(VOID, [
                         this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
-                        op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
+                        op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
                     ], this.isolated(() => [
                         list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
                     ]))
