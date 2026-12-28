@@ -298,6 +298,7 @@ test('large lists', () => {
     assert.ok(lists[2].peek().every((value, i) => value === i / 2));
     assert.deepStrictEqual(lists[1].peek(), [5]);
     assert.strictEqual(lists[0].value.length, LENGTH);
+    store.moveListToJS(lists[0]);
 
     // Moving it back needs no additional memory.
     size = store.memory.buffer.byteLength;
