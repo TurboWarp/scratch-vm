@@ -868,3 +868,103 @@ test('lists that are replaced', () => {
     store.moveListToWasm(store.addressOf(one, slot));
     assert.deepStrictEqual(original.variables.list.peek(), ['new']);
 });
+
+/**
+ * @param {any[]} items
+ * @returns {{store: Store, list: any, set: (index: number, value: number) => void, isNumber: (index: number) => boolean}}
+ */
+const makeTextList = items => {
+    const store = makeStore();
+    const list = new Variable('id', 'list', Variable.LIST_TYPE, false);
+    store.attachVariable(list, store.alloc(L.LIST_SIZE));
+    list.value = items;
+    store.moveListToWasm(list._address);
+    const start = () => store.U32[(list._address + L.LIST_DATA) >>> 2] >>> 3;
+    return {
+        store,
+        list,
+        // What scripts do
+        set: (index, value) => {
+            store.F64[start() + index] = value;
+            store.I32[(list._address + L.LIST_SEARCHES) >>> 2] = 0;
+        },
+        isNumber: index => !Number.isNaN(store.F64[start() + index])
+    };
+};
+
+test('text of numbers in lists', () => {
+    const items = ['0.500', '007', 'a', '0.500', '0.5', 7, '0.0', ' 5', '-0', '1e400', ''];
+    const {store, list, set, isNumber} = makeTextList(items.slice());
+    assert.deepStrictEqual(items.map((_, i) => isNumber(i)), [
+        true, true, false, true, true, true, true, true, false, false, false
+    ]);
+    assert.deepStrictEqual(list.peek(), items);
+    set(0, 7);
+    set(6, -0);
+    store.growList(list._address);
+    store.I32[(list._address + L.LIST_LENGTH) >>> 2]++;
+    set(items.length, 0.5);
+    const expected = [7, '007', 'a', '0.500', '0.5', 7, -0, ' 5', '-0', '1e400', '', 0.5];
+    assert.deepStrictEqual(list.peek(), expected);
+    assert.deepStrictEqual(list.value, expected);
+    store.moveListToWasm(list._address);
+    assert.deepStrictEqual(list.peek(), expected);
+});
+
+test('calculated numbers do not get text that was not stored as a number', () => {
+    const items = ['', ' ', 'last', 'Infinity', '-0', '0', '1.0'];
+    const {list, set} = makeTextList(items);
+    const numbers = [0, 0, NaN, Infinity, -0, 5, 1.5];
+    numbers.forEach((number, i) => set(i, number));
+    assert.deepStrictEqual(list.peek(), numbers);
+});
+
+test('only lists with text of numbers keep the original', () => {
+    for (const items of [[1, 2, 3], ['a', 1, '', true, '-0']]) assert.strictEqual(makeTextList(items).list._original, null);
+    const array = [1, '2', 'a', 4, 'b'];
+    const {store, list} = makeTextList(array);
+    assert.deepStrictEqual(list._original, [1, '2']);
+    // An extension still has this array
+    array[1] = '2.0';
+    assert.deepStrictEqual(list.peek(), [1, '2', 'a', 4, 'b']);
+    store.moveListToJS(list);
+    assert.strictEqual(list._original, null);
+});
+
+test('monitors see the text of items that were added', () => {
+    const {store, list} = makeTextList(['1.0', '2.0', '3.0']);
+    const header = list._address >>> 2;
+    // "delete last"
+    store.I32[header + (L.LIST_LENGTH >>> 2)] = 2;
+    store.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
+    const view = list.peek();
+    assert.deepStrictEqual(view, ['1.0', '2.0']);
+    store.F64[(store.U32[header + (L.LIST_DATA >>> 2)] >>> 3) + 2] = 8;
+    store.I32[header + (L.LIST_LENGTH >>> 2)] = 3;
+    assert.strictEqual(list.peek(), view);
+    assert.deepStrictEqual(view, ['1.0', '2.0', 8]);
+});
+
+test('saved lists have the right text', async () => {
+    const {vm, runtime} = await load([{lists: {scores: ['007', '1.0', '2.50', 'x']}}, {
+        lists: {own: ['0.500', '007', 'a']},
+        scripts: [
+            [
+                flag(),
+                addToList('scores', block('operator_add', {NUM1: 3, NUM2: 4})),
+                addToList('scores', block('operator_multiply', {NUM1: 1, NUM2: 2.5})),
+                block('data_replaceitemoflist', {INDEX: 1, ITEM: block('operator_add', {NUM1: 1, NUM2: 1.5})}, {LIST: 'scores'}),
+                block('data_replaceitemoflist', {INDEX: 3, ITEM: 'b'}, {LIST: 'own'}),
+                cloneMyself()
+            ],
+            [block('control_start_as_clone'), addToList('own', 7)]
+        ]
+    }]);
+    vm.greenFlag();
+    for (let i = 0; i < 3; i++) runtime._step();
+    const [stage, sprite] = JSON.parse(vm.toJSON()).targets;
+    assert.deepStrictEqual(stage.lists.scores[1], [2.5, '1.0', '2.50', 'x', 7, 2.5]);
+    assert.deepStrictEqual(sprite.lists.own[1], ['0.500', '007', 'b']);
+    const clone = runtime.targets.find(target => !target.isOriginal);
+    assert.deepStrictEqual(clone.variables.own.value, ['0.500', '007', 'b', 7]);
+});
