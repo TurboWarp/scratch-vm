@@ -181,6 +181,12 @@ class Thread {
         this.isKilled = false;
 
         /**
+         * Whether this was started by Runtime.broadcast() and didn't run yet. Nothing waits for it.
+         * @type {boolean}
+         */
+        this.isAtStart = false;
+
+        /**
          * Target of this thread.
          * @type {?Target}
          */

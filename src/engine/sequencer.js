@@ -265,6 +265,10 @@ class Sequencer {
      * @param {!Thread} thread Thread object to step.
      */
     stepThread (thread) {
+        if (thread.isAtStart) {
+            thread.isAtStart = false;
+            this.runtime.scriptChanges++;
+        }
         if (thread.isCompiled) {
             compilerExecute(thread);
             if (this.runtime.sampler.enableBasic) this.runtime.sampler.pc[0] = Sampler.RUNTIME;

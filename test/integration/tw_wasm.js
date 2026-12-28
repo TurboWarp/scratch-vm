@@ -954,6 +954,77 @@ inWarp('looking for characters that are written in the script', '', [
     });
 }
 
+{
+    const send = message => block('event_broadcast', {BROADCAST_INPUT: message});
+    const sendAndWait = message => block('event_broadcastandwait', {BROADCAST_INPUT: message});
+    const receive = message => block('event_whenbroadcastreceived', {}, {BROADCAST_OPTION: message});
+    const note = value => addToList('log', value);
+    const clone = () => block('control_create_clone_of', {CLONE_OPTION: '_myself_'});
+    /** Many scripts receive the message, and some are still running when it is sent again. */
+    const receivers = name => [
+        [receive('a'), changeVariable('a', 1), note(`${name} a`), block('control_wait', {DURATION: 0}), note(`${name} a2`)],
+        [receive('b'), note(`${name} b`), block('control_repeat', {TIMES: 3, SUBSTACK: [note(variable('a'))]}), send('c')],
+        [receive('A'), note(`${name} A`), send('b'), send('b'), note(`${name} A2`)],
+        [receive('c'), note(`${name} c`)]
+    ];
+    const betweens = {
+        'nothing': [],
+        'another message': [send('b')],
+        'a different case': [send('A'), send('missing')],
+        'stop': [stop('other scripts in sprite')],
+        'a clone': [clone()],
+        'waiting': [sendAndWait('a')],
+        'a message with a clone and stop': [send('b'), clone(), send('b'), stop('other scripts in sprite'), send('b')],
+        'the end of a turn': [block('control_wait', {DURATION: 0})]
+    };
+    for (const [name, between] of Object.entries(betweens)) {
+        same(`sending a message again after ${name}`, [{
+            variables: {a: 0, i: 0}, lists: {log: []}, broadcasts: ['a', 'b', 'c', 'A', 'missing'],
+            scripts: [...receivers('stage'), [flag(), sendAndWait('a'), note('stage done'), sendAndWait('b'), note('done')]]
+        }, {
+            scripts: [
+                ...receivers('first'),
+                define('all', [], [block('control_repeat', {TIMES: 5, SUBSTACK: [
+                    changeVariable('i', 1), send('a'), ...between, note(variable('i')), send('a'), send('b'), send('a')
+                ]})], {warp: true}),
+                [flag(), block('control_repeat', {TIMES: 4, SUBSTACK: [call('all'), note('x')]})],
+                // Receives what it sends
+                [receive('b'), send('a'), send('b'), send('a'), note('self')]
+            ]
+        }, {
+            scripts: [
+                ...receivers('second'), [flag(), clone(), clone()],
+                [block('control_start_as_clone'), send('a'), send('b'), sendAndWait('b'), note('clone'), send('a')],
+                [receive('b'), send('a'), block('control_delete_this_clone')]
+            ]
+        }], state => assert(state.targets[0]['list log'].length > 100), {frames: 30});
+    }
+
+    test('messages that were just sent are not sent again', async () => {
+        let count = 0;
+        const json = project([{variables: {i: 0}, broadcasts: ['a', 'b']}, {
+            scripts: [
+                define('all', [], [block('control_repeat', {TIMES: 50, SUBSTACK: [send('a'), send('b')]})], {warp: true}),
+                [flag(), call('all')], [receive('a'), changeVariable('i', 1)], [receive('b'), changeVariable('i', 1)]
+            ]
+        }]);
+        const beforeFrame = (vm, frame) => {
+            if (frame !== 0 || !vm.runtime.compilerOptions.wasm) return;
+            for (const name of ['_pushThread', '_restartThread']) {
+                const original = vm.runtime[name];
+                vm.runtime[name] = (...args) => {
+                    count++;
+                    return original.apply(vm.runtime, args);
+                };
+            }
+        };
+        const result = await compare(json, {frames: 5, beforeFrame, mustUseWasm: true});
+        assert.strictEqual(result.difference, null);
+        assert.strictEqual(result.wasm.states[3].targets[0]['variable i'], 2);
+        assert(count >= 2 && count <= 3, `${count} scripts were started`);
+    });
+}
+
 inWarp('random numbers with text', '', [
     ...['1.0', '-0.5', '.5', '1.', '1', 'a.b', 'abc', '', '1e3', '1e-3'].flatMap(text => [setVariable('x', text), ...[
         [text, 5], [5, text], [variable('x'), 7], [variable('x'), '7.0'], [variable('x'), variable('x')],

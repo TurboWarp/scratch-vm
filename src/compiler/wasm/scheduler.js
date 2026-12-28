@@ -223,6 +223,8 @@ class Scheduler {
         this.batch = [];
         /** @type {any[]} RunningScript or null for each thread in there. Threads forget it when they are stopped. */
         this.batchScripts = [];
+        /** Threads before this index were already looked at by noteStarted() */
+        this.noted = 0;
         /** Length of batch. 0 while no batch is running */
         this.batchCount = 0;
         /** settleFinished() has already been done for the ones before this index */
@@ -286,6 +288,7 @@ class Scheduler {
 
         this.batchCount = count;
         this.settled = 0;
+        this.noted = 0;
         let ran = count;
         try {
             const result = this.enter(count, 1, 0, 0, 0, 1);
@@ -296,6 +299,10 @@ class Scheduler {
             } else {
                 this.batchSize = Math.min(this.batchSize * 2, MAX_BATCH);
             }
+        } catch (e) {
+            // It isn't known which ones ran.
+            for (let i = 0; i < count; i++) if (batch[i].isAtStart) this.noteStart(batch[i]);
+            throw e;
         } finally {
             this.batchCount = 0;
             for (let i = 0; i < count; i++) {
@@ -307,6 +314,7 @@ class Scheduler {
         this.lastThread = batch[ran - 1];
         let stopped = 0;
         for (let i = 0; i < ran; i++) {
+            if (batch[i].isAtStart) this.noteStart(batch[i]);
             const entry = (this.list + (i << ENTRY_SIZE_LOG2)) >>> 2;
             const kindAfter = store.I32[entry + (ENTRY_KIND >>> 2)];
             if (kindAfter === KIND_FINISHED) {
@@ -322,6 +330,33 @@ class Scheduler {
         batch.fill(null, 0, count);
         this.batchScripts.fill(null, 0, count);
         return ran;
+    }
+
+    /** @param {any} thread A thread that isn't at its start anymore */
+    noteStart (thread) {
+        thread.isAtStart = false;
+        this.store.runtime.scriptChanges++;
+    }
+
+    /** Update Thread.isAtStart in the current batch. */
+    noteStarted () {
+        const {store, batch, batchCount} = this;
+        const {I32} = store;
+        for (; this.noted < batchCount; this.noted++) {
+            const thread = batch[this.noted];
+            if (!thread.isAtStart) continue;
+            const entry = (this.list + (this.noted << ENTRY_SIZE_LOG2)) >>> 2;
+            const {generator} = thread;
+            if (
+                I32[entry + (ENTRY_KIND >>> 2)] !== KIND_FINISHED &&
+                (generator === null || generator.address === 0) &&
+                I32[L.CURRENT >>> 2] !== ((this.noted << 1) | 1)
+            ) {
+                // This one and everything after it didn't run yet.
+                return;
+            }
+            this.noteStart(thread);
+        }
     }
 
     /**
