@@ -8,6 +8,7 @@ const {Touching} = require('./sensing');
 const {WasmRenderedTarget} = require('./target');
 const {UnsupportedError} = require('./wasmgen');
 const L = require('./layout');
+const listProxy = require('./list-proxy');
 const Allocator = require('./allocator');
 const TextMemory = require('./text-memory');
 const createMarker = require('./mark');
@@ -118,12 +119,12 @@ class WasmList extends Variable {
 
     // @ts-ignore
     get value () {
-        if (this._array === null) this._store.moveListToJS(this);
-        return this._array;
+        return this._array === null ? listProxy.getValue(this) : this._array;
     }
     set value (value) {
-        if (this._array === null) this._store.freeListItems(this._address);
-        this._original = null;
+        value = listProxy.beforeAssignment(this, value);
+        if (value !== null && this._access && value === this._access.proxy) return;
+        if (this._array === null) this._store.leaveMemory(this);
         this._array = value;
     }
 
@@ -140,6 +141,14 @@ class WasmList extends Variable {
         const isSame = this._viewVersion === version;
         this._viewVersion = version;
         return this._store.readList(this._address, this._view, this._original, isSame ? this._view.length : 0);
+    }
+
+    /** @returns {boolean} Whether peek() would have nothing to do */
+    isViewCurrent () {
+        const {I32} = this._store;
+        const header = this._address >>> 2;
+        return !!this._view && I32[header + (L.LIST_SEARCHES >>> 2)] === this._viewVersion &&
+            I32[header + (L.LIST_LENGTH >>> 2)] === this._view.length;
     }
 
     toJSON () {
@@ -225,6 +234,11 @@ const getOriginalText = (original, index, value) => {
     // Not all text was stored as a number. "" is 0 and "last" is NaN if it is converted.
     return typeof text === 'string' && Object.is(toFiniteNumber(text), value) ? text : value;
 };
+
+/**
+ * What is still in memory after a list moved to JavaScript, see leaveMemory()
+ * @typedef {{base: number, data: number, length: number, hasText: boolean}} ListCopy
+ */
 
 /**
  * This is a function by itself so that browsers optimize it early.
@@ -333,6 +347,17 @@ class Store {
         this.watchedKeys = new Map();
         this.setTime(runtime.currentMSecs);
         if (runtime.ioDevices) this.moveTimer();
+        /**
+         * Block of an extension or addon that is running
+         * @type {Function|null}
+         */
+        this.block = null;
+        /** How many of those were started */
+        this.blockCalls = 0;
+        /** How many items of lists can still move because of extensions, see list-proxy.js */
+        this.moveBudget = listProxy.MAX_BUDGET;
+        /** When something was added to that */
+        this.budgetTime = 0;
         /** How many scripts are currently on the stack */
         this.depth = 0;
 
@@ -349,6 +374,8 @@ class Store {
         this.restartAlways = false;
         /** Don't collect garbage before this many strings were made */
         this.minimumGarbage = MIN_STRINGS_UNTIL_COLLECTION;
+        /** See MAX_BUDGET in list-proxy.js */
+        this.maximumBudget = listProxy.MAX_BUDGET;
         this.touching = new Touching(this);
         this.motion = new Motion(this);
     }
@@ -472,7 +499,11 @@ class Store {
     trimLists () {
         const {I32, U32} = this;
         for (const list of this.lists) {
-            if (!list || list._array !== null) continue;
+            if (!list) continue;
+            if (list._array !== null) {
+                this.forgetCopy(list);
+                continue;
+            }
             const header = list._address >>> 2;
             const base = U32[header + (L.LIST_BASE >>> 2)];
             const capacity = I32[header + (L.LIST_CAPACITY >>> 2)];
@@ -858,22 +889,45 @@ class Store {
         return found * 4 > count;
     }
 
-    /** @param {number} list Address of header */
-    freeListItems (list) {
-        const header = list >>> 2;
-        const base = this.U32[header + (L.LIST_BASE >>> 2)];
-        if (base !== 0) this.free(base);
-        this.I32[header + (L.LIST_DATA >>> 2)] = 0;
-        this.I32[header + (L.LIST_LENGTH >>> 2)] = 0;
-        this.I32[header + (L.LIST_CAPACITY >>> 2)] = 0;
-        this.I32[header + (L.LIST_BASE >>> 2)] = 0;
-        this.I32[header + (L.LIST_IN_JS >>> 2)] = 1;
+    /**
+     * The list's items will be in an array. What is in memory stays there until the next garbage collection, so that
+     * moveListToWasm() only has to do something for the items that changed.
+     * @param {any} variable
+     */
+    leaveMemory (variable) {
+        const {I32, U32} = this;
+        const header = variable._address >>> 2;
+        this.forgetCopy(variable);
+        const base = U32[header + (L.LIST_BASE >>> 2)];
+        if (base !== 0) {
+            /** @type {ListCopy} */
+            variable._copy = {
+                base,
+                data: U32[header + (L.LIST_DATA >>> 2)],
+                length: I32[header + (L.LIST_LENGTH >>> 2)],
+                hasText: !!variable._original
+            };
+        }
+        variable._original = null;
+        I32[header + (L.LIST_DATA >>> 2)] = 0;
+        I32[header + (L.LIST_LENGTH >>> 2)] = 0;
+        I32[header + (L.LIST_CAPACITY >>> 2)] = 0;
+        I32[header + (L.LIST_BASE >>> 2)] = 0;
+        I32[header + (L.LIST_IN_JS >>> 2)] = 1;
+    }
+
+    /** @param {any} variable List */
+    forgetCopy (variable) {
+        const copy = variable._copy;
+        if (!copy) return;
+        variable._copy = null;
+        this.free(copy.base);
     }
 
     moveListToJS (variable) {
-        variable._array = this.readList(variable._address, [], variable._original);
-        variable._original = null;
-        this.freeListItems(variable._address);
+        const array = this.readList(variable._address, [], variable._original);
+        this.leaveMemory(variable);
+        variable._array = array;
     }
 
     /**
@@ -899,6 +953,28 @@ class Store {
     }
 
     /**
+     * @param {any} variable List in memory
+     * @param {number} index Has to be in the list
+     * @returns {any}
+     */
+    readItem (variable, index) {
+        const value = this.read(this.U32[(variable._address + L.LIST_DATA) >>> 2] + (index * 8));
+        return variable._original ? getOriginalText(variable._original, index, value) : value;
+    }
+
+    /**
+     * @param {any} variable List in memory that has an original
+     * @returns {any[]} That can be changed. Clones can have the same one before.
+     */
+    getOwnOriginal (variable) {
+        if (!variable._ownsOriginal) {
+            variable._original = variable._original.slice();
+            variable._ownsOriginal = true;
+        }
+        return variable._original;
+    }
+
+    /**
      * Move a list to memory before a script needs it.
      * @returns {boolean} false if there is none left
      */
@@ -916,59 +992,117 @@ class Store {
 
     /** @param {number} list Address of header */
     moveListToWasm (list) {
-        const variable = this.lists[this.I32[(list + L.LIST_OWNER) >>> 2]];
+        const header = list >>> 2;
+        const variable = this.lists[this.I32[header + (L.LIST_OWNER >>> 2)]];
         const array = Array.isArray(variable._array) ? variable._array : [];
         const length = array.length;
-        const base = this.alloc(Math.max(length, 3) * 8);
-        // Most lists only have numbers, and some have millions of them.
-        const numbers = copyNumbers(array, this.F64, base >>> 3);
-        /** @type {boolean|null} null if that wasn't necessary to know yet */
-        let canReplaceText = null;
-        let lastReplaced = -1;
+        // Take it, because making strings can free the copies of lists.
+        /** @type {ListCopy|null} */
+        const copy = variable._copy || null;
+        variable._copy = null;
+        const oldLength = copy === null ? 0 : copy.length;
+        let base = 0;
+        let data = 0;
+        let result;
+        try {
+            if (copy !== null) ({base, data} = copy);
+            if (base === 0 || data + (length * 8) > base + this.sizeOf(base)) {
+                const newBase = this.alloc((base === 0 ? Math.max(length, 3) : grow(length)) * 8);
+                if (base !== 0) {
+                    this.U8.copyWithin(newBase, data, data + (oldLength * 8));
+                    this.free(base);
+                }
+                base = data = newBase;
+            }
+            result = this.writeList(variable, data, array, oldLength);
+        } catch (e) {
+            // Not enough memory. The items still are in the array.
+            if (base !== 0) this.free(base);
+            throw e;
+        }
+        this.U32[header + (L.LIST_DATA >>> 2)] = data;
+        this.U32[header + (L.LIST_BASE >>> 2)] = base;
+        this.I32[header + (L.LIST_LENGTH >>> 2)] = length;
+        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor((this.sizeOf(base) - (data - base)) / 8);
+        this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
+        const {isSame, lastReplaced} = result;
+        if (!isSame || length !== oldLength) this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
+        if (!isSame || length < oldLength || oldLength === 0) this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
+        // Extensions can still have the array and change it. Most lists only have numbers, and then nothing is kept.
+        variable._original = lastReplaced === -1 ? null : array.slice(0, lastReplaced + 1);
+        variable._ownsOriginal = true;
+        // The view has the text of numbers.
+        if (variable._original !== null || (copy !== null && copy.hasText)) variable._viewVersion = -1;
+        variable._array = null;
+    }
+
+    /**
+     * @param {any} variable List
+     * @param {number} data Address of the first item
+     * @param {any[]} array The new items
+     * @param {number} oldLength How many items are already in memory
+     * @returns {{isSame: boolean, lastReplaced: number}} Whether none of those had to be changed, and the index of the last
+     *   text that is stored as a number
+     */
+    writeList (variable, data, array, oldLength) {
+        const {length} = array;
+        const {strings} = this;
         // Lists from project files often have the same strings many times. Each handle needs memory, so share them.
         /** @type {Map<string, number>} */
         const known = new Map();
+        let {F64, U32} = this;
+        let isSame = true;
+        /** @type {boolean|null} null if that wasn't necessary to know yet */
+        let canReplaceText = null;
+        let lastReplaced = -1;
+        // Most lists only have numbers, and some have millions of them.
+        const numbers = oldLength === 0 ? copyNumbers(array, F64, data >>> 3) : 0;
         for (let i = numbers; i < length; i++) {
-            const value = array[i];
-            const address = base + (i * 8);
-            if (typeof value === 'number' && value === value) {
-                this.F64[address >>> 3] = value;
-            } else if (typeof value === 'string') {
-                const number = value.charCodeAt(0) < 65 /* A */ ? toFiniteNumber(value) : null;
+            let value = array[i];
+            if (typeof value === 'string' && canReplaceText !== false && value.charCodeAt(0) < 65 /* A */) {
+                const number = toFiniteNumber(value);
                 if (number !== null) {
                     if (canReplaceText === null) canReplaceText = this.canReplaceText(variable);
                     if (canReplaceText) {
-                        this.F64[address >>> 3] = number;
+                        value = number;
                         lastReplaced = i;
-                        continue;
                     }
                 }
+            }
+            const index = (data >>> 3) + i;
+            if (i < oldLength) {
+                const old = F64[index];
+                if (old === old) {
+                    // 0 and -0 are different.
+                    if (old === value && (old !== 0 || 1 / old === 1 / value)) continue;
+                } else if (
+                    typeof value === 'string' && U32[(index * 2) + 1] === L.TAG_STRING &&
+                    strings[U32[index * 2]] === value
+                ) {
+                    continue;
+                }
+                isSame = false;
+            }
+            if (typeof value === 'number' && value === value) {
+                F64[index] = value;
+            } else if (typeof value === 'string') {
                 let handle = known.get(value);
                 if (typeof handle === 'undefined') {
                     handle = this.string(value);
                     if (known.size === MAX_KNOWN_STRINGS) known.clear();
                     known.set(value, handle);
+                    // The memory could have grown.
+                    ({F64, U32} = this);
                 }
-                this.U32[address >>> 2] = handle;
-                this.U32[(address + 4) >>> 2] = L.TAG_STRING;
+                U32[index * 2] = handle;
+                U32[(index * 2) + 1] = L.TAG_STRING;
             } else {
                 // Extensions can make lists with holes. Reading those items returns an empty string.
-                this.write(address, value ?? '');
+                this.write(index * 8, value ?? '');
+                ({F64, U32} = this);
             }
         }
-        const header = list >>> 2;
-        this.U32[header + (L.LIST_DATA >>> 2)] = base;
-        this.U32[header + (L.LIST_BASE >>> 2)] = base;
-        this.I32[header + (L.LIST_LENGTH >>> 2)] = length;
-        this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
-        this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
-        this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
-        this.I32[header + (L.LIST_SEARCHES >>> 2)] = 0;
-        // Extensions can still have the array and change it. Most lists only have numbers, and then nothing is kept.
-        variable._original = lastReplaced === -1 ? null : array.slice(0, lastReplaced + 1);
-        variable._viewVersion = -1;
-        // At the end, so that nothing is lost if there isn't enough memory
-        variable._array = null;
+        return {isSame, lastReplaced};
     }
 
     /**
@@ -1072,9 +1206,10 @@ class Store {
             const list = variable._address;
             const owner = this.I32[(list + L.LIST_OWNER) >>> 2];
             if (variable._array === null) {
-                this.freeListItems(list);
+                this.leaveMemory(variable);
                 variable._array = [];
             }
+            this.forgetCopy(variable);
             // @ts-ignore
             this.lists[owner] = null;
             this.freeLists.push(owner);
@@ -1222,8 +1357,10 @@ class Store {
         this.I32[header + (L.LIST_CAPACITY >>> 2)] = Math.floor(this.sizeOf(base) / 8);
         this.I32[header + (L.LIST_IN_JS >>> 2)] = 0;
         this.I32[header + (L.LIST_CHANGED >>> 2)] = 1;
-        // Nothing changes that array.
+        // It is copied before anything changes it.
         variable._original = oldList._original;
+        variable._ownsOriginal = false;
+        oldList._ownsOriginal = false;
         variable._array = null;
         return variable;
     }
@@ -1552,6 +1689,10 @@ class Store {
      * characters move.
      */
     collect () {
+        // Their strings could be garbage soon.
+        for (const list of this.lists) {
+            if (list) this.forgetCopy(list);
+        }
         const count = this.strings.length;
         if (this.marks.length < count) this.marks = new Uint8Array((this.stringCapacity + 3) & ~3);
         if (this.mark === null) this.mark = createMarker(this.memory);

@@ -416,6 +416,22 @@ const createEnvironment = (store, sites) => {
     };
 
     /**
+     * @param {any} site
+     * @param {Function} blockFunction
+     * @param {any} inputs
+     * @param {any} blockUtility
+     * @returns {any}
+     */
+    const runBlock = (site, blockFunction, inputs, blockUtility) => {
+        if (site.isCore) return blockFunction(inputs, blockUtility);
+        store.block = blockFunction;
+        store.blockCalls++;
+        const returnValue = blockFunction(inputs, blockUtility);
+        store.block = null;
+        return returnValue;
+    };
+
+    /**
      * Finish the function after the first run of the block. See executeInCompatibilityLayer() in jsexecute.
      */
     const continueBlock = function* (script, site, blockFunction, inputs, stackFrame, returnValue) {
@@ -423,7 +439,7 @@ const createEnvironment = (store, sites) => {
 
         const executeBlock = () => {
             blockUtility.init(thread, site.id, stackFrame);
-            return blockFunction(inputs, blockUtility);
+            return runBlock(site, blockFunction, inputs, blockUtility);
         };
         const waitPromise = function* (promise) {
             let result;
@@ -577,7 +593,7 @@ const createEnvironment = (store, sites) => {
             // Blocks with branches keep theirs from one iteration to the next
             const stackFrame = site.hasBranches ? arg(site.names.length) : {};
             blockUtility.init(thread, site.id, stackFrame);
-            const returnValue = blockFunction(inputs, blockUtility);
+            const returnValue = runBlock(site, blockFunction, inputs, blockUtility);
             if (thread.status === 0 /* STATUS_RUNNING */ && !isPromise(returnValue)) {
                 finishBlock(site, returnValue);
                 if (site.isCore || store.depth !== 1 || !store.shouldCollect()) return 0;
