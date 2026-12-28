@@ -796,3 +796,50 @@ same('showing and hiding a variable many times', [{variables: {x: 1, y: 2, i: 0,
         }
     }
 });
+
+const binary = (opcode, left, right) => block(opcode, {NUM1: left, NUM2: right});
+for (const [a, b] of [[7, 2], ['7', '0'], ['', 'abc'], [0, 0], ['-0', 3], ['Infinity', 'Infinity'], [1e300, 1e-300]]) {
+    same(`calculations that a loop repeats: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, c: 5, d: 0, i: 0, sum: 0}, lists: {log: []}
+    }, {
+        scripts: [
+            define('change', [], [
+                block('control_repeat', {TIMES: 2, SUBSTACK: [changeVariable('c', 1)]})
+            ], {warp: true}),
+            define('add %s', ['x'], [
+                changeVariable('sum', binary('operator_divide', argument('x'), variable('b'))),
+                addToList('log', binary('operator_divide', variable('a'), variable('b')))
+            ], {warp: true}),
+            define('loops %s %s', ['x', 'y'], [
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    changeVariable('i', 1),
+                    addToList('log', binary('operator_divide', variable('a'), variable('b'))),
+                    addToList('log', binary('operator_mod', argument('x'), argument('y'))),
+                    addToList('log', binary('operator_add', 1, block('operator_mathop', {
+                        NUM: binary('operator_divide', argument('x'), variable('b'))
+                    }, {OPERATOR: 'sqrt'}))),
+                    // These change
+                    addToList('log', binary('operator_divide', variable('a'), variable('i'))),
+                    addToList('log', binary('operator_divide', variable('a'), variable('c'))),
+                    call('change'),
+                    addToList('log', binary('operator_divide', variable('a'), variable('c'))),
+                    call('add %s', variable('i')),
+                    setVariable('d', 0),
+                    block('control_repeat', {TIMES: 3, SUBSTACK: [
+                        changeVariable('d', binary('operator_divide', variable('i'), argument('y'))),
+                        changeVariable('d', binary('operator_mod', variable('a'), 3)),
+                        addToList('log', variable('d'))
+                    ]})
+                ]}),
+                setVariable('b', binary('operator_divide', variable('a'), variable('b'))),
+                addToList('log', binary('operator_divide', variable('a'), variable('b')))
+            ], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [
+                call('loops %s %s', variable('a'), variable('b')), call('loops %s %s', 5, 1.5)
+            ]})]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable i'], 18);
+        assert.strictEqual(state.targets[0]['list log'].length, 6 * ((3 * 10) + 1));
+    });
+}
