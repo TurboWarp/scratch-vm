@@ -832,11 +832,25 @@ const functions = {
                     op.i32store(L.LAST_SEARCHES),
                     op.get(0), op.get(searches), op.i32store(L.LIST_SEARCHES)
                 ]),
-                lowWord(op.get(1)), op.get(tag), op.i32(31), op.i32mul, op.i32add,
+                // Projects often make the same text again and again, so different handles have to find the same result.
+                op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(I32,
+                    [lowWord(op.get(1)), op.call(m.use('hashText'))],
+                    [lowWord(op.get(1)), op.get(tag), op.i32(31), op.i32mul, op.i32add]
+                ),
                 op.i32(0x9e3779b1 | 0), op.i32mul, op.get(searches), op.i32xor, op.i32(0x9e3779b1 | 0), op.i32mul,
                 op.i32(32 - Math.log2(L.SEARCHES_COUNT)), op.i32shru, op.i32(4), op.i32shl, op.set(known),
                 op.get(known), op.i32load(L.SEARCHES + 8), op.get(searches), op.i32eq,
-                op.get(known), op.i64load(L.SEARCHES), op.get(1), op.i64reinterpret, op.i64eq, op.i32and,
+                op.if(I32, [
+                    op.get(known), op.i64load(L.SEARCHES), op.get(1), op.i64reinterpret, op.i64eq,
+                    op.if(I32, op.i32(1), [
+                        op.get(tag), op.i32(L.TAG_STRING), op.i32eq,
+                        op.get(known), op.i32load(L.SEARCHES + 4), op.i32(L.TAG_STRING), op.i32eq, op.i32and,
+                        op.if(I32, [
+                            op.get(known), op.i32load(L.SEARCHES), lowWord(op.get(1)), op.call(m.use('isSameName'))
+                        ], op.i32(0))
+                    ])
+                ], op.i32(0)),
                 op.if(VOID, [
                     op.get(known), op.i32load(L.SEARCHES + 12), op.tee(result), op.i32(0), op.i32gts,
                     op.if(VOID, [op.get(result), op.return]),

@@ -746,6 +746,18 @@ searching('text with the same handle as garbage that was searched for', [
     addToList('log', find(join('wor', join('d', block('operator_add', {NUM1: variable('i'), NUM2: 3})))))
 ], [4, 5, 6]);
 
+// More than what fits into the table, so different text gets the same place there.
+searching('searching for a lot of different text', [
+    setVariable('y', 0), setVariable('steps', 0),
+    block('control_repeat', {TIMES: 1500, SUBSTACK: [
+        changeVariable('steps', 1),
+        changeVariable('y', block('operator_multiply', {
+            NUM1: find(join('wo', join('rd', variable('steps')))), NUM2: variable('steps')
+        }))
+    ]}),
+    addToList('log', variable('y'))
+], Array.from({length: 3}, () => words.reduce((sum, _, i) => sum + (i * (i + 1)), 0)));
+
 searching('searching in lists that change', [
     setVariable('z', 'word19'),
     addToList('log', find(variable('z'))), addToList('words', 'new'), addToList('log', find('new')),
