@@ -478,7 +478,7 @@ const functions = {
                 ]),
                 // So close to 0 that the result is 1
                 op.get(0), op.f64abs, op.f64(2e-17), op.f64lt, op.if(VOID, [op.f64(1), op.return]),
-                op.get(0), op.call(m.js('pow10'))
+                op.f64(10), op.get(0), op.call(m.js('pow'))
             ];
         }
     },
