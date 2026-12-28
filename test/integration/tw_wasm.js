@@ -946,3 +946,50 @@ same('taking numbers apart', [{
     const start = NUMBERS_WITH_PARTS.indexOf(4278190335) * 9;
     assert.deepStrictEqual(log.slice(start, start + 9), [0, 0, 0, 0, 0, 3, 1 / 3, 'item 0', 'item 99']);
 });
+
+const isBelow = (left, right) => block('operator_lt', {OPERAND1: left, OPERAND2: right});
+
+same('custom blocks that often do nothing', [{
+    variables: {i: 0, count: 0, sum: 0, limit: 3, text: 'b'}, lists: {list: [4, 'c', 1, '', 5, 'a', '2']}
+}, {
+    scripts: [
+        define('stops %s', ['value'], [
+            block('control_if', {CONDITION: isBelow(argument('value'), variable('limit')), SUBSTACK: [stop('this script')]}),
+            block('control_repeat', {TIMES: 2, SUBSTACK: [changeVariable('sum', argument('value'))]}),
+            // The next call needs the new value.
+            changeVariable('limit', 0.5)
+        ], {warp: true}),
+        define('all in one %s %s', ['value', 'other'], [
+            block('control_if', {
+                CONDITION: block('operator_not', {OPERAND: block('operator_or', {
+                    OPERAND1: isBelow(argument('value'), argument('other')), OPERAND2: isBelow(variable('text'), argument('value'))
+                })}),
+                SUBSTACK: [
+                    changeVariable('count', 1),
+                    block('control_repeat', {TIMES: 3, SUBSTACK: [changeVariable('sum', argument('other'))]})
+                ]
+            })
+        ], {warp: true}),
+        define('pauses %s', ['value'], [
+            block('control_if', {CONDITION: isBelow(argument('value'), 3), SUBSTACK: [stop('this script')]}),
+            changeVariable('count', 100),
+            block('control_wait', {DURATION: 0}),
+            changeVariable('sum', argument('value'))
+        ]),
+        define('all', [], [
+            block('control_repeat', {TIMES: 7, SUBSTACK: [
+                changeVariable('i', 1),
+                call('stops %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'list'})),
+                call('all in one %s %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'list'}), variable('i')),
+                call('all in one %s %s', 7, block('operator_mathop', {NUM: -4}, {OPERATOR: 'sqrt'}))
+            ]})
+        ], {warp: true}),
+        [flag(), call('all'), block('control_repeat', {TIMES: 7, SUBSTACK: [
+            call('pauses %s', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'list'})), changeVariable('i', -1)
+        ]})]
+    ]
+}], state => {
+    assert.strictEqual(state.targets[0]['variable i'], 0);
+    assert.ok(state.targets[0]['variable count'] > 200);
+    assert.ok(state.targets[0]['variable limit'] > 3);
+});

@@ -181,6 +181,8 @@ class WasmGenerator {
          * @type {Map<string, string>}
          */
         this.frameLayouts = new Map();
+        /** @type {Map<string, any>} Results of guardOf() */
+        this.guards = new Map();
         /**
          * Same functions: what is guessed to contain whole numbers, and how large the function's stack frame is
          * @type {Map<string, {script: any, frameSize: number, variables: Map<string, any>, arguments: number[]}>}
@@ -331,6 +333,34 @@ class WasmGenerator {
      */
     isNumericArgument (name) {
         return !this.textUses.compared.has(argumentUse(name));
+    }
+
+    /**
+     * Many custom blocks do nothing if a condition isn't true. For example, 3D projects have one that draws a triangle but
+     * first makes sure that it can be seen. Finding that out before the call saves a lot of time if it often happens.
+     * @param {string} variant
+     * @returns {{condition: IntermediateInput, isNegated: boolean}|null} The custom block does nothing if the condition isn't
+     *   true, or if it is true and isNegated. null if there is no condition like that, or if it takes too long to check.
+     */
+    guardOf (variant) {
+        let guard = this.guards.get(variant);
+        if (typeof guard !== 'undefined') return guard;
+        guard = null;
+        const {stack} = this.procedures[variant];
+        const first = stack && stack.blocks[0];
+        if (first && first.opcode === StackOpcode.CONTROL_IF_ELSE) {
+            const {condition, whenTrue, whenFalse} = first.inputs;
+            const stops = whenTrue.blocks.length !== 0 && whenTrue.blocks[0].opcode === StackOpcode.CONTROL_STOP_SCRIPT;
+            const {size, changes} = this.analysis.effectsOf(condition);
+            if (
+                (stops || (stack.blocks.length === 1 && whenFalse.blocks.length === 0)) &&
+                size <= MAX_GUARD_SIZE && !changes && isQuickToCheck(condition)
+            ) {
+                guard = {condition, isNegated: stops};
+            }
+        }
+        this.guards.set(variant, guard);
+        return guard;
     }
 
     /**
@@ -593,6 +623,23 @@ const REPEATABLE = new Set([
 const isRepeatable = ({opcode, inputs}) => (
     REPEATABLE.has(opcode) &&
     ['target', 'value', 'left', 'right'].every(name => !(inputs[name] && inputs[name].opcode) || isRepeatable(inputs[name]))
+);
+
+/** Conditions with more blocks than this are not checked before calling a custom block, see WasmGenerator.guardOf() */
+const MAX_GUARD_SIZE = 40;
+const QUICK_BLOCKS = new Set([
+    ...REPEATABLE, InputOpcode.LIST_GET, InputOpcode.OP_EQUALS, InputOpcode.OP_LESS, InputOpcode.OP_GREATER,
+    InputOpcode.OP_AND, InputOpcode.OP_OR, InputOpcode.OP_NOT, InputOpcode.CAST_BOOLEAN
+]);
+for (const opcode of [InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]) QUICK_BLOCKS.delete(opcode);
+
+/**
+ * @param {IntermediateInput} input
+ * @returns {boolean} true if there are only blocks in it that take little time
+ */
+const isQuickToCheck = ({opcode, inputs}) => (
+    QUICK_BLOCKS.has(opcode) &&
+    Object.values(inputs).every(input => !(input instanceof IntermediateInput) || isQuickToCheck(input))
 );
 
 /** Blocks that never move a sprite. Everything in them is compiled like all other blocks. */
@@ -3602,17 +3649,43 @@ class FunctionGenerator {
             return this.inline(inputs, args.slice(0, count), args.slice(count), facts, integers, isInput);
         }
 
-        const prepare = [this.prepareFor(info), info.exits ? this.simplifyFacts() : []];
         const func = /** @type {Func} */ (info.func);
-        if (!info.exits) {
-            return [op.get(0), args, prepare, op.call(func), isInput ? [] : op.drop];
+        const makeCall = () => {
+            const prepare = [this.prepareFor(info), info.exits ? this.simplifyFacts() : []];
+            if (!info.exits) return [op.get(0), args, prepare, op.call(func), isInput ? [] : op.drop];
+            this.before.push(this.pausable(
+                [op.get(0), op.i32(0), args, prepare, op.call(func)],
+                [op.get(0), op.i32(1), procedure.arguments.map(() => op.f64(0)), op.call(func)]
+            ));
+            return [];
+        };
+
+        const guard = isInput || pausesFirst ? null : this.generator.guardOf(inputs.variant);
+        if (guard) {
+            const start = [];
+            args = args.map((code, i) => {
+                if (i < count && i < inputs.arguments.length && inputs.arguments[i].opcode === InputOpcode.CONSTANT) return code;
+                if (i >= count) {
+                    start.push(code);
+                    return [];
+                }
+                const local = this.temporary(F64);
+                start.push(code, op.set(local));
+                return op.get(local);
+            });
+            this.before.push(this.atom(start));
+            const known = isNumeric.map((isNumber, i) => facts[i] || (isNumber ? REAL_NUMBER : undefined));
+            const condition = this.withArguments(procedure, inputs, args, known, () => this.boolean(guard.condition));
+            this.before.push(this.ifAtom([condition, guard.isNegated ? op.i32eqz : []], () => {
+                const [atoms, code] = this.collect(makeCall);
+                atoms.push(this.atom(code));
+                return atoms;
+            }));
+            return [];
         }
 
-        this.before.push(this.pausable(
-            [op.get(0), op.i32(0), args, prepare, op.call(func)],
-            [op.get(0), op.i32(1), procedure.arguments.map(() => op.f64(0)), op.call(func)]
-        ));
-        if (!isInput) return [];
+        const code = makeCall();
+        if (!info.exits || !isInput) return code;
         const result = this.savedTemporary(F64);
         this.before.push(this.atom([op.i32(0), op.f64load(L.RESULT), op.set(result)]));
         return op.get(result);
@@ -3633,6 +3706,32 @@ class FunctionGenerator {
             variant !== this.script.procedureVariant &&
             this.inlining.every(i => i.variant !== variant)
         );
+    }
+
+    /**
+     * Compile an input from another custom block that can't change anything.
+     * @param {any} procedure IntermediateScript
+     * @param {any} inputs of the block that calls it
+     * @param {any[]} args Code that leaves the value of each argument
+     * @param {Array<import('./facts').Fact|undefined>} facts What is known about them
+     * @param {() => any} callback
+     * @returns {any} what the callback returned
+     */
+    withArguments (procedure, inputs, args, facts, callback) {
+        const {script, argumentCode, argumentFacts, argumentInputs, argumentIntegers, argumentPrefix} = this;
+        this.inlinedSize++;
+        this.script = procedure;
+        this.argumentCode = args;
+        this.argumentFacts = facts;
+        this.argumentInputs = inputs.arguments.map(i => this.constantOf(i) || i);
+        this.argumentIntegers = [];
+        this.argumentPrefix = `argument in ${this.inlinedSize}:`;
+        const result = callback();
+        for (const keys of [this.indexLocals, this.numberLocals, this.state.indexes, this.state.numbers]) {
+            for (const key of keys.keys()) if (key.startsWith(this.argumentPrefix)) keys.delete(key);
+        }
+        Object.assign(this, {script, argumentCode, argumentFacts, argumentInputs, argumentIntegers, argumentPrefix});
+        return result;
     }
 
     /**
@@ -4282,6 +4381,8 @@ class FunctionGenerator {
                     continue;
                 }
                 const info = this.analysis.procedure(variant);
+                const guard = this.generator.guardOf(variant);
+                if (guard) for (const [key, variable] of this.analysis.effectsOf(guard.condition).uses) uses.set(key, variable);
                 for (const key of info.writes) others.add(key);
                 readsAll = readsAll || info.readsAll;
                 if (info.writesAll || info.pauses) canKeep = false;
