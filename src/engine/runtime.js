@@ -10,6 +10,7 @@ const Profiler = require('./profiler');
 const Sequencer = require('./sequencer');
 const execute = require('./execute.js');
 const compilerExecute = require('../compiler/jsexecute');
+const IdleCompiler = require('../compiler/idle-compiler');
 const ScratchBlocksConstants = require('./scratch-blocks-constants');
 const TargetType = require('../extension-support/target-type');
 const Thread = require('./thread');
@@ -487,6 +488,7 @@ class Runtime extends EventEmitter {
         this.wasmStore = null;
         /** An extension listens for moving sprites or replaced a function for that. See hasForeignCode in wasmgen.js */
         this.wasmHasForeignCode = false;
+        this.idleCompiler = new IdleCompiler(this);
         /** false if blocks have changed since getTextUses() in compiler/wasm/text-uses.js */
         this.areTextUsesKnown = false;
 
@@ -2309,6 +2311,7 @@ class Runtime extends EventEmitter {
      * Dispose all targets. Return to clean state.
      */
     dispose () {
+        this.idleCompiler.stop();
         this.stopAll();
         // Deleting each target's variable's monitors.
         this.targets.forEach(target => {
@@ -2769,6 +2772,7 @@ class Runtime extends EventEmitter {
     setCompilerOptions (compilerOptions) {
         this.compilerOptions = Object.assign({}, this.compilerOptions, compilerOptions);
         this.resetAllCaches();
+        this.idleCompiler.start();
         this.emit(Runtime.COMPILER_OPTIONS_CHANGED, this.compilerOptions);
     }
 
@@ -3325,6 +3329,7 @@ class Runtime extends EventEmitter {
     handleProjectLoaded () {
         this.emit(Runtime.PROJECT_LOADED);
         this.resetRunId();
+        this.idleCompiler.start();
     }
 
     /**
