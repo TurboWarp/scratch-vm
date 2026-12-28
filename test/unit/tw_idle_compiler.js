@@ -151,3 +151,28 @@ test('the project is not changed', async () => {
     vm.runtime._step();
     assert.notStrictEqual(vm.toJSON(), before);
 });
+
+test('costumes are drawn in advance until the project starts', async () => {
+    for (const options of [{wasm: true}, {wasm: false}, {enabled: false}]) {
+        let count = 0;
+        const vm = new VirtualMachine();
+        vm.setCompilerOptions(options);
+        await vm.loadProject(project(PROJECT));
+        const {runtime} = vm;
+        runtime.renderer = {prepareSkins: () => ({continue: () => ++count < 5})};
+        runtime.idleCompiler.start();
+        for (let i = 0; i < 10; i++) idle(50);
+        assert.strictEqual(count, 5);
+        assert.strictEqual(requests.size, 0);
+
+        count = 0;
+        runtime.idleCompiler.start();
+        idle(50);
+        runtime.renderer = null;
+        vm.greenFlag();
+        for (let i = 0; i < 10; i++) idle(50);
+        assert.strictEqual(count, 1);
+        assert.strictEqual(requests.size, 0);
+        runtime.dispose();
+    }
+});
