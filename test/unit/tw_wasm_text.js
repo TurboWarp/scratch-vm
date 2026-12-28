@@ -407,13 +407,18 @@ test('finding items', () => {
     for (let i = 0; i < ROUNDS / 10; i++) {
         const item = randomValue();
         const array = [];
-        for (let n = int(12); n > 0; n--) array.push(pick([similar, randomValue])(item));
-        const items = store.alloc(100);
+        for (let n = int(24); n > 0; n--) array.push(pick([similar, randomValue])(item));
+        const items = store.alloc(24 * 8);
         array.forEach((value, j) => store.write(items + (j * 8), value));
         store.U32[(header + L.LIST_DATA) >>> 2] = items;
-        store.U32[(header + L.LIST_LENGTH) >>> 2] = array.length;
-        const expected = array.findIndex(value => Cast.compare(value, item) === 0) + 1;
-        same(wasm.listFind(header, item), expected, 'listFind', [item, ...array]);
+        // Everything that changes items has to do this
+        store.U32[(header + L.LIST_SEARCHES) >>> 2] = 0;
+        // The first search only sees some of the items. Items that are added later don't need the line above.
+        for (const length of [int(array.length + 1), array.length, array.length]) {
+            store.U32[(header + L.LIST_LENGTH) >>> 2] = length;
+            const expected = array.slice(0, length).findIndex(value => Cast.compare(value, item) === 0) + 1;
+            same(wasm.listFind(header, item), expected, 'listFind', [item, length, ...array]);
+        }
         store.free(items);
         collectSometimes();
     }
