@@ -1120,3 +1120,26 @@ same('functions of constants', [{variables: {x: 2}, lists: {log: []}}, {
     assert.strictEqual(log[1], Math.log(2));
     assert.deepStrictEqual(log.slice(0, 80), log.slice(80));
 });
+
+same('arguments that are the text "last"', [{
+    variables: {}, lists: {replaced: [1, 2, 3], inserted: [1, 2, 3], deleted: [1, 2, 3], log: []}
+}, {
+    scripts: [
+        define('replace %s', ['p'], [
+            block('data_replaceitemoflist', {INDEX: argument('p'), ITEM: 'x'}, {LIST: 'replaced'})
+        ], {warp: true}),
+        define('insert %s', ['p'], [
+            block('data_insertatlist', {INDEX: argument('p'), ITEM: 'x'}, {LIST: 'inserted'})
+        ], {warp: true}),
+        define('delete %s', ['p'], [block('data_deleteoflist', {INDEX: argument('p')}, {LIST: 'deleted'})], {warp: true}),
+        define('get %s', ['p'], [
+            addToList('log', block('data_itemoflist', {INDEX: argument('p')}, {LIST: 'replaced'}))
+        ], {warp: true}),
+        [flag(), ...['replace %s', 'insert %s', 'delete %s', 'get %s'].map(i => call(i, 'last'))]
+    ]
+}], state => {
+    assert.deepStrictEqual(state.targets[0]['list replaced'], [1, 2, 'x']);
+    assert.deepStrictEqual(state.targets[0]['list inserted'], [1, 2, 3, 'x']);
+    assert.deepStrictEqual(state.targets[0]['list deleted'], [1, 2]);
+    assert.deepStrictEqual(state.targets[0]['list log'], ['x']);
+});

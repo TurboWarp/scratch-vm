@@ -253,6 +253,7 @@ const analyze = (target, runtime) => {
         case 'data_insertatlist':
         case 'data_replaceitemoflist':
             addSource(listUse(nameOf(block.fields.LIST)), inputs.ITEM);
+            if (inputs.INDEX) addSpelled({opcode, inputs: {INDEX: inputs.INDEX}});
             continue;
         case 'data_showvariable':
             flow.rounded.add(variableUse(nameOf(block.fields.VARIABLE)));
