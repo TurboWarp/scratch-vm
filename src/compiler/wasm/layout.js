@@ -490,7 +490,9 @@ module.exports = {
     TOUCHING_SPRITE_ANSWERS: 20,
     /** f64[4]: left, right, bottom, top. Nothing is touched outside of these. */
     TOUCHING_SPRITE_BOUNDS: 24,
-    TOUCHING_SPRITE_SIZE: 56,
+    /** i32: the target that can use the mask. If that is one of the targets in the mask, it would find itself. */
+    TOUCHING_SPRITE_ASKER: 56,
+    TOUCHING_SPRITE_SIZE: 64,
 
     /** Each pen line is 10 f32 like in scratch-render's PenSkin */
     PEN_LINE_SIZE: 40,

@@ -593,6 +593,10 @@ test('touching a sprite while moving', () => {
     // Another sprite moved
     store.I32[L.DIRTY_TARGETS >>> 2] = address + 1024;
     assert.ok(isAsked());
+    // Another target asked in between
+    store.I32[(entry.address + L.TOUCHING_SPRITE_ASKER) >>> 2] = address + 1024;
+    assert.ok(isAsked());
+    assert.ok(!isAsked());
     // It has more clones now
     store.spriteTouching.forget(entry);
     assert.ok(isAsked());
