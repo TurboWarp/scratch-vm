@@ -694,6 +694,12 @@ const restoreGlobalState = () => {
     globalState.thread = threadStack.pop();
 };
 
+/** Allow the last thread and its target to be garbage collected. */
+const forgetThread = () => {
+    globalState.thread = null;
+    globalState.blockUtility.thread = null;
+};
+
 /**
  * Add a runtime function and any others that it uses.
  * @param {Map<string, string>} functions Maps name to source. Modified in-place.
@@ -736,6 +742,7 @@ execute.runtimeFunctions = runtimeFunctions;
 execute.addRuntimeFunction = addRuntimeFunction;
 execute.saveGlobalState = saveGlobalState;
 execute.restoreGlobalState = restoreGlobalState;
+execute.forgetThread = forgetThread;
 execute.RETIRE_MAGIC = RETIRE_MAGIC;
 
 module.exports = execute;

@@ -55,6 +55,7 @@ class CompiledScript {
  * @returns {boolean} false if something needs scripts to be JavaScript
  */
 const canUseWasm = thread => !(
+    thread.target.runtime.needsMoreThanWasm ||
     // Extensions that generate JavaScript
     oldCompilerCompatibility.enabled ||
     // The profiler

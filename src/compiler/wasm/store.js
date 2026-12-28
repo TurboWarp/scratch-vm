@@ -66,13 +66,13 @@ const isNotActuallyZero = val => {
 };
 
 /**
- * @returns {WebAssembly.Memory}
+ * @returns {{memory: WebAssembly.Memory, maximum: number}} The maximum size is in pages of 64 KB.
  */
 const createMemory = () => {
     // Browsers can reserve address space for the maximum. 32 bit browsers and some phones don't have that much.
     for (let maximum = 65536; maximum >= 4096; maximum /= 2) {
         try {
-            return new WebAssembly.Memory({initial: 64, maximum});
+            return {memory: new WebAssembly.Memory({initial: 64, maximum}), maximum};
         } catch (e) {
             // Try a smaller one
         }
@@ -203,7 +203,14 @@ const copyNumbers = (array, to, start) => {
 class Store {
     constructor (runtime) {
         this.runtime = runtime;
-        this.memory = createMemory();
+        /** @type {{name: string, sprite: any}|null} See findSprite() in target.js */
+        this.lastSprite = null;
+        const {memory, maximum} = createMemory();
+        this.memory = memory;
+        /** How many bytes there can be */
+        this.maximumSize = maximum * 65536;
+        /** The memory was too small for something. */
+        this.isFull = false;
         this.refreshViews();
 
         writeTrigNumbers(this.F64);
@@ -810,6 +817,24 @@ class Store {
     }
 
     /**
+     * Phones can have a limit that is lower than what some projects need.
+     * @param {any[]} targets
+     * @returns {boolean} Whether there probably is enough memory for their lists
+     */
+    hasSpaceFor (targets) {
+        let bytes = 0;
+        for (const target of targets) {
+            for (const variable of Object.values(target.variables)) {
+                if (!Array.isArray(variable.value)) continue;
+                // Each text also needs an entry in the string table.
+                const isText = this.hasTextItems({_array: variable.value});
+                bytes += variable.value.length * (isText ? 8 + (1 << L.STRING_SHIFT) : 8);
+            }
+        }
+        return bytes * 1.25 < this.maximumSize;
+    }
+
+    /**
      * @param {any} variable List
      * @returns {boolean} true if many of its items are something else than a number
      */
@@ -914,11 +939,21 @@ class Store {
         return variable._original;
     }
 
+    /** Scripts will be JavaScript from now on. */
+    moveListsToJS () {
+        for (const list of this.lists) {
+            if (!list) continue;
+            if (list._array === null) this.moveListToJS(list);
+            this.forgetCopy(list);
+        }
+    }
+
     /**
      * Move a list to memory before a script needs it.
      * @returns {boolean} false if there is none left
      */
     moveNextList () {
+        if (this.isFull) return false;
         const list = this.lists.find(i => i && Array.isArray(i._array) && i._array.length > 0);
         if (!list) return false;
         try {

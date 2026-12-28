@@ -1011,3 +1011,51 @@ test('garbage of extension blocks is collected in loops without screen refresh',
     // Without collecting, there would be 600000
     assert.ok(store.strings.length < 100000, `${store.strings.length}`);
 });
+
+test('projects that need too much memory run as JavaScript', async t => {
+    const targets = [{variables: {i: 0}, lists: {numbers: Array.from({length: 1000}, (_, i) => i), text: ['a', 'b']}}, {
+        scripts: [[flag(), changeVariable('i', block('data_itemoflist', {INDEX: 7}, {LIST: 'numbers'})), addToList('text', 'c')]]
+    }];
+    const {vm, runtime, store} = await load(targets);
+    store.maximumSize = 10000;
+    assert.ok(!store.hasSpaceFor(runtime.targets));
+    store.maximumSize = 11000;
+    assert.ok(store.hasSpaceFor(runtime.targets));
+
+    // The browser only allows small memories.
+    t.mock.method(Store.prototype, 'hasSpaceFor', () => false);
+    const run = () => {
+        vm.greenFlag();
+        runtime._step();
+        const {i, text} = runtime.getTargetForStage().variables;
+        return [i.value, text.value.length, runtime.wasmStore !== null];
+    };
+    await vm.loadProject(project(targets));
+    assert.deepStrictEqual(run(), [6, 3, false]);
+    assert.deepStrictEqual(run(), [12, 4, false]);
+    // This is only about that project.
+    t.mock.restoreAll();
+    await vm.loadProject(project(targets));
+    assert.deepStrictEqual(run(), [6, 3, true]);
+});
+
+test('a project is JavaScript after it needed too much memory', async () => {
+    const {vm, runtime, store} = await load([{variables: {i: 0}, lists: {list: ['1.0']}}, {
+        scripts: [define('grow', [], [block('control_repeat', {TIMES: 600000, SUBSTACK: [addToList('list', variable('i'))]})], {
+            warp: true
+        }), [flag(), changeVariable('i', 1), call('grow')]]
+    }]);
+    vm.greenFlag();
+    store.allocator.reserve = () => false;
+    assert.throws(() => runtime._step(), /out of memory/);
+    const {i, list} = runtime.getTargetForStage().variables;
+    const length = list.peek().length;
+    assert.ok(length > 1 && length < 600001);
+    vm.greenFlag();
+    runtime._step();
+    assert.strictEqual(i.value, 2);
+    assert.strictEqual(list.value.length, length + 600000);
+    assert.strictEqual(list.value[0], '1.0');
+    const scripts = [...runtime.targets[1].blocks._cache.compiledScripts.values()];
+    assert.ok(scripts.length === 1 && !scripts[0].isWasm);
+});

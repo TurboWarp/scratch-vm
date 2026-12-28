@@ -224,6 +224,18 @@ class WasmGenerator {
         this.addresses = new Map();
     }
 
+    /**
+     * Call this when the module was made. Other versions of functions can still be made later, so this generator stays in
+     * memory for as long as the script. The code uses much more memory than what they need.
+     */
+    forgetCode () {
+        this.module = new Module();
+        this.used.clear();
+        this.imported.clear();
+        this.guards.clear();
+        this.analysis = this.analysis.withoutFunctions();
+    }
+
     // Used by functions.js
 
     /**

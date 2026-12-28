@@ -322,7 +322,7 @@ class SpriteTouching {
      */
     prepareSprite (entry) {
         const {store} = this;
-        const sprite = findSprite(store.runtime, entry.name);
+        const sprite = findSprite(store, entry.name);
         if (sprite === null) return false;
         const {clones} = sprite;
         const addresses = clones.map(clone => store.getTarget(clone).address);

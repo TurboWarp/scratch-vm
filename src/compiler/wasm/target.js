@@ -40,18 +40,13 @@ const originalIsTouchingSprite = RenderedTarget.prototype.isTouchingSprite;
 const originalDuplicateVariables = RenderedTarget.prototype.duplicateVariables;
 
 /**
- * The last sprite that was found by its name in each runtime. Most projects ask about the same one again and again.
- * @type {WeakMap<any, {name: string, sprite: any}>}
- */
-const lastSprites = new WeakMap();
-
-/**
- * @param {any} runtime
+ * Most projects ask about the same sprite again and again, so the store has the last one.
+ * @param {import('./store')} store
  * @param {string} name
  * @returns {any} Sprite of runtime.getSpriteTargetByName(name), or null
  */
-const findSprite = (runtime, name) => {
-    const last = lastSprites.get(runtime);
+const findSprite = (store, name) => {
+    const {runtime, lastSprite: last} = store;
     // Sprites that were deleted have no clones
     if (last && last.name === name && last.sprite.name === name && last.sprite.clones.length > 0) return last.sprite;
     const target = runtime.getSpriteTargetByName(name);
@@ -59,7 +54,7 @@ const findSprite = (runtime, name) => {
     const {sprite} = target;
     // If there are more, the first one can change.
     if (runtime.targets.every(i => i.isStage || i.sprite === sprite || i.sprite.name !== name)) {
-        lastSprites.set(runtime, {name, sprite});
+        store.lastSprite = {name, sprite};
     }
     return sprite;
 };
@@ -417,7 +412,7 @@ class WasmRenderedTarget extends RenderedTarget {
         if (typeof spriteName !== 'string' || RenderedTarget.prototype.isTouchingSprite !== originalIsTouchingSprite) {
             return super.isTouchingSprite(spriteName);
         }
-        const sprite = findSprite(this.runtime, spriteName);
+        const sprite = findSprite(this._memory, spriteName);
         if (sprite === null || !this.renderer) return false;
         const {clones} = sprite;
         candidates.length = 0;
