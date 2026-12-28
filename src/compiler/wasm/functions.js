@@ -506,10 +506,29 @@ const functions = {
                 op.return
             ]),
             highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
-            highWord(op.get(0)), op.i32(L.TAG_OBJECT), op.i32eq, op.i32or,
+            op.if(VOID, [
+                op.get(0), op.i64reinterpret, op.i32wrap, op.i32(46 /* . */), op.call(m.use('containsExactly')), op.i32eqz,
+                op.return
+            ]),
+            highWord(op.get(0)), op.i32(L.TAG_OBJECT), op.i32eq,
             op.if(VOID, [storeArg(0, op.get(0)), op.call(m.js('isInt')), op.return]),
             op.i32(1)
         ]
+    },
+
+    // Pick random when at least one input certainly isn't a whole number
+    pickRandomFloat: {
+        params: [F64, F64], results: [F64],
+        make: (m, f) => {
+            const low = f.local(F64);
+            const high = f.local(F64);
+            return [
+                op.get(0), op.get(1), op.f64eq, op.if(VOID, [op.get(0), op.return]),
+                op.get(0), op.get(1), op.f64min, op.set(low),
+                op.get(0), op.get(1), op.f64max, op.set(high),
+                op.call(m.use('random')), op.get(high), op.get(low), op.f64sub, op.f64mul, op.get(low), op.f64add
+            ];
+        }
     },
 
     // Pick random when it is not known if the inputs are whole numbers
