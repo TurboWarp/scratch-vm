@@ -626,12 +626,13 @@ const helpers = {
     sin: {params: 'f', result: 'f', make: () => Trig.sin},
     cos: {params: 'f', result: 'f', make: () => Trig.cos},
     tan: {params: 'f', result: 'f', make: () => Trig.tan},
+    // Browsers know what these are if they are imported directly, and then call them without the usual detour.
     asin: {params: 'f', result: 'f', make: () => Math.asin},
     acos: {params: 'f', result: 'f', make: () => Math.acos},
     atan: {params: 'f', result: 'f', make: () => Math.atan},
     exp: {params: 'f', result: 'f', make: () => Math.exp},
     log: {params: 'f', result: 'f', make: () => Math.log},
-    pow10: {params: 'f', result: 'f', make: () => n => 10 ** n},
+    pow: {params: 'ff', result: 'f', make: () => Math.pow},
 
     // Control
     check: {params: '', result: 'i', make: ({control}) => control.check},
