@@ -605,9 +605,18 @@ class Motion {
     watchSites (control, sites) {
         const {startSite, resumeSite} = control;
         control.startSite = (target, index) => {
+            const site = sites[index];
+            if (site.isSet) {
+                const {store} = this;
+                const value = store.F64[L.ARGS >>> 3];
+                // Anything that isn't a number is NaN here.
+                if (value === value && site.isSet(store.targets[store.I32[target >>> 2]].target, value, site.fields)) {
+                    this.runtime.requestRedraw();
+                    return 0;
+                }
+            }
             this.flush();
             const status = startSite(target, index);
-            const site = sites[index];
             if (site.hasRun) {
                 // Blocks that Scratch comes with don't change settings.
                 if (!site.isCore) {
