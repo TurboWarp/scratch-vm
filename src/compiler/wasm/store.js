@@ -252,6 +252,8 @@ class Store {
         this.constants = new Map();
         /** @type {Map<string, number>} */
         this.monitorStates = new Map();
+        /** @type {Map<string, Map<string, string>>} See getWrongGuesses() */
+        this.wrongGuesses = new Map();
         /** About how many strings were made since the last garbage collection */
         this.stringsMade = 0;
         this.stringsUntilCollection = MIN_STRINGS_UNTIL_COLLECTION;
@@ -297,6 +299,10 @@ class Store {
         // Tests change these to make rare things happen all the time.
         /** Iterations of loops until the next call of check() in index.js */
         this.loopBudget = 1000;
+        /**
+         * After a guess was wrong this many times, a new version of the function is made that doesn't expect the same again.
+         */
+        this.maxWrongGuesses = 200;
         /** Iterations of loops until they check whether they are stuck. JavaScript uses the same number. */
         this.stuckBudget = 100;
         /** Leave and enter functions again whenever check() is called */
@@ -653,6 +659,21 @@ class Store {
             this.monitorStates.set(id, address);
         }
         return address;
+    }
+
+    /**
+     * @param {any} script IntermediateScript
+     * @returns {Map<string, string>} What the compiler should not expect to be a whole number in this script. Keys are from
+     *   variableKey(), or 'argument:0' and so on. Values are WRONG_ALWAYS or WRONG_SIGN.
+     */
+    getWrongGuesses (script) {
+        const key = script.procedureVariant || `script ${script.topBlockId}`;
+        let result = this.wrongGuesses.get(key);
+        if (!result) {
+            result = new Map();
+            this.wrongGuesses.set(key, result);
+        }
+        return result;
     }
 
     /**

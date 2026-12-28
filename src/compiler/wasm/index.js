@@ -11,6 +11,8 @@ const {
     STATUS_RESUMED_FROM_PROMISE,
     STATUS_IDLE
 } = require('./wasmgen');
+const {CHECKED_LIMIT} = require('./facts');
+const {WRONG_ALWAYS, WRONG_SIGN} = require('./loops');
 const blocks = require('./blocks');
 const L = require('./layout');
 
@@ -741,6 +743,45 @@ const createImports = (store, generator) => {
 };
 
 /**
+ * Find out why a function could not go on.
+ * @param {Store} store
+ * @param {any} guess From WasmGenerator.guesses
+ * @param {number} target Address
+ * @returns {boolean} true if something new was added to Store.getWrongGuesses()
+ */
+const noteWrongGuesses = (store, guess, target) => {
+    const wrong = store.getWrongGuesses(guess.script);
+    let isNew = false;
+    const check = (key, value) => {
+        const isInteger = Number.isInteger(value) && Math.abs(value) <= CHECKED_LIMIT;
+        if (isInteger && value >= 0 && !Object.is(value, -0)) return;
+        const reason = isInteger && value < 0 && !key.startsWith('argument:') ? WRONG_SIGN : WRONG_ALWAYS;
+        if (wrong.get(key) === WRONG_ALWAYS || wrong.get(key) === reason) return;
+        wrong.set(key, reason);
+        isNew = true;
+    };
+    const own = store.targets[store.I32[target >>> 2]].target;
+    for (const [key, variable] of guess.variables) {
+        const owner = variable.scope === 'other' ?
+            variable.target :
+            (variable.scope === 'stage' ? store.runtime.getTargetForStage() : own);
+        const current = owner.variables[variable.id];
+        if (current) check(key, current.value);
+    }
+    // The function just saved them.
+    const frame = store.I32[L.SP >>> 2] - guess.frameSize;
+    for (const index of guess.arguments) {
+        const value = store.F64[(frame + ((index + 1) * 8)) >>> 3];
+        // Negative numbers are expected here.
+        check(`argument:${index}`, value < 0 ? -value : value);
+    }
+    return isNew;
+};
+
+/** How many versions there can be, not including the ones without guesses */
+const MAX_VERSIONS = 4;
+
+/**
  * Make functions that run the versions of functions that don't depend on guesses. They are compiled when they are used
  * for the first time.
  * @param {Store} store
@@ -750,25 +791,44 @@ const createImports = (store, generator) => {
  * @param {Record<string, any>} mainImports Imports of the module that needs them. They are added to this.
  */
 const addFallbacks = (store, sprite, scripts, mainGenerator, mainImports) => {
-    const compile = name => {
+    /**
+     * @param {string} name
+     * @param {number} version 0 for no guesses
+     */
+    const compile = (name, version) => {
         const generator = new WasmGenerator(store, sprite.clones[0], [scripts.entry], scripts.procedures);
         generator.frameLayouts = mainGenerator.frameLayouts;
         generator.addresses = mainGenerator.addresses;
         // Decides how arguments are passed
         generator.textUses = mainGenerator.textUses;
-        const bytes = generator.generate(name);
+        const bytes = generator.generate(name, version !== 0);
         const imports = createImports(store, generator);
+        const guess = generator.guesses.get(name);
+        if (guess) imports.fallback[name] = makeFallback(name, guess, version);
         imports.functions = mainImports.functions;
         const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
         return /** @type {any} */ (instance.exports[name]);
     };
-    for (const name of mainGenerator.frameLayouts.keys()) {
+    /**
+     * @param {string} name
+     * @param {any} guess From WasmGenerator.guesses
+     * @param {number} version
+     * @returns {Function}
+     */
+    const makeFallback = (name, guess, version) => {
         /** @type {Function|null} */
         let fallback = null;
-        mainImports.fallback[name] = (...args) => {
-            if (fallback === null) fallback = compile(name);
+        let count = 0;
+        return (...args) => {
+            if (++count === store.maxWrongGuesses && version < MAX_VERSIONS && noteWrongGuesses(store, guess, args[0])) {
+                fallback = compile(name, version + 1);
+            }
+            if (fallback === null) fallback = compile(name, 0);
             return fallback(...args);
         };
+    };
+    for (const name of mainGenerator.frameLayouts.keys()) {
+        mainImports.fallback[name] = makeFallback(name, mainGenerator.guesses.get(name), 1);
     }
 };
 

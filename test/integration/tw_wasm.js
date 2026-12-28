@@ -14,6 +14,7 @@ const {
 /** Collect garbage and leave and enter functions again whenever possible. */
 const stress = store => {
     store.loopBudget = 1;
+    store.maxWrongGuesses = 1;
     store.restartAlways = true;
     store.shouldCollect = () => store.stringsMade > 0;
 };
@@ -843,3 +844,32 @@ for (const [a, b] of [[7, 2], ['7', '0'], ['', 'abc'], [0, 0], ['-0', 3], ['Infi
         assert.strictEqual(state.targets[0]['list log'].length, 6 * ((3 * 10) + 1));
     });
 }
+
+same('guesses about whole numbers that are always wrong', [{
+    variables: {i: 0, sum: 0, runs: 0, wasm: 0}, lists: {list: [1, 2, 3, 4, 5]}
+}, {
+    scripts: [
+        define('sum from %s', ['from'], [
+            setVariable('i', argument('from')),
+            block('control_repeat', {TIMES: 4, SUBSTACK: [
+                changeVariable('sum', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'list'})),
+                changeVariable('sum', block('data_itemoflist', {INDEX: argument('from')}, {LIST: 'list'})),
+                changeVariable('i', 1)
+            ]})
+        ], {warp: true}),
+        [flag(), block('control_repeat', {TIMES: 5, SUBSTACK: [
+            block('control_repeat', {TIMES: 60, SUBSTACK: [
+                // Fractions, negative numbers, whole numbers, and text
+                call('sum from %s', 1.5),
+                call('sum from %s', -3),
+                call('sum from %s', variable('runs')),
+                call('sum from %s', 'last'),
+                changeVariable('runs', 1)
+            ]})
+        ]})]
+    ]
+}], (state, {vm}) => {
+    assert.strictEqual(state.targets[0]['variable runs'], 300);
+    const {wrongGuesses} = vm.runtime.wasmStore;
+    assert.ok([...wrongGuesses.values()].some(i => i.size > 0));
+}, {frames: 330});

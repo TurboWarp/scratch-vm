@@ -182,6 +182,11 @@ class WasmGenerator {
          */
         this.frameLayouts = new Map();
         /**
+         * Same functions: what is guessed to contain whole numbers, and how large the function's stack frame is
+         * @type {Map<string, {script: any, frameSize: number, variables: Map<string, any>, arguments: number[]}>}
+         */
+        this.guesses = new Map();
+        /**
          * Where variables are. All versions of a function use the same places, even if a variable was deleted since then.
          * @type {Map<string, {base: any, offset: number}>}
          */
@@ -371,11 +376,12 @@ class WasmGenerator {
     }
 
     /**
-     * @param {string|null} [onlySafe] Name of a function. Then the module only has the version of it without guesses,
-     * and imports the other functions from the module that was generated before.
+     * @param {string|null} [only] Name of a function. Then the module only has another version of it, and imports the other
+     * functions from the module that was generated before.
+     * @param {boolean} [canGuess] false for a version without guesses
      * @returns {Uint8Array}
      */
-    generate (onlySafe = null) {
+    generate (only = null, canGuess = true) {
         const all = [...this.scripts, ...Object.values(this.procedures).filter(i => i.stack !== null)];
         /** @type {Array<[any, Func]>} */
         const generated = [];
@@ -387,19 +393,27 @@ class WasmGenerator {
             const results = info.exits ? [I32] : (script.isProcedure ? [F64] : []);
             const simplified = script.procedureCode.replace(/%\w/g, '').replace(/[^a-zA-Z0-9]+/g, '_');
             const name = script.isProcedure ? `block${i}_${simplified.substring(0, 30)}` : `script${i}`;
-            if (onlySafe !== null) info.func = this.module.import('functions', name, params, results);
-            if (onlySafe === null || onlySafe === name) {
+            if (only !== null) info.func = this.module.import('functions', name, params, results);
+            if (only === null || only === name) {
                 const func = this.module.add(new Func(name, params, results));
-                func.exported = !script.isProcedure || onlySafe !== null;
-                if (onlySafe === null) info.func = func;
+                func.exported = !script.isProcedure || only !== null;
+                if (only === null) info.func = func;
                 generated.push([script, func]);
             }
         });
         for (const [script, func] of generated) {
-            const generator = new FunctionGenerator(this, script, func, onlySafe === null);
+            const generator = new FunctionGenerator(this, script, func, canGuess);
             generator.generate();
             const layout = `${generator.places} ${generator.saved.map(i => i[0]).join()}`;
-            if (onlySafe !== null) {
+            if (generator.fallback) {
+                this.guesses.set(func.name, {
+                    script,
+                    frameSize: (generator.saved.length + script.arguments.length + 1) * 8,
+                    variables: generator.guessedVariables,
+                    arguments: generator.guessedArguments
+                });
+            }
+            if (only !== null) {
                 if (this.frameLayouts.get(func.name) !== layout) {
                     throw new Error(`wasm: versions of ${func.name} are different`);
                 }
@@ -601,6 +615,10 @@ class FunctionGenerator {
          * @type {import('./encoder').Callable|null}
          */
         this.fallback = null;
+        /** @type {Map<string, any>} Variables that are guessed to contain whole numbers */
+        this.guessedVariables = new Map();
+        /** @type {number[]} */
+        this.guessedArguments = [];
         this.analysis = generator.analysis;
         this.script = script;
         const info = /** @type {import('./analysis').ScriptInfo} */ (generator.analysis.scripts.get(script));
@@ -4190,8 +4208,12 @@ class FunctionGenerator {
         const {state} = this;
         const variables = [...next.valid].filter(key => !key.startsWith('list:'));
         const {facts, whole} = this.generator.loopAnalysis.guess(
-            nodes, inlined, variables, known, this.argumentFacts, key => this.generator.canBeNumber(uses.get(key))
+            nodes, inlined, variables, known, this.argumentFacts, key => this.generator.canBeNumber(uses.get(key)),
+            this.generator.store.getWrongGuesses(this.script)
         );
+        for (const [key, fact] of facts) {
+            if (isWhole(fact) && !isWhole(known.get(key) || ANYTHING)) this.guessedVariables.set(key, uses.get(key));
+        }
         next.facts = facts;
         for (const key of facts.keys()) {
             if (!whole.has(key) && !(state.whole.has(key) && !sets.has(key))) continue;
@@ -4519,7 +4541,10 @@ class FunctionGenerator {
         visit(script.procedureVariant);
         const failed = new Label();
         const done = new Label();
-        const checks = loopAnalysis.guessArguments(script, [...scripts, ...Object.values(procedures)], inlined).map(i => {
+        this.guessedArguments = loopAnalysis.guessArguments(
+            script, [...scripts, ...Object.values(procedures)], inlined, this.generator.store.getWrongGuesses(script)
+        );
+        const checks = this.guessedArguments.map(i => {
             const local = this.func.local(I32);
             this.argumentFacts[i] = COUNTER;
             this.argumentIntegers[i] = local;
