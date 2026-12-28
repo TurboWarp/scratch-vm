@@ -1795,3 +1795,37 @@ for (const [a, b] of [[2, 3], ['5', ''], ['Infinity', '-Infinity'], [0, 'x'], ['
         assert.ok(state.targets[0]['list log'].length > values.length * 2 * constants.length);
     });
 }
+
+{
+    const letter = (index, string) => block('operator_letter_of', {LETTER: index, STRING: string});
+    const equals = (left, right) => block('operator_equals', {OPERAND1: left, OPERAND2: right});
+    const text = '0189a. -\u0663\u4e00é';
+    same('storing letters that can be digits', [{
+        variables: {i: 0, a: '', b: '', shown: '', sum: 0, text}, lists: {log: [], letters: [], key: []}
+    }, {
+        scripts: [
+            define('add %s', ['digit'], [
+                changeVariable('sum', argument('digit')), addToList('log', equals(argument('digit'), 1)),
+                addToList('log', equals(argument('digit'), 'a')), addToList('log', equals(argument('digit'), ''))
+            ], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: text.length + 2, SUBSTACK: [
+                setVariable('a', letter(variable('i'), variable('text'))),
+                setVariable('b', letter(binary('operator_add', variable('i'), 1), '10x')),
+                addToList('letters', letter(variable('i'), variable('text'))),
+                addToList('log', binary('operator_add', binary('operator_multiply', variable('a'), 2), variable('b'))),
+                addToList('log', block('operator_join', {STRING1: variable('a'), STRING2: variable('b')})),
+                addToList('log', equals(variable('a'), variable('b'))),
+                ...[0, '1', 'a', '.', '', ' ', 'A', '\u4e00', '01', 'infinity'].map(i => addToList('log', equals(variable('a'), i))),
+                addToList('log', block('data_itemoflist', {INDEX: variable('a')}, {LIST: 'letters'})),
+                addToList('log', binary('operator_add', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'letters'}), 1)),
+                addToList('log', block('operator_length', {STRING: variable('a')})),
+                addToList('log', block('operator_gt', {OPERAND1: variable('a'), OPERAND2: variable('b')})),
+                call('add %s', letter(variable('i'), variable('text'))),
+                changeVariable('i', 1)
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable sum'], 18);
+    });
+}
