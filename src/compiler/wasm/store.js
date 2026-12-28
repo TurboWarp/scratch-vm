@@ -276,6 +276,11 @@ class Store {
         this.refreshViews();
 
         writeTrigNumbers(this.F64);
+        /**
+         * Text of whole lists. Keys are addresses of headers.
+         * @type {Map<number, {version: number, length: number, text: string, handle: number}>}
+         */
+        this.listTexts = new Map();
         this.forgetHandles();
         this.F64.fill(NaN, L.TURNS >>> 3, (L.TURNS >>> 3) + (L.TURNS_COUNT * 4));
         for (let i = -L.POWERS; i <= L.POWERS; i++) {
@@ -915,6 +920,29 @@ class Store {
             this.listIndexes.set(address, index);
         }
         return index;
+    }
+
+    /**
+     * @param {number} address of the header of a list that is in memory
+     * @returns {number} Handle of all items as text
+     */
+    getListText (address) {
+        const version = this.getListVersion(address);
+        const length = this.I32[(address + L.LIST_LENGTH) >>> 2];
+        // Projects that compare a whole list with something usually do that many times.
+        let known = this.listTexts.get(address);
+        if (!known || known.version !== version || known.length !== length) {
+            const items = this.readList(address);
+            const separator = items.every(item => `${item}`.length === 1) ? '' : ' ';
+            known = {version, length, text: items.join(separator), handle: -1};
+            this.listTexts.set(address, known);
+        }
+        if (known.handle === -1) {
+            known.handle = this.string(known.text);
+            const entry = (this.stringTable + (known.handle << L.STRING_SHIFT)) >>> 2;
+            this.U32[entry + (L.STRING_FLAGS >>> 2)] |= L.STRING_IS_REMEMBERED;
+        }
+        return known.handle;
     }
 
     /**
@@ -1938,6 +1966,10 @@ class Store {
 
     /** Empty the tables that generated code uses to remember things about handles. */
     forgetHandles () {
+        for (const [address, known] of this.listTexts) {
+            known.handle = -1;
+            if (this.I32[(address + L.LIST_SEARCHES) >>> 2] !== known.version) this.listTexts.delete(address);
+        }
         const {U8, U32} = this;
         U8.fill(0, L.KNOWN_NUMBERS, L.KNOWN_NUMBERS + (L.KNOWN_NUMBERS_COUNT * 16));
         U8.fill(0, L.SEARCHES, L.SEARCHES + (L.SEARCHES_COUNT * 16));

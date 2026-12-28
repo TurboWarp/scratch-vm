@@ -1075,6 +1075,31 @@ for (const [name, special] of [
     }, {frames: 20});
 }
 
+{
+    const contents = () => block('data_listcontents', {}, {LIST: 'list'});
+    const note = () => [
+        addToList('log', contents()), addToList('log', block('operator_equals', {OPERAND1: contents(), OPERAND2: contents()})),
+        append('all', contents()), setVariable('x', contents()), append('x', '!'), append('x', '?'), addToList('log', contents())
+    ];
+    same('text of a list that is used often', [{
+        variables: {all: '', x: '', i: 0}, lists: {log: [], list: []}
+    }, {
+        scripts: [
+            define('all', [], [
+                ...note(), block('data_addtolist', {ITEM: 'a'}, {LIST: 'list'}), ...note(),
+                block('data_addtolist', {ITEM: 5}, {LIST: 'list'}), ...note(),
+                block('data_addtolist', {ITEM: 'two words'}, {LIST: 'list'}), ...note(),
+                block('data_replaceitemoflist', {INDEX: 1, ITEM: '\u00e9'}, {LIST: 'list'}), ...note(),
+                block('data_deleteoflist', {INDEX: 3}, {LIST: 'list'}), ...note(),
+                block('data_insertatlist', {INDEX: 1, ITEM: block('operator_not')}, {LIST: 'list'}), ...note(),
+                block('data_deletealloflist', {}, {LIST: 'list'}), ...note(), addToList('log', variable('x')),
+                setVariable('all', '')
+            ], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 4, SUBSTACK: [call('all')]})]
+        ]
+    }], state => assert.strictEqual(state.targets[0]['list log'].length, 4 * ((8 * 3) + 1)));
+}
+
 inWarp('random numbers with text', '', [
     ...['1.0', '-0.5', '.5', '1.', '1', 'a.b', 'abc', '', '1e3', '1e-3'].flatMap(text => [setVariable('x', text), ...[
         [text, 5], [5, text], [variable('x'), 7], [variable('x'), '7.0'], [variable('x'), variable('x')],

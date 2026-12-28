@@ -596,13 +596,7 @@ const helpers = {
     isAll: {params: '', result: 'i', make: ({arg}) => () => arg(0) === 'all'},
     listContents: {
         params: 'i', result: 'i',
-        make: ({store}) => list => {
-            const items = store.readList(list);
-            for (let i = 0; i < items.length; i++) {
-                if ((`${items[i]}`).length !== 1) return store.string(items.join(' '));
-            }
-            return store.string(items.join(''));
-        }
+        make: ({store}) => list => store.getListText(list)
     },
 
     // Math
