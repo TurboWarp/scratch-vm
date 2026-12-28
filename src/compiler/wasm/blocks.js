@@ -169,6 +169,10 @@ const inputs = {
         args: [['object', 'o']], result: 'v',
         make: ({site}) => (T, o) => (site(o) ? site(o).volume : 0)
     },
+    [InputOpcode.SENSING_SPRITE_EXISTS]: {
+        args: [['object', 'v']], result: 'b',
+        make: ({runtime, arg}) => () => (runtime.getSpriteTargetByName(arg(0)) ? 1 : 0)
+    },
     [InputOpcode.SENSING_OF_POS_X]: {
         args: [['object', 'o']], result: 'n',
         make: ({site}) => (T, o) => (site(o) ? site(o).x : 0)

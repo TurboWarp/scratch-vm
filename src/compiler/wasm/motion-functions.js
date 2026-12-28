@@ -757,6 +757,21 @@ inputs[InputOpcode.MOTION_DIRECTION_TO] = (func, {inputs: {x, y}}) => [
     op.call(func.generator.js('atan2')), op.f64(180), op.f64mul, op.f64(Math.PI), op.f64div, op.f64sub
 ];
 
+/**
+ * @param {any} generator
+ * @param {number} address of a sprite's original target
+ * @returns {any} code that leaves whether the sprite still has the name that it has now
+ */
+const spriteExists = ({store}, address) => {
+    const version = address + L.TARGET_NAME_VERSION;
+    return [op.i32(0), op.i32load(version), op.i32(store.I32[version >>> 2]), op.i32eq];
+};
+
+inputs[InputOpcode.SENSING_SPRITE_EXISTS] = ({generator}, {inputs: {object}}) => {
+    const address = generator.addressOfTarget(`${object.inputs.value}`);
+    return address === 0 ? null : spriteExists(generator, address);
+};
+
 inputs[InputOpcode.SENSING_DISTANCE] = (func, {inputs: {target}}) => {
     const {generator} = func;
     if (generator.target.isStage) return op.f64(10000);
@@ -778,7 +793,8 @@ inputs[InputOpcode.SENSING_DISTANCE] = (func, {inputs: {target}}) => {
             op.f64sub, op.tee(difference), op.get(difference), op.f64mul
         ];
     });
-    return [distance, op.f64add, op.f64sqrt];
+    const code = [distance, op.f64add, op.f64sqrt];
+    return address === 0 ? code : [spriteExists(generator, address), op.if(F64, code, op.f64(10000))];
 };
 
 for (const opcode of Object.keys(OTHER_TARGET)) {

@@ -542,6 +542,8 @@ class JSGenerator {
             return `(stage.currentCostume + 1)`;
         case InputOpcode.SENSING_OF_BACKDROP_NAME:
             return `stage.getCostumes()[stage.currentCostume].name`;
+        case InputOpcode.SENSING_SPRITE_EXISTS:
+            return `!!runtime.getSpriteTargetByName(${this.descendInput(node.object)})`;
         case InputOpcode.SENSING_OF_POS_X: {
             const targetRef = this.descendTargetReference(node.object);
             return `(${targetRef} ? ${targetRef}.x : 0)`;

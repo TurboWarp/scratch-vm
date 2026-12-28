@@ -252,6 +252,23 @@ class ScriptTreeGenerator {
     }
 
     /**
+     * Blocks like "go to sprite" look for the sprite each time and do nothing if it was deleted or has another name now.
+     * @param {{x: IntermediateInput, y: IntermediateInput}} position from knownPosition()
+     * @param {IntermediateStackBlock} block
+     * @returns {IntermediateStackBlock}
+     * @private
+     */
+    whileSpriteExists (position, block) {
+        const {object} = position.x.inputs;
+        if (!object) return block;
+        return new IntermediateStackBlock(StackOpcode.CONTROL_IF_ELSE, {
+            condition: new IntermediateInput(InputOpcode.SENSING_SPRITE_EXISTS, InputType.BOOLEAN, {object}),
+            whenTrue: new IntermediateStack([block]),
+            whenFalse: new IntermediateStack()
+        });
+    }
+
+    /**
      * @returns {boolean} Whether to compile blocks that glide. Always false for JavaScript. In custom blocks without screen
      *   refresh, nobody sees sprites glide.
      * @private
@@ -961,17 +978,15 @@ class ScriptTreeGenerator {
             });
         case 'motion_goto': {
             const position = this.knownPosition(block, 'TO');
-            if (position) return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, position);
-            return this.descendCompatLayerStack(block);
+            if (!position) return this.descendCompatLayerStack(block);
+            return this.whileSpriteExists(position, new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, position));
         }
         case 'motion_pointtowards': {
             const position = this.knownPosition(block, 'TOWARDS');
-            if (position) {
-                return new IntermediateStackBlock(StackOpcode.MOTION_DIRECTION_SET, {
-                    direction: new IntermediateInput(InputOpcode.MOTION_DIRECTION_TO, InputType.NUMBER, position)
-                });
-            }
-            return this.descendCompatLayerStack(block);
+            if (!position) return this.descendCompatLayerStack(block);
+            return this.whileSpriteExists(position, new IntermediateStackBlock(StackOpcode.MOTION_DIRECTION_SET, {
+                direction: new IntermediateInput(InputOpcode.MOTION_DIRECTION_TO, InputType.NUMBER, position)
+            }));
         }
         case 'motion_glidesecstoxy':
             if (!this.canGlide()) return this.descendCompatLayerStack(block);
@@ -983,10 +998,10 @@ class ScriptTreeGenerator {
         case 'motion_glideto': {
             const position = this.canGlide() ? this.knownPosition(block, 'TO') : null;
             if (!position) return this.descendCompatLayerStack(block);
-            return new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
+            return this.whileSpriteExists(position, new IntermediateStackBlock(StackOpcode.MOTION_GLIDE, {
                 seconds: this.descendInputOfBlock(block, 'SECS').toType(InputType.NUMBER),
                 ...position
-            }, true);
+            }, true));
         }
         case 'motion_gotoxy':
             return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, {

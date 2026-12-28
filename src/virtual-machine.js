@@ -1373,6 +1373,9 @@ class VirtualMachine extends EventEmitter {
                 if (oldName === newUnusedName) {
                     return;
                 }
+                if (this.runtime.wasmStore) {
+                    this.runtime.wasmStore.noteName(this.runtime.getSpriteTargetByName(newUnusedName));
+                }
                 const allTargets = this.runtime.targets;
                 for (let i = 0; i < allTargets.length; i++) {
                     const currTarget = allTargets[i];

@@ -1829,3 +1829,42 @@ for (const [a, b] of [[2, 3], ['5', ''], ['Infinity', '-Infinity'], [0, 'x'], ['
         assert.strictEqual(state.targets[0]['variable sum'], 18);
     });
 }
+
+for (const isDeleted of [true, false]) {
+    test(`blocks that use a sprite that is ${isDeleted ? 'deleted' : 'renamed'}`, async () => {
+        const menu = (opcode, field) => ({...block(opcode, {}, {[field]: 'Sprite2'}), shadow: true});
+        const move = block('motion_changexby', {DX: 50});
+        const note = opcode => addToList('log', block(opcode));
+        const json = project([{variables: {}, lists: {log: []}}, {
+            scripts: [[flag(), block('control_forever', {SUBSTACK: [
+                move, block('motion_goto', {TO: menu('motion_goto_menu', 'TO')}), note('motion_xposition'),
+                move, block('motion_glideto', {SECS: 0.02, TO: menu('motion_glideto_menu', 'TO')}), note('motion_xposition'),
+                block('motion_turnright', {DEGREES: 10}),
+                block('motion_pointtowards', {TOWARDS: menu('motion_pointtowards_menu', 'TOWARDS')}), note('motion_direction'),
+                addToList('log', block('sensing_distanceto', {
+                    DISTANCETOMENU: menu('sensing_distancetomenu', 'DISTANCETOMENU')
+                }))
+            ]})]]
+        }, {
+            scripts: [[flag(), block('motion_gotoxy', {X: 77, Y: 20})]]
+        }]);
+        const result = await compare(json, {
+            frames: 30,
+            mustUseWasm: true,
+            beforeFrame: (vm, frame) => {
+                if (frame === 10) {
+                    const {id} = vm.runtime.getSpriteTargetByName('Sprite2');
+                    if (isDeleted) vm.deleteSprite(id);
+                    else vm.renameSprite(id, 'something else');
+                }
+                // Now blocks have the new name.
+                if (frame === 20) vm.greenFlag();
+            }
+        });
+        assert.strictEqual(result.difference, null);
+        const log = frame => result.wasm.states[frame].targets[0]['list log'];
+        assert.ok(!log(9).includes(10000));
+        assert.ok(log(19).includes(10000));
+        assert.strictEqual(log(28).at(-1) === 10000, isDeleted);
+    });
+}

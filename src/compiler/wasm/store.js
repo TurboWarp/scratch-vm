@@ -1566,7 +1566,16 @@ class Store {
     removeTarget (target) {
         if (target._wasmMemory) {
             this.targetsToFree.push(target._wasmMemory);
+            this.noteName(target);
         }
+    }
+
+    /**
+     * A sprite can't be found by the name that it had before.
+     * @param {any} target
+     */
+    noteName (target) {
+        if (target._wasmMemory) this.I32[(target._wasmMemory.address + L.TARGET_NAME_VERSION) >>> 2]++;
     }
 
     /**

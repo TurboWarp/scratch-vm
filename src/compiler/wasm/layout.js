@@ -415,6 +415,8 @@ module.exports = {
      * from what flush() still has to do. Then TARGET_COSTUMES isn't 0.
      */
     TARGET_CAN_TOUCH: 368,
+    /** i32: changes when the sprite gets another name or is deleted. See spriteExists() in motion-functions.js */
+    TARGET_NAME_VERSION: 372,
     TARGET_PROPERTIES_END: 376,
     /** i32[TARGET_CHUNKS]: addresses of more variables */
     TARGET_CHUNK_POINTERS: 376,
