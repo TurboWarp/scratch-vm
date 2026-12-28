@@ -40,6 +40,9 @@ const L = require('./layout');
  * resumed, see settle(). If it is wrong, the function saves its local variables like for a pause and lets another
  * version of itself go on, which was generated without such guesses. Both versions have the same places and save the
  * same things.
+ *
+ * Blocks that run without screen refresh usually only pause if they take very long. Being able to jump into the middle of
+ * loops makes them slower, so the normal version of these functions can't do that. Another version resumes them.
  */
 
 /** Something that can't be compiled to WebAssembly (but probably to JavaScript). */
@@ -466,7 +469,9 @@ class WasmGenerator {
             }
         });
         for (const [script, func] of generated) {
-            const generator = new FunctionGenerator(this, script, func, canGuess);
+            const {exits, pauses} = /** @type {import('./analysis').ScriptInfo} */ (this.analysis.scripts.get(script));
+            const canResume = only !== null || !script.isWarp || !exits || pauses;
+            const generator = new FunctionGenerator(this, script, func, canGuess, canResume);
             generator.generate();
             const layout = `${generator.places} ${generator.saved.map(i => i[0]).join()}`;
             if (generator.fallback) {
@@ -481,7 +486,7 @@ class WasmGenerator {
                 if (this.frameLayouts.get(func.name) !== layout) {
                     throw new Error(`wasm: versions of ${func.name} are different`);
                 }
-            } else if (generator.fallback) {
+            } else if (generator.fallback || !canResume) {
                 this.frameLayouts.set(func.name, layout);
             }
         }
@@ -731,10 +736,12 @@ class FunctionGenerator {
      * @param {any} script
      * @param {Func} func
      * @param {boolean} canGuess true to generate code that only works if variables contain what is expected
+     * @param {boolean} canResume false if this version of the function doesn't have to be able to resume
      */
-    constructor (generator, script, func, canGuess) {
+    constructor (generator, script, func, canGuess, canResume) {
         this.generator = generator;
         this.canGuess = canGuess;
+        this.canResume = canResume;
         /**
          * Another version of this function that always works. It is only generated when it is needed for the first time.
          * @type {import('./encoder').Callable|null}
@@ -1628,7 +1635,7 @@ class FunctionGenerator {
      * @returns {any} code
      */
     assemble (atoms, startPlace = -1, startCode = []) {
-        const resumable = atoms.filter(i => i.first !== -1);
+        const resumable = this.canResume ? atoms.filter(i => i.first !== -1) : [];
         if (resumable.length === 0) return atoms.map(i => i.code);
         if (startPlace === -1 && resumable.length === 1 && atoms[0] === resumable[0]) {
             return atoms.map(i => i.code);
@@ -1692,12 +1699,14 @@ class FunctionGenerator {
             first: place,
             last: place,
             code: [
-                op.get(this.place),
-                op.ifUnlikely(I32, [
-                    op.i32(0), op.set(this.place),
-                    this.reloadVariables(this.state, op.i32(place)),
-                    resume
-                ], start),
+                this.canResume ? [
+                    op.get(this.place),
+                    op.ifUnlikely(I32, [
+                        op.i32(0), op.set(this.place),
+                        this.reloadVariables(this.state, op.i32(place)),
+                        resume
+                    ], start)
+                ] : start,
                 op.tee(this.status),
                 op.ifUnlikely(VOID, [
                     special,
@@ -1753,7 +1762,7 @@ class FunctionGenerator {
         const {state, endOfA, endOfB} = this.merge(thenState, this.state);
         this.state = state;
 
-        const resumable = [...thenAtoms, ...elseAtoms].filter(i => i.first !== -1);
+        const resumable = this.canResume ? [...thenAtoms, ...elseAtoms].filter(i => i.first !== -1) : [];
         const thenCanResume = thenAtoms.some(i => i.first !== -1);
         const hasElse = elseAtoms.length > 0 || endOfB.length > 0;
         if (skip && resumable.length !== 0) {
@@ -4917,12 +4926,14 @@ class FunctionGenerator {
             ]));
         }
 
-        const resume = this.reloadVariables(header, placeCode);
+        const resume = this.canResume ? this.reloadVariables(header, placeCode) : [];
         this.before.push({
             first: firstPlace ? firstPlace.first : place,
             last: place,
             code: [
-                firstPlace ? [] : [op.get(this.place), op.if(VOID, [op.i32(0), op.set(this.place), resume])],
+                firstPlace || !this.canResume ? [] : [
+                    op.get(this.place), op.if(VOID, [op.i32(0), op.set(this.place), resume])
+                ],
                 op.block(end, VOID,
                     op.loop(label, VOID,
                         // Blocks that just resumed from a promise go to the end of this without pausing again
@@ -5110,12 +5121,15 @@ class FunctionGenerator {
         this.func.code = [
             this.budget === -1 ? [] : [op.i32(this.generator.store.loopBudget), op.set(this.budget)],
             op.get(1),
-            op.if(VOID, [
+            this.canResume ? op.if(VOID, [
                 op.i32(0), op.i32(0), op.i32load(L.SP), op.i32(size), op.i32sub, op.tee(pointer), op.i32store(L.SP),
                 op.get(pointer), op.i32load(), op.set(this.place),
                 this.canBeIdle ? [op.get(this.place), op.set(this.resumedAt)] : [],
                 load,
                 this.loadVariables(variables)
+            ]) : op.ifUnlikely(VOID, [
+                op.get(0), op.i32(1), this.script.arguments.map(() => op.f64(0)),
+                op.call(this.generator.module.import('resume', this.func.name, this.func.params, this.func.results)), op.return
             ]),
             this.canBeIdle ? [op.get(1), op.i32eqz, op.set(this.busy)] : [],
             op.block(this.exitLabel, VOID, start, body, op.unreachable),
