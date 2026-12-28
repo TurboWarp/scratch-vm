@@ -86,11 +86,17 @@ const createMemory = () => {
 const chunkSize = index => L.CHUNK_SIZE * (2 ** index);
 
 /**
- * Where a sprite's variables are, relative to each of its targets.
+ * Where a variable is. If chunk is -1, the offset is relative to the address of the target. Otherwise it is relative to
+ * TargetMemory.chunks[chunk].
+ * @typedef {{id: string, type: string, chunk: number, offset: number}} Slot
+ */
+
+/**
+ * Where a sprite's variables are. All of its targets have them in the same places.
  */
 class SpriteLayout {
     constructor (capacity) {
-        /** @type {Map<string, {id: string, type: string, chunk: number, offset: number}>} */
+        /** @type {Map<string, Slot>} */
         this.slots = new Map();
         this.capacity = capacity;
         this.used = 0;
@@ -101,6 +107,7 @@ class SpriteLayout {
     /**
      * @param {string} id
      * @param {string} type
+     * @returns {Slot}
      */
     add (id, type) {
         const size = type === Variable.LIST_TYPE ? L.LIST_SIZE : 8;
@@ -153,8 +160,7 @@ class TargetMemory {
 /**
  * Variables of a target that was cloned. Object.keys() of a clone's variables has to have the same order. If a variable is
  * renamed later, clones keep the old name.
- * @typedef {Array<{id: string, original: any, name: string, slot: {id: string, type: string, chunk: number, offset: number}}>}
- * CopiedVariables
+ * @typedef {Array<{id: string, original: any, name: string, slot: Slot}>} CopiedVariables
  */
 
 /**
@@ -328,7 +334,7 @@ class Store {
     }
 
     /**
-     * Move the start of the project timer to memory. Everything else can use the clock like before.
+     * Move the start of the project timer to memory. Everything else can still use the clock.
      */
     moveTimer () {
         const {runtime} = this;
@@ -1301,7 +1307,7 @@ class Store {
      * @param {any} original A list of the target that was cloned, or of the one that it is a clone of
      * @param {TargetMemory} from
      * @param {TargetMemory} to
-     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     * @param {Slot} slot
      * @returns {any} The clone's list
      */
     copyList (original, from, to, slot) {
@@ -1364,7 +1370,7 @@ class Store {
     /**
      * @param {TargetMemory} memory
      * @param {string} id
-     * @returns {{id: string, type: string, chunk: number, offset: number}} slot
+     * @returns {Slot} slot
      */
     addVariable (memory, id) {
         // The compiler also uses null, which means the variable with the ID "null".
@@ -1417,7 +1423,7 @@ class Store {
 
     /**
      * @param {TargetMemory} memory
-     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     * @param {Slot} slot
      */
     attachSlot (memory, slot) {
         if (memory.variables.has(slot.id)) return;
@@ -1431,7 +1437,7 @@ class Store {
 
     /**
      * @param {TargetMemory} memory
-     * @param {{id: string, type: string, chunk: number, offset: number}} slot
+     * @param {Slot} slot
      * @returns {number}
      */
     addressOf (memory, slot) {

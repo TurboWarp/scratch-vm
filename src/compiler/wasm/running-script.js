@@ -319,7 +319,6 @@ class RunningScript {
         this.isInternalPause = false;
         this.pending = null;
         this.waitingFor = null;
-        this.sleep = null;
     }
 
     // Part of the interface of generators

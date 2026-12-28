@@ -18,8 +18,8 @@ const L = require('./layout');
  * not to care. So while a script moves a sprite 1000 times, its Drawable is only updated once.
  *
  * WebAssembly only does the simple cases. If TARGET_SIMPLE, PEN_READY and so on say that it can't, it calls the functions
- * in motion-helpers.js. They either prepare what is missing or let the normal implementation of the block do it. That is also
- * what happens if an extension replaced one of the functions that are not called anymore otherwise.
+ * in motion-helpers.js. They either prepare what is missing or let the normal implementation of the block do it. The latter is
+ * also what happens if an extension replaced a function that WebAssembly does the work of.
  */
 
 /**
