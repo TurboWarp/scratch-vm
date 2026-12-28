@@ -219,6 +219,32 @@ class ScriptTreeGenerator {
     }
 
     /**
+     * @param {any} block A block like "go to sprite"
+     * @param {string} inputName
+     * @returns {{x: IntermediateInput, y: IntermediateInput}|null} Where that is. null if this only is known when the
+     *   script runs. Always null for JavaScript.
+     * @private
+     */
+    knownPosition (block, inputName) {
+        if (!this.runtime.compilerOptions.wasm) return null;
+        const menu = this.descendInputOfBlock(block, inputName, true);
+        if (menu.opcode !== InputOpcode.CONSTANT) return null;
+        const name = `${menu.inputs.value}`;
+        if (name === '_mouse_') {
+            return {
+                x: new IntermediateInput(InputOpcode.SENSING_MOUSE_X, InputType.NUMBER),
+                y: new IntermediateInput(InputOpcode.SENSING_MOUSE_Y, InputType.NUMBER)
+            };
+        }
+        if (name === '_random_' || !this.runtime.getSpriteTargetByName(name)) return null;
+        const object = this.createConstantInput(name, true).toType(InputType.STRING);
+        return {
+            x: new IntermediateInput(InputOpcode.SENSING_OF_POS_X, InputType.NUMBER, {object}),
+            y: new IntermediateInput(InputOpcode.SENSING_OF_POS_Y, InputType.NUMBER, {object})
+        };
+    }
+
+    /**
      * @param {string} use See text-uses.js
      * @returns {boolean} false if it makes no difference whether something with this use is a number or its text
      * @private
@@ -911,6 +937,20 @@ class ScriptTreeGenerator {
             return new IntermediateStackBlock(StackOpcode.MOTION_Y_CHANGE, {
                 dy: this.descendInputOfBlock(block, 'DY').toType(InputType.NUMBER)
             });
+        case 'motion_goto': {
+            const position = this.knownPosition(block, 'TO');
+            if (position) return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, position);
+            return this.descendCompatLayerStack(block);
+        }
+        case 'motion_pointtowards': {
+            const position = this.knownPosition(block, 'TOWARDS');
+            if (position) {
+                return new IntermediateStackBlock(StackOpcode.MOTION_DIRECTION_SET, {
+                    direction: new IntermediateInput(InputOpcode.MOTION_DIRECTION_TO, InputType.NUMBER, position)
+                });
+            }
+            return this.descendCompatLayerStack(block);
+        }
         case 'motion_gotoxy':
             return new IntermediateStackBlock(StackOpcode.MOTION_XY_SET, {
                 x: this.descendInputOfBlock(block, 'X').toType(InputType.NUMBER),

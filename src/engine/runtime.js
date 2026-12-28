@@ -2454,14 +2454,16 @@ class Runtime extends EventEmitter {
      * @param {!Target} disposingTarget Target to dispose of.
      */
     disposeTarget (disposingTarget) {
-        this.targets = this.targets.filter(target => {
-            if (disposingTarget !== target) return true;
+        const {targets} = this;
+        const index = targets.indexOf(disposingTarget);
+        if (index !== -1) {
             // Allow target to do dispose actions.
-            target.dispose();
-            if (this.wasmStore) this.wasmStore.removeTarget(target);
-            // Remove from list of targets.
-            return false;
-        });
+            disposingTarget.dispose();
+            if (this.wasmStore) this.wasmStore.removeTarget(disposingTarget);
+            // Remove from list of targets. Something could be going through the old list right now.
+            this.targets = targets.slice();
+            this.targets.splice(index, 1);
+        }
         if (this._stageTarget === disposingTarget) {
             this._stageTarget = null;
         }
@@ -2480,13 +2482,12 @@ class Runtime extends EventEmitter {
         // Emit stop event to allow blocks to clean up any state.
         this.emit(Runtime.STOP_FOR_TARGET, target, optThreadException);
 
-        // Stop any threads on the target.
-        for (let i = 0; i < this.threads.length; i++) {
-            if (this.threads[i] === optThreadException) {
-                continue;
-            }
-            if (this.threads[i].target === target) {
-                this._stopThread(this.threads[i]);
+        // Stop any threads on the target. This runs for each deleted clone, so it should be quick with many threads.
+        const {threads} = this;
+        for (let i = 0; i < threads.length; i++) {
+            const thread = threads[i];
+            if (thread.target === target && thread !== optThreadException) {
+                this._stopThread(thread);
             }
         }
     }

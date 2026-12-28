@@ -1,4 +1,27 @@
 /**
+ * @param {any} original
+ * @returns {object|null} A copy, or null if converting it to JSON and back could do something else.
+ */
+const copyPlain = original => {
+    if (Object.getPrototypeOf(original) !== Object.prototype) return null;
+    const copy = {};
+    for (const key of Object.keys(original)) {
+        if (key === 'toJSON' || key === '__proto__') return null;
+        let value = original[key];
+        if (typeof value === 'object') {
+            value = value === null ? null : copyPlain(value);
+            if (value === null) return null;
+        } else if (typeof value === 'number') {
+            if (!Number.isFinite(value) || Object.is(value, -0)) return null;
+        } else if (typeof value !== 'string' && typeof value !== 'boolean') {
+            return null;
+        }
+        copy[key] = value;
+    }
+    return copy;
+};
+
+/**
  * Methods for cloning JavaScript objects.
  * @type {object}
  */
@@ -10,20 +33,9 @@ class Clone {
      * @returns {object} a deep clone of the original object.
      */
     static simple (original) {
-        // This runs a few times for each clone. Most objects are small and flat, and then JSON isn't necessary.
-        if (original !== null && typeof original === 'object' && Object.getPrototypeOf(original) === Object.prototype) {
-            const copy = {};
-            for (const key of Object.keys(original)) {
-                const value = original[key];
-                const isSimple = typeof value === 'number' ?
-                    Number.isFinite(value) && !Object.is(value, -0) :
-                    typeof value === 'string' || typeof value === 'boolean';
-                if (!isSimple || key === 'toJSON' || key === '__proto__') return JSON.parse(JSON.stringify(original));
-                copy[key] = value;
-            }
-            return copy;
-        }
-        return JSON.parse(JSON.stringify(original));
+        // This runs a few times for each clone. Most objects are small, and then JSON isn't necessary.
+        const copy = original !== null && typeof original === 'object' ? copyPlain(original) : null;
+        return copy === null ? JSON.parse(JSON.stringify(original)) : copy;
     }
 }
 

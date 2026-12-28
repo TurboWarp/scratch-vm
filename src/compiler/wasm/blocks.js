@@ -4,6 +4,7 @@ const {StackOpcode, InputOpcode} = require('../enums');
 const L = require('./layout');
 const Cast = require('../../util/cast');
 const Color = require('../../util/color');
+const MathUtil = require('../../util/math-util');
 const Trig = require('../../util/tw-trig');
 const motion = require('./motion');
 const sensing = require('./sensing');
@@ -77,6 +78,10 @@ const inputs = {
     [InputOpcode.MOTION_DIRECTION_GET]: {
         result: 'n',
         make: ({target}) => T => target(T).direction
+    },
+    [InputOpcode.MOTION_DIRECTION_TO]: {
+        args: [['x', 'n'], ['y', 'n']], result: 'n',
+        make: ({target}) => (T, x, y) => 90 - MathUtil.radToDeg(Math.atan2(y - target(T).y, x - target(T).x))
     },
     [InputOpcode.MOTION_X_GET]: {
         result: 'n',
@@ -631,6 +636,7 @@ const helpers = {
     asin: {params: 'f', result: 'f', make: () => Math.asin},
     acos: {params: 'f', result: 'f', make: () => Math.acos},
     atan: {params: 'f', result: 'f', make: () => Math.atan},
+    atan2: {params: 'ff', result: 'f', make: () => Math.atan2},
     exp: {params: 'f', result: 'f', make: () => Math.exp},
     log: {params: 'f', result: 'f', make: () => Math.log},
     pow: {params: 'ff', result: 'f', make: () => Math.pow},
@@ -645,8 +651,8 @@ const helpers = {
             const self = target(T);
             if (self.isOriginal) return 0;
             store.motion.flush();
+            // This also stops the scripts of the clone.
             runtime.disposeTarget(self);
-            runtime.stopForTarget(self);
             return 1;
         }
     },

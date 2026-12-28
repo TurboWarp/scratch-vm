@@ -324,6 +324,10 @@ class JSGenerator {
         case InputOpcode.LOOKS_COSTUME_NUMBER:
             return '(target.currentCostume + 1)';
 
+        case InputOpcode.MOTION_DIRECTION_TO: {
+            const angle = `Math.atan2(${this.descendInput(node.y)} - target.y, ${this.descendInput(node.x)} - target.x)`;
+            return `(90 - ((${angle} * 180) / Math.PI))`;
+        }
         case InputOpcode.MOTION_DIRECTION_GET:
             return 'target.direction';
         case InputOpcode.MOTION_X_GET:
