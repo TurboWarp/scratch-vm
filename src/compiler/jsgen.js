@@ -899,21 +899,25 @@ class JSGenerator {
             this.source += `target.setRotationStyle("${sanitize(node.style)}");\n`;
             break;
         case StackOpcode.MOTION_GLIDE: {
-            const [duration, x, y, start, startX, startY, elapsed] = Array.from(
+            const [duration, x, y, timer, startX, startY, elapsed] = Array.from(
                 {length: 7},
                 () => this.localVariables.next()
             );
             this.source += `var ${duration} = ${this.descendInput(node.seconds)} * 1000;\n`;
             this.source += `var ${x} = ${this.descendInput(node.x)}, ${y} = ${this.descendInput(node.y)};\n`;
             this.source += `if (${duration} > 0) {\n`;
-            this.source += `var ${start} = Date.now(), ${startX} = target.x, ${startY} = target.y, ${elapsed};\n`;
-            this.yieldStuckOrNotWarp();
+            this.source += `var ${timer} = {startTime: Date.now()}, ${elapsed};\n`;
+            this.source += `var ${startX} = target.x, ${startY} = target.y;\n`;
+            // Addons that pause projects change the start time.
+            this.usesThread = true;
+            this.source += `thread.compatibilityStackFrame = {timer: ${timer}};\n`;
+            this.yieldNotWarp();
             // glide() finds out the position again each time, which only makes a difference for the next random numbers.
             const wasteRandom = node.x.opcode === InputOpcode.MOTION_RANDOM_X ? 'Math.random(), Math.random(), ' : '';
-            this.source += `while ((${wasteRandom}${elapsed} = Date.now() - ${start}) < ${duration}) {\n`;
+            this.source += `while ((${wasteRandom}${elapsed} = Date.now() - ${timer}.startTime) < ${duration}) {\n`;
             const move = (from, to) => `${from} + ((${elapsed} / ${duration}) * (${to} - ${from}))`;
             this.source += `target.setXY(${move(startX, x)}, ${move(startY, y)});\n`;
-            this.yieldStuckOrNotWarp();
+            this.yieldNotWarp();
             this.source += '}\n';
             this.source += '}\n';
             this.source += `target.setXY(${x}, ${y});\n`;

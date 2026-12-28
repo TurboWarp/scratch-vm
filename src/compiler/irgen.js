@@ -252,11 +252,13 @@ class ScriptTreeGenerator {
     }
 
     /**
-     * @returns {boolean} Whether to compile blocks that glide. Always false for JavaScript.
+     * @returns {boolean} Whether to compile blocks that glide. Always false for JavaScript. In custom blocks without screen
+     *   refresh, nobody sees sprites glide.
      * @private
      */
     canGlide () {
-        return this.runtime.compilerOptions.wasm && !this.runtime.wasmHasForeignCode && !this.target.isStage;
+        const {compilerOptions, wasmHasForeignCode} = this.runtime;
+        return compilerOptions.wasm && !wasmHasForeignCode && !this.target.isStage && !this.script.isWarp;
     }
 
     /**

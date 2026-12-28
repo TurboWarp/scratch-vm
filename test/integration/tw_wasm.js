@@ -989,25 +989,44 @@ inWarp('looking for characters that are written in the script', '', [
                     ...['Sprite1', 'Sprite2', '_mouse_', '_random_', 'missing', variable('i')].flatMap(place => [
                         glideTo(0.08, place), note(x)
                     ]),
-                    call('fast')
+                    call('fast'), call('slowly %s', 2)
                 ]})
             ],
+            // Glides while other custom blocks are waiting for it
+            define('slowly %s', ['depth'], [
+                glideTo(0.07, '_mouse_'), note(x), glide(0.1, variable('i'), argument('depth')),
+                block('control_if', {
+                    CONDITION: block('operator_gt', {OPERAND1: argument('depth'), OPERAND2: 0}),
+                    SUBSTACK: [
+                        call('slowly %s', block('operator_subtract', {NUM1: argument('depth'), NUM2: 1})), note(argument('depth'))
+                    ]
+                }),
+                glide(0.05, argument('depth'), 9), note(x)
+            ]),
             [block('control_start_as_clone'), block('looks_show'), glideTo(0.5, 'Sprite1'), note(x),
                 block('control_repeat', {TIMES: 3, SUBSTACK: [glideTo(0.1, '_mouse_')]}),
                 block('control_delete_this_clone')]
         ]
     }];
     for (const [name, options] of [
-        ['gliding', {}], ['gliding with several passes per frame', {passes: 5}], ['gliding with the warp timer', {warpTimer: true}]
+        ['gliding', {}], ['gliding with several passes per frame', {passes: 5}], ['gliding with the warp timer', {warpTimer: true}],
+        ['gliding in projects that are paused', {canPause: true}]
     ]) {
         same(name, targets, state => {
             assert(state.targets[0]['list log'].length > 20);
         }, {
-            frames: 90,
+            frames: 150,
             mustUseWasm: true,
-            beforeFrame: (vm, frame) => vm.postIOData('mouse', {
-                x: (frame * 31.7) % 480, y: (frame * 17.3) % 360, canvasWidth: 480, canvasHeight: 360
-            }),
+            beforeFrame: (vm, frame) => {
+                vm.postIOData('mouse', {
+                    x: (frame * 31.7) % 480, y: (frame * 17.3) % 360, canvasWidth: 480, canvasHeight: 360
+                });
+                if (!options.canPause || frame % 7 !== 3) return;
+                // Like the debugger addon
+                for (const {compatibilityStackFrame: stackFrame} of vm.runtime.threads) {
+                    if (stackFrame && stackFrame.timer) stackFrame.timer.startTime += 50;
+                }
+            },
             ...options
         });
     }
