@@ -271,7 +271,7 @@ module.exports = {
     LIST_CHANGED: 24,
     /**
      * i32: a number that no other list had, for finding results in SEARCHES. Everything that changes items sets it to 0,
-     * except for adding some at the end.
+     * except for adding some at the end. Also see Store.getListVersion().
      */
     LIST_SEARCHES: 28,
     LIST_SIZE: 32,

@@ -487,6 +487,39 @@ test('copies of variables', () => {
     }
 });
 
+test('looking at lists again and again', async () => {
+    const {vm, runtime} = await load([{variables: {i: 0}, lists: {l: ['a', 1, 'b']}}, {scripts: [[
+        flag(),
+        addToList('l', 'at the end'),
+        block('control_wait', {DURATION: 0}),
+        block('data_replaceitemoflist', {INDEX: 2, ITEM: 'new'}, {LIST: 'l'}),
+        block('control_wait', {DURATION: 0}),
+        block('data_deleteoflist', {INDEX: 1}, {LIST: 'l'}),
+        addToList('l', 'x'),
+        block('control_wait', {DURATION: 0}),
+        block('data_deletealloflist', {}, {LIST: 'l'}),
+        addToList('l', 5)
+    ]]}]);
+    const list = runtime.getTargetForStage().variables.l;
+    vm.greenFlag();
+    const seen = [];
+    let view = null;
+    for (let i = 0; i < 12; i++) {
+        runtime.currentMSecs += 100;
+        runtime._step();
+        if (list._array !== null) continue;
+        const items = list.peek();
+        assert.ok(view === null || view === items);
+        view = items;
+        assert.strictEqual(list.peek(), items);
+        const text = JSON.stringify(items);
+        if (seen[seen.length - 1] !== text) seen.push(text);
+    }
+    assert.deepStrictEqual(seen, [
+        '["a",1,"b","at the end"]', '["a","new","b","at the end"]', '["new","b","at the end","x"]', '[5]'
+    ]);
+});
+
 test('variables that are replaced', () => {
     const store = makeStore();
     const sprite = {};
@@ -639,7 +672,7 @@ test('characters are moved and their memory is used again', () => {
     const data = store.U32[(list._address + L.LIST_DATA) >>> 2];
     // Strings that are only in memory
     const onlyInMemory = () => {
-        for (let i = 0; i < list.peek().length; i++) {
+        for (let i = 0; i < store.readList(list._address).length; i++) {
             const handle = store.U32[(data + (i * 8)) >>> 2];
             const entry = (store.stringTable + (handle << L.STRING_SHIFT)) >>> 2;
             if (store.U32[entry + (L.STRING_CHARS >>> 2)] === 0) store.flatten(handle);
@@ -652,7 +685,7 @@ test('characters are moved and their memory is used again', () => {
     store.collect();
     assert.ok(store.text.bytesUsed < used / 4, `${store.text.bytesUsed} of ${used}`);
     onlyInMemory();
-    list.peek().forEach((value, i) => assert.strictEqual(value, i % 20 === 0 ? `this is item ${i}` : i));
+    store.readList(list._address).forEach((value, i) => assert.strictEqual(value, i % 20 === 0 ? `this is item ${i}` : i));
 
     const {top} = store.allocator;
     for (let round = 0; round < 5; round++) {
@@ -687,7 +720,7 @@ test('garbage collection remembers what is in long lists that do not change', ()
     const check = () => {
         for (let i = 0; i < 500; i++) store.string(`garbage ${Math.random()}`);
         store.collect();
-        for (const list of [one, two, short]) assert.deepStrictEqual(list.peek(), list.expected);
+        for (const list of [one, two, short]) assert.deepStrictEqual(store.readList(list._address), list.expected);
     };
     for (const list of [one, two, short]) {
         list.expected = list.value.slice();

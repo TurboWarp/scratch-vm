@@ -112,7 +112,8 @@ class WasmScalar extends Variable {
  * Reading .value moves them to an array. The next WebAssembly that needs an item moves them back.
  */
 class WasmList extends Variable {
-    // _array is null while the items are in the store's memory.
+    // _array is null while the items are in the store's memory. _view has the items for peek(), and _viewVersion is
+    // what getListVersion() returned for it.
 
     // @ts-ignore
     get value () {
@@ -132,7 +133,11 @@ class WasmList extends Variable {
     peek () {
         if (this._array !== null) return this._array;
         if (!this._view) Object.defineProperty(this, '_view', {value: [], writable: true, configurable: true});
-        return this._store.readList(this._address, this._view);
+        // Most lists that are shown don't change in every frame, and some have hundreds of thousands of items.
+        const version = this._store.getListVersion(this._address);
+        const isSame = this._viewVersion === version;
+        this._viewVersion = version;
+        return this._store.readList(this._address, this._view, isSame ? this._view.length : 0);
     }
 
     toJSON () {
@@ -713,20 +718,31 @@ class Store {
     /**
      * @param {number} list Address of header
      * @param {any[]} [result] Array to put the items in
+     * @param {number} [first] The items before this one are already there
      * @returns {any[]}
      */
-    readList (list, result = []) {
+    readList (list, result = [], first = 0) {
         const data = this.U32[(list + L.LIST_DATA) >>> 2];
         const length = this.I32[(list + L.LIST_LENGTH) >>> 2];
         const F64 = this.F64;
         const start = data >>> 3;
         if (result.length > length) result.length = length;
-        for (let i = 0; i < length; i++) {
+        for (let i = first; i < length; i++) {
             const value = F64[start + i];
             // The array never has holes, because this makes it one longer at most.
             result[i] = value === value ? value : this.read(data + (i * 8));
         }
         return result;
+    }
+
+    /**
+     * @param {number} list Address of header
+     * @returns {number} Stays the same until items change. Adding some at the end doesn't count.
+     */
+    getListVersion (list) {
+        const address = (list + L.LIST_SEARCHES) >>> 2;
+        if (this.I32[address] === 0) this.I32[address] = ++this.I32[L.LAST_SEARCHES >>> 2];
+        return this.I32[address];
     }
 
     /** @param {number} list Address of header */
