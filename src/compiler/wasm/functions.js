@@ -125,6 +125,21 @@ const makeItemToNumber = isReplaced => ({
     }
 });
 
+/** @param {any} missing Code that leaves what is returned if there is no such item */
+const makeListGet = missing => ({
+    params: [I32, F64],
+    results: [F64],
+    make: (m, f) => {
+        const index = f.local(I32);
+        return [
+            op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32eq,
+            op.if(F64, missing, [
+                op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add, op.f64load()
+            ])
+        ];
+    }
+});
+
 const functions = {
     ...text.functions,
     ...trig.functions,
@@ -264,6 +279,22 @@ const functions = {
                         op.if(I32, op.i32(1), [op.get(string), op.get(1), op.call(m.use('equalText'))])
                     ], op.i32(0))
                 ])
+            ];
+        }
+    },
+
+    // (value that is equal to the constant with this number, number) -> 1
+    rememberConstant: {
+        params: [F64, I32], results: [I32],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry), op.get(entry), op.i32load(L.STRING_FLAGS),
+                    op.get(1), op.i32(L.STRING_CONSTANT_SHIFT), op.i32shl, op.i32or, op.i32store(L.STRING_FLAGS)
+                ]),
+                op.i32(1)
             ];
         }
     },
@@ -561,18 +592,9 @@ const functions = {
     },
 
     // (list, index in any form)
-    listGet: {
-        params: [I32, F64], results: [F64],
-        make: (m, f) => {
-            const index = f.local(I32);
-            return [
-                op.get(0), op.get(1), op.i32(0), op.call(m.use('listIndex')), op.tee(index), op.i32(-1), op.i32eq,
-                op.if(F64, EMPTY, [
-                    op.get(0), op.i32load(L.LIST_DATA), op.get(index), op.i32(3), op.i32shl, op.i32add, op.f64load()
-                ])
-            ];
-        }
-    },
+    listGet: makeListGet(EMPTY),
+    // Same, but 0 if there is no such item, for places that convert it to a number anyway
+    listGetOrZero: makeListGet(op.f64(0)),
 
     // (list, index in any form, item with this index) -> the item as a number. If the item is the text of a number, it is
     // replaced with that number, so that this is only slow once. Not for lists that have to keep text, see text-uses.js.
@@ -851,6 +873,7 @@ const functions = {
             const found = new Label();
             const next = [op.get(at), op.i32(8), op.i32add, op.set(at)];
             const comparable = f.local(F64);
+            const isFinite = f.local(I32);
             return [
                 op.get(0), op.i32load(L.LIST_DATA), op.tee(start),
                 op.get(2), op.i32(3), op.i32shl, op.i32add, op.set(at),
@@ -869,13 +892,22 @@ const functions = {
                             op.get(comparable), op.f64abs, op.f64(Infinity), op.f64lt,
                             op.if(VOID, [op.get(comparable), op.set(1)])
                         ]),
+                        op.get(1), op.f64abs, op.f64(Infinity), op.f64lt, op.set(isFinite),
                         op.get(1), op.get(1), op.f64eq,
                         op.if(VOID, [
                             op.loop(number, VOID,
                                 op.get(at), op.get(end), op.i32eq, op.brIf(done),
                                 op.get(at), op.f64load(), op.tee(item), op.get(1), op.f64eq, op.brIf(found),
                                 op.get(item), op.get(item), op.f64ne,
-                                op.if(VOID, [op.get(item), op.get(1), op.call(m.use('equal')), op.brIf(found)]),
+                                op.if(VOID, [
+                                    // Finite numbers are only equal to text that is the same number.
+                                    highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isFinite), op.i32and,
+                                    op.if(I32, [
+                                        lowWord(op.get(item)), op.call(m.use('parsedEntry')), op.f64load(L.STRING_COMPARE),
+                                        op.get(1), op.f64eq
+                                    ], [op.get(item), op.get(1), op.call(m.use('equal'))]),
+                                    op.brIf(found)
+                                ]),
                                 next, op.br(number)
                             )
                         ]),

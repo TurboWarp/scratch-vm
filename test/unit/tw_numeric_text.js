@@ -69,7 +69,7 @@ test('finds everything that can get to a block that needs text', async () => {
     blocks.resetCache();
     const {text, fractions} = getTextUses(vm.runtime);
     const all = [
-        'argument:p', 'list:A', 'list:B', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:j'
+        'argument:p of one %s %s', 'list:A', 'list:B', 'variable:b', 'variable:c', 'variable:d', 'variable:e', 'variable:j'
     ];
     assert.deepStrictEqual([...text].sort(), all);
     // These are only rounded.
@@ -209,6 +209,24 @@ test('calculations with text that JavaScript would write in another way', async 
     assert.strictEqual(state['list copy'].at(-1), 4);
 });
 
+test('arguments with the same name in different custom blocks', async () => {
+    const vm = new VirtualMachine();
+    await vm.loadProject(project([{variables: {v: ''}}, {
+        scripts: [
+            define('name %s', ['x'], [switchCostume(argument('x'))]),
+            define('number %s', ['x'], [setVariable('v', add(argument('x'), 1))]),
+            define('both %s', ['x'], [call('name %s', argument('x')), call('number %s', argument('x'))]),
+            // This never has a value.
+            [switchCostume(argument('x'))]
+        ]
+    }]));
+    const {text, compared, calculated} = getTextUses(vm.runtime);
+    const uses = ['name %s', 'number %s', 'both %s'].map(i => `argument:x of ${i}`);
+    assert.deepStrictEqual(uses.map(i => text.has(i)), [true, false, true]);
+    assert.deepStrictEqual(uses.map(i => compared.has(i)), [true, false, true]);
+    assert.deepStrictEqual(uses.map(i => calculated.has(i)), [false, true, true]);
+});
+
 test('lists get their text back when a new block needs it', async () => {
     const vm = new VirtualMachine();
     vm.setCompilerOptions({wasm: true});
@@ -239,4 +257,39 @@ test('lists get their text back when a new block needs it', async () => {
     letterBlock.topLevel = false;
     blocks.resetCache();
     assert.strictEqual(run(), '.');
+});
+
+test('arguments that make no difference', async () => {
+    const targets = [{variables: {i: 0}, lists: {log: []}}, {
+        scripts: [
+            define('passes %s %s', ['a', 'b'], [call('uses second %s %s', argument('a'), argument('b'))], {warp: true}),
+            define('uses second %s %s', ['a', 'b'], [
+                block('control_if', {
+                    CONDITION: block('operator_gt', {OPERAND1: argument('b'), OPERAND2: 0}),
+                    SUBSTACK: [
+                        addToList('log', argument('b')),
+                        call('uses second %s %s', argument('a'), add(argument('b'), -1))
+                    ]
+                })
+            ], {warp: true}),
+            define('counts %s', ['a'], [setVariable('i', add(variable('i'), 1)), returns(variable('i'))]),
+            [
+                flag(),
+                call('passes %s %s', 'x', 3),
+                call('passes %s %s', call('counts %s', 5), '2'),
+                addToList('log', variable('i'))
+            ]
+        ]
+    }];
+    const vm = new VirtualMachine();
+    await vm.loadProject(project(targets));
+    const {used} = getTextUses(vm.runtime);
+    assert.deepStrictEqual(
+        ['a of passes %s %s', 'b of passes %s %s', 'a of uses second %s %s', 'b of uses second %s %s', 'a of counts %s']
+            .map(i => used.has(`argument:${i}`)),
+        [false, true, false, true, false]
+    );
+    const {difference, wasm} = await compare(project(targets), {frames: 10});
+    assert.strictEqual(difference, null);
+    assert.deepStrictEqual(wasm.states[8].targets[0]['list log'], [3, 2, 1, 2, 1, 1]);
 });
