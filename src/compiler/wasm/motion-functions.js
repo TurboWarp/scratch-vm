@@ -508,11 +508,15 @@ const functions = {
         make: (m, f) => {
             const handle = f.local(I32);
             const chars = f.local(I32);
-            const end = f.local(I32);
-            const hash = f.local(I32);
+            const length = f.local(I32);
+            const last = f.local(I32);
+            const hash = f.local(I64);
             const entry = f.local(I32);
-            const start = new Label();
-            const done = new Label();
+            const next = new Label();
+            // The factor is 2^64 divided by the golden ratio
+            const addToHash = part => [
+                op.get(hash), part, op.i64xor, op.i64(-7046029254386353131n), op.i64mul, op.set(hash)
+            ];
             const lookUp = [
                 op.get(entry), op.i32load(), op.get(handle), op.call(m.use('isSameName')),
                 op.if(VOID, [
@@ -523,16 +527,35 @@ const functions = {
                 highWord(op.get(1)), op.i32(L.TAG_STRING), op.i32eq,
                 self, op.i32load(L.TARGET_COSTUMES), op.i32(0), op.i32ne, op.i32and,
                 op.if(VOID, [
-                    lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.tee(chars),
-                    stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH), op.i32(1), op.i32shl, op.i32add, op.set(end),
-                    op.block(done, VOID, op.loop(start, VOID,
-                        op.get(chars), op.get(end), op.i32geu, op.brIf(done),
-                        op.get(hash), op.i32(31), op.i32mul, op.get(chars), op.i32load16u(), op.i32add, op.set(hash),
-                        op.get(chars), op.i32(2), op.i32add, op.set(chars),
-                        op.br(start)
-                    )),
+                    lowWord(op.get(1)), op.tee(handle), op.call(m.use('chars')), op.set(chars),
+                    stringEntry(op.get(handle)), op.i32load(L.STRING_LENGTH), op.tee(length), op.i64extendu, op.set(hash),
+                    op.get(chars), op.get(length), op.i32(1), op.i32shl, op.i32add, op.i32(8), op.i32sub, op.set(last),
+                    // Four characters at once. The last ones can overlap with the ones before them.
+                    op.get(length), op.i32(4), op.i32geu,
+                    op.if(VOID, [
+                        op.loop(next, VOID,
+                            op.get(chars), op.get(last), op.i32ltu,
+                            op.if(VOID, [
+                                addToHash([op.get(chars), op.i64load()]),
+                                op.get(chars), op.i32(8), op.i32add, op.set(chars),
+                                op.br(next)
+                            ])
+                        ),
+                        addToHash([op.get(last), op.i64load()])
+                    ], [
+                        op.loop(next, VOID,
+                            op.get(length),
+                            op.if(VOID, [
+                                addToHash([op.get(chars), op.i32load16u(), op.i64extendu]),
+                                op.get(chars), op.i32(2), op.i32add, op.set(chars),
+                                op.get(length), op.i32(1), op.i32sub, op.set(length),
+                                op.br(next)
+                            ])
+                        )
+                    ]),
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES),
-                    op.get(hash), op.get(hash), op.i32(16), op.i32shru, op.i32xor,
+                    // The upper bits depend on all characters.
+                    op.get(hash), op.i64(48n), op.i64shru, op.i32wrap,
                     self, op.i32load(L.TARGET_COSTUMES), op.i32load(L.COSTUMES_NAMES_MASK), op.i32and,
                     op.i32(L.COSTUME_NAME_SIZE), op.i32mul, op.i32add, op.set(entry),
 

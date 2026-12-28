@@ -565,6 +565,45 @@ for (const names of [['a', '10', 'b', '2.5'], ['a', 'b', 'c', 'd']]) {
     });
 }
 
+// Names are found with a hash of their characters, which reads several of them at once.
+{
+    const names = [];
+    for (let length = 1; length <= 19; length++) {
+        // Different at the start, in the middle, or at the end
+        for (const at of new Set([0, length >> 1, length - 1])) {
+            names.push(`${'n'.repeat(at)}${at}x${'n'.repeat(length - at)}`.slice(0, length + 1));
+        }
+    }
+    const unique = Array.from(new Set(names));
+    const searched = [...unique, 'n', 'missing', 'nnnnnnnn', '', `${unique[5]} `];
+    same('costumes with names of all lengths', [{variables: {i: 0, name: ''}}, {
+        costumes: unique,
+        lists: {names: searched, used: []},
+        scripts: [[flag(), call('test')], define('test', [], [
+            block('control_repeat', {TIMES: searched.length * 2, SUBSTACK: [
+                changeVariable('i', 1),
+                setVariable('name', block('data_itemoflist', {
+                    INDEX: block('operator_add', {
+                        NUM1: block('operator_mod', {NUM1: variable('i'), NUM2: searched.length}), NUM2: 1
+                    })
+                }, {LIST: 'names'})),
+                block('looks_switchcostumeto', {COSTUME: variable('name')}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'name'})),
+                // The same characters, but new text
+                block('looks_switchcostumeto', {COSTUME: 1}),
+                block('looks_switchcostumeto', {COSTUME: block('operator_join', {STRING1: '', STRING2: variable('name')})}),
+                addToList('used', block('looks_costumenumbername', {}, {NUMBER_NAME: 'name'}))
+            ]})
+        ], {warp: true})]
+    }], state => {
+        const used = state.targets[1]['list used'];
+        for (let i = 0; i < searched.length; i++) {
+            const name = searched[(i + 1) % searched.length];
+            if (unique.includes(name)) assert.deepStrictEqual(used.slice(i * 2, (i * 2) + 2).map(String), [name, name]);
+        }
+    });
+}
+
 same('a letter whose position changes while the text is calculated', [{variables: {steps: 0, position: 0}}, {
     scripts: [
         define('text', [], [
