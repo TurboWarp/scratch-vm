@@ -198,13 +198,15 @@ const inputs = {
 };
 
 /**
+ * The generated code calls these only if something could be different than after the last call, see showMonitor() in
+ * wasmgen.js.
  * @param {string} element
  * @param {boolean} value
  * @returns {BlockDefinition}
  */
 const showMonitor = (element, value) => ({
     args: [[element, 'id']],
-    touches: 'write',
+    ignoresMotion: true,
     make: ({runtime, stage, string}) => (T, handle) => {
         const id = string(handle);
         const block = runtime.monitorBlocks.getBlock(id);
@@ -219,6 +221,14 @@ const showMonitor = (element, value) => ({
         runtime.monitorBlocks.changeBlock({id, element: 'checkbox', value}, runtime);
     }
 });
+
+/** Blocks that show and hide monitors. The names are those of inputs. */
+const monitors = {
+    [StackOpcode.LIST_HIDE]: {variable: 'list', isVisible: false},
+    [StackOpcode.LIST_SHOW]: {variable: 'list', isVisible: true},
+    [StackOpcode.VAR_HIDE]: {variable: 'variable', isVisible: false},
+    [StackOpcode.VAR_SHOW]: {variable: 'variable', isVisible: true}
+};
 
 /** @type {Record<string, BlockDefinition>} */
 const stacked = {
@@ -707,4 +717,4 @@ for (const [opcode, definition] of Object.entries(stacked)) {
 
 Object.assign(helpers, motion.helpers, sensing.helpers);
 
-module.exports = {inputs, stacked, helpers};
+module.exports = {inputs, stacked, monitors, helpers};

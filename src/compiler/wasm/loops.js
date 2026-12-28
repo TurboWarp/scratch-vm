@@ -118,6 +118,11 @@ const isAppending = (key, value) => {
     return first.opcode === InputOpcode.VAR_GET && variableKey(first.inputs.variable) === key;
 };
 
+/** What Store.getWrongGuesses() can contain: it often is something else than a whole number that isn't too large */
+const WRONG_ALWAYS = 'always';
+/** It often is negative */
+const WRONG_SIGN = 'sign';
+
 class LoopAnalysis {
     /** @param {Record<string, any>} procedures IntermediateScripts by variant */
     constructor (procedures) {
@@ -257,12 +262,15 @@ class LoopAnalysis {
      * @param {any} script IntermediateScript of a custom block
      * @param {any[]} scripts All scripts that could use it
      * @param {Set<string>} inlined Custom blocks that are written into it
+     * @param {Map<string, string>} wrong From Store.getWrongGuesses()
      * @returns {number[]} Indexes of arguments that probably are whole numbers and used as indexes of lists
      */
-    guessArguments (script, scripts, inlined) {
+    guessArguments (script, scripts, inlined, wrong) {
         const {indexes} = this.collect([script.stack], inlined)[0].usage;
         const result = [];
-        for (let i = 0; i < script.arguments.length; i++) if (indexes.has(`argument:${i}`)) result.push(i);
+        for (let i = 0; i < script.arguments.length; i++) {
+            if (indexes.has(`argument:${i}`) && !wrong.has(`argument:${i}`)) result.push(i);
+        }
         if (result.length === 0) return result;
         const calls = scripts.filter(i => i.stack).flatMap(i => this.usageOf(i.stack).calls)
             .filter(i => i.variant === script.procedureVariant);
@@ -337,10 +345,11 @@ class LoopAnalysis {
      * @param {Map<string, Fact>} known What is certain when the loop starts
      * @param {Array<Fact|undefined>} args Facts about the arguments of the custom block with the loop
      * @param {(key: string) => boolean} canBeNumber false for variables that probably contain text
+     * @param {Map<string, string>} wrong From Store.getWrongGuesses()
      * @returns {{facts: Map<string, Fact>, whole: Set<string>}} Facts for the start of each iteration, and variables
      * that should be integers
      */
-    guess (nodes, inlined, keys, known, args, canBeNumber) {
+    guess (nodes, inlined, keys, known, args, canBeNumber, wrong) {
         const parts = this.collect(nodes, inlined);
         const indexes = new Set();
         const assigned = new Set();
@@ -360,12 +369,12 @@ class LoopAnalysis {
             } else if (
                 isWhole(fact) ||
                 // If something was calculated that is not certain to be a whole number, it often isn't one.
-                (indexes.has(key) && (fact.type === ANYTHING.type ? canBeNumber(key) : (
+                (indexes.has(key) && wrong.get(key) !== WRONG_ALWAYS && (fact.type === ANYTHING.type ? canBeNumber(key) : (
                     (fact.type & COUNTER.type) !== 0 && (fact.type & InputType.NUMBER_FRACT) === 0
                 )))
             ) {
                 // Negative indexes don't exist
-                const isPositive = isWhole(fact) ? fact.low >= 0 : indexes.has(key);
+                const isPositive = isWhole(fact) ? fact.low >= 0 : !wrong.has(key);
                 facts.set(key, isPositive ? POSITIVE_COUNTER : COUNTER);
                 whole.add(key);
             } else if ((fact.type & ~ANY_NUMBER.type) === 0) {
@@ -438,5 +447,7 @@ class LoopAnalysis {
 
 module.exports = {
     LoopAnalysis,
-    isAppending
+    isAppending,
+    WRONG_ALWAYS,
+    WRONG_SIGN
 };

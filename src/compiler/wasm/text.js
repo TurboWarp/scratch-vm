@@ -810,6 +810,26 @@ const functions = {
         }
     },
 
+    // Same as withoutText, but also for text like 1.50, which JavaScript would write in another way
+    withoutSpelling: {
+        params: [F64], results: [F64],
+        make: (m, f) => {
+            const entry = f.local(I32);
+            return [
+                highWord(op.get(0)), op.i32(L.TAG_STRING), op.i32eq,
+                op.if(VOID, [
+                    stringEntry(lowWord(op.get(0))), op.tee(entry), op.i32load(L.STRING_FLAGS),
+                    op.i32(L.STRING_PARSED), op.i32and,
+                    op.get(entry), op.f64load(L.STRING_COMPARE), op.f64abs, op.f64(Infinity), op.f64lt, op.i32and,
+                    // -0 can't be saved in a project.
+                    op.get(entry), op.i64load(L.STRING_NUMBER), op.i64(-(2n ** 63n)), op.i64ne, op.i32and,
+                    op.if(VOID, [op.get(entry), op.f64load(L.STRING_NUMBER), op.return])
+                ]),
+                op.get(0)
+            ];
+        }
+    },
+
     // Same as withoutText, but only for whole numbers
     withoutWholeText: {
         params: [F64], results: [F64],

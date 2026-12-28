@@ -505,8 +505,8 @@ const show = value => {
  */
 const difference = (a, b, path) => {
     if (Object.is(a, b)) return null;
-    // WebAssembly stores numbers instead of their text, see STRING_IS_NUMBER in layout.js
-    if (typeof a === 'string' && Number.isFinite(b) && String(b) === a) return null;
+    // WebAssembly stores numbers instead of their text if nothing in the project could notice that, see text-uses.js
+    if (typeof a === 'string' && Number.isFinite(b) && a.trim() !== '' && Object.is(+a, b)) return null;
     if (Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i < Math.max(a.length, b.length); i++) {
             const result = difference(a[i], b[i], `${path}[${i}]`);

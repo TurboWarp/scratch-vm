@@ -14,6 +14,7 @@ const {
 /** Collect garbage and leave and enter functions again whenever possible. */
 const stress = store => {
     store.loopBudget = 1;
+    store.maxWrongGuesses = 1;
     store.restartAlways = true;
     store.shouldCollect = () => store.stringsMade > 0;
 };
@@ -755,3 +756,120 @@ searching('searching in lists that change', [
     block('data_replaceitemoflist', {INDEX: 5, ITEM: 7}, {LIST: 'words'}),
     addToList('log', find(variable('z'))), addToList('log', find('7')), addToList('log', find(' 7.0'))
 ], Array.from({length: 3}, (_, i) => [20, 21, 5, 0, 22 + i, 0, 20, 5, 5]).flat());
+
+const showVariable = name => block('data_showvariable', {}, {VARIABLE: name});
+const hideVariable = name => block('data_hidevariable', {}, {VARIABLE: name});
+
+same('showing and hiding a variable many times', [{variables: {x: 1, y: 2, i: 0, warp: 0}}, {
+    scripts: [
+        define('often', [], [
+            block('control_repeat', {TIMES: 20, SUBSTACK: [
+                hideVariable('x'),
+                changeVariable('warp', 1),
+                showVariable('y'),
+                block('control_if', {
+                    CONDITION: block('operator_equals', {
+                        OPERAND1: block('operator_mod', {NUM1: variable('warp'), NUM2: 7}), OPERAND2: 0
+                    }),
+                    SUBSTACK: [showVariable('x'), showVariable('x')]
+                })
+            ]})
+        ], {warp: true}),
+        [flag(), block('control_forever', {SUBSTACK: [call('often'), changeVariable('i', 1)]})]
+    ]
+}], (state, {vm}) => {
+    assert.strictEqual(state.targets[0]['variable i'], 40);
+    assert.strictEqual(vm.runtime.monitorBlocks.getBlock('y').isMonitored, true);
+    assert.deepStrictEqual(state.monitors, {y: 2});
+}, {
+    beforeFrame: (vm, i) => {
+        const {monitorBlocks} = vm.runtime;
+        for (const id of ['x', 'y']) {
+            if (i === 0) {
+                monitorBlocks.createBlock({
+                    id, opcode: 'data_variable', inputs: {}, fields: {VARIABLE: {name: 'VARIABLE', id, value: id}},
+                    next: null, topLevel: true, parent: null, shadow: false, x: 0, y: 0, isMonitored: false
+                });
+            } else if (i % 5 === 0) {
+                // The user can click the checkbox at any time.
+                monitorBlocks.changeBlock({id, element: 'checkbox', value: i % 10 === 0});
+            }
+        }
+    }
+});
+
+const binary = (opcode, left, right) => block(opcode, {NUM1: left, NUM2: right});
+for (const [a, b] of [[7, 2], ['7', '0'], ['', 'abc'], [0, 0], ['-0', 3], ['Infinity', 'Infinity'], [1e300, 1e-300]]) {
+    same(`calculations that a loop repeats: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, c: 5, d: 0, i: 0, sum: 0}, lists: {log: []}
+    }, {
+        scripts: [
+            define('change', [], [
+                block('control_repeat', {TIMES: 2, SUBSTACK: [changeVariable('c', 1)]})
+            ], {warp: true}),
+            define('add %s', ['x'], [
+                changeVariable('sum', binary('operator_divide', argument('x'), variable('b'))),
+                addToList('log', binary('operator_divide', variable('a'), variable('b')))
+            ], {warp: true}),
+            define('loops %s %s', ['x', 'y'], [
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    changeVariable('i', 1),
+                    addToList('log', binary('operator_divide', variable('a'), variable('b'))),
+                    addToList('log', binary('operator_mod', argument('x'), argument('y'))),
+                    addToList('log', binary('operator_add', 1, block('operator_mathop', {
+                        NUM: binary('operator_divide', argument('x'), variable('b'))
+                    }, {OPERATOR: 'sqrt'}))),
+                    // These change
+                    addToList('log', binary('operator_divide', variable('a'), variable('i'))),
+                    addToList('log', binary('operator_divide', variable('a'), variable('c'))),
+                    call('change'),
+                    addToList('log', binary('operator_divide', variable('a'), variable('c'))),
+                    call('add %s', variable('i')),
+                    setVariable('d', 0),
+                    block('control_repeat', {TIMES: 3, SUBSTACK: [
+                        changeVariable('d', binary('operator_divide', variable('i'), argument('y'))),
+                        changeVariable('d', binary('operator_mod', variable('a'), 3)),
+                        addToList('log', variable('d'))
+                    ]})
+                ]}),
+                setVariable('b', binary('operator_divide', variable('a'), variable('b'))),
+                addToList('log', binary('operator_divide', variable('a'), variable('b')))
+            ], {warp: true}),
+            [flag(), block('control_repeat', {TIMES: 3, SUBSTACK: [
+                call('loops %s %s', variable('a'), variable('b')), call('loops %s %s', 5, 1.5)
+            ]})]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable i'], 18);
+        assert.strictEqual(state.targets[0]['list log'].length, 6 * ((3 * 10) + 1));
+    });
+}
+
+same('guesses about whole numbers that are always wrong', [{
+    variables: {i: 0, sum: 0, runs: 0, wasm: 0}, lists: {list: [1, 2, 3, 4, 5]}
+}, {
+    scripts: [
+        define('sum from %s', ['from'], [
+            setVariable('i', argument('from')),
+            block('control_repeat', {TIMES: 4, SUBSTACK: [
+                changeVariable('sum', block('data_itemoflist', {INDEX: variable('i')}, {LIST: 'list'})),
+                changeVariable('sum', block('data_itemoflist', {INDEX: argument('from')}, {LIST: 'list'})),
+                changeVariable('i', 1)
+            ]})
+        ], {warp: true}),
+        [flag(), block('control_repeat', {TIMES: 5, SUBSTACK: [
+            block('control_repeat', {TIMES: 60, SUBSTACK: [
+                // Fractions, negative numbers, whole numbers, and text
+                call('sum from %s', 1.5),
+                call('sum from %s', -3),
+                call('sum from %s', variable('runs')),
+                call('sum from %s', 'last'),
+                changeVariable('runs', 1)
+            ]})
+        ]})]
+    ]
+}], (state, {vm}) => {
+    assert.strictEqual(state.targets[0]['variable runs'], 300);
+    const {wrongGuesses} = vm.runtime.wasmStore;
+    assert.ok([...wrongGuesses.values()].some(i => i.size > 0));
+}, {frames: 330});

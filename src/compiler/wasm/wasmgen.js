@@ -3,7 +3,7 @@
 const {StackOpcode, InputOpcode, InputType} = require('../enums');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
-const {IntermediateInput} = require('../intermediate');
+const {IntermediateInput, IntermediateStack, IntermediateStackBlock} = require('../intermediate');
 const {I32, I64, F64, VOID, Label, Callable, Func, Template, Module, op} = require('./encoder');
 const {functions} = require('./functions');
 const {MAX_JOIN} = require('./text');
@@ -67,6 +67,15 @@ const ARITHMETIC = new Set([
 
 /** Blocks in ARITHMETIC that take longer */
 const EXPENSIVE = new Set([InputOpcode.OP_MOD, InputOpcode.OP_SIN, InputOpcode.OP_COS]);
+
+/** Blocks whose result only depends on their inputs, and that are worth calculating only once if a loop repeats them */
+const COSTLY = new Set([
+    InputOpcode.OP_DIVIDE, InputOpcode.OP_MOD, InputOpcode.OP_SQRT, InputOpcode.OP_SIN, InputOpcode.OP_COS,
+    InputOpcode.OP_TAN, InputOpcode.OP_ASIN, InputOpcode.OP_ACOS, InputOpcode.OP_ATAN, InputOpcode.OP_POW_E,
+    InputOpcode.OP_POW_10, InputOpcode.OP_LOG_E, InputOpcode.OP_LOG_10
+]);
+/** How many of these are calculated before a loop. Each one needs a register. */
+const MAX_CONSTANTS_PER_LOOP = 12;
 
 /** Custom blocks with up to this many blocks are written into the scripts that use them */
 const MAX_INLINE_SIZE = 60;
@@ -172,6 +181,11 @@ class WasmGenerator {
          * @type {Map<string, string>}
          */
         this.frameLayouts = new Map();
+        /**
+         * Same functions: what is guessed to contain whole numbers, and how large the function's stack frame is
+         * @type {Map<string, {script: any, frameSize: number, variables: Map<string, any>, arguments: number[]}>}
+         */
+        this.guesses = new Map();
         /**
          * Where variables are. All versions of a function use the same places, even if a variable was deleted since then.
          * @type {Map<string, {base: any, offset: number}>}
@@ -302,6 +316,24 @@ class WasmGenerator {
     }
 
     /**
+     * @param {any} list
+     * @returns {boolean} true if many of its items are something else than a number, for example if they are empty
+     */
+    hasTextItems (list) {
+        const target = list.scope === 'stage' ? this.stage : this.target;
+        const variable = target.variables[list.id];
+        return !!variable && this.store.hasTextItems(variable);
+    }
+
+    /**
+     * @param {string} name
+     * @returns {boolean} true if custom blocks only use the argument in calculations, so that it always can be a number
+     */
+    isNumericArgument (name) {
+        return !this.textUses.compared.has(argumentUse(name));
+    }
+
+    /**
      * Find the variable that a "variable of sprite" block uses.
      * @param {IntermediateInput} input
      * @returns {any} Same format as in the IR except for a new scope 'other', or null if there is no such variable
@@ -344,11 +376,12 @@ class WasmGenerator {
     }
 
     /**
-     * @param {string|null} [onlySafe] Name of a function. Then the module only has the version of it without guesses,
-     * and imports the other functions from the module that was generated before.
+     * @param {string|null} [only] Name of a function. Then the module only has another version of it, and imports the other
+     * functions from the module that was generated before.
+     * @param {boolean} [canGuess] false for a version without guesses
      * @returns {Uint8Array}
      */
-    generate (onlySafe = null) {
+    generate (only = null, canGuess = true) {
         const all = [...this.scripts, ...Object.values(this.procedures).filter(i => i.stack !== null)];
         /** @type {Array<[any, Func]>} */
         const generated = [];
@@ -360,19 +393,27 @@ class WasmGenerator {
             const results = info.exits ? [I32] : (script.isProcedure ? [F64] : []);
             const simplified = script.procedureCode.replace(/%\w/g, '').replace(/[^a-zA-Z0-9]+/g, '_');
             const name = script.isProcedure ? `block${i}_${simplified.substring(0, 30)}` : `script${i}`;
-            if (onlySafe !== null) info.func = this.module.import('functions', name, params, results);
-            if (onlySafe === null || onlySafe === name) {
+            if (only !== null) info.func = this.module.import('functions', name, params, results);
+            if (only === null || only === name) {
                 const func = this.module.add(new Func(name, params, results));
-                func.exported = !script.isProcedure || onlySafe !== null;
-                if (onlySafe === null) info.func = func;
+                func.exported = !script.isProcedure || only !== null;
+                if (only === null) info.func = func;
                 generated.push([script, func]);
             }
         });
         for (const [script, func] of generated) {
-            const generator = new FunctionGenerator(this, script, func, onlySafe === null);
+            const generator = new FunctionGenerator(this, script, func, canGuess);
             generator.generate();
             const layout = `${generator.places} ${generator.saved.map(i => i[0]).join()}`;
-            if (onlySafe !== null) {
+            if (generator.fallback) {
+                this.guesses.set(func.name, {
+                    script,
+                    frameSize: (generator.saved.length + script.arguments.length + 1) * 8,
+                    variables: generator.guessedVariables,
+                    arguments: generator.guessedArguments
+                });
+            }
+            if (only !== null) {
                 if (this.frameLayouts.get(func.name) !== layout) {
                     throw new Error(`wasm: versions of ${func.name} are different`);
                 }
@@ -408,6 +449,12 @@ class VariableState {
          * @type {Set<string>}
          */
         this.numbers = new Set();
+        /**
+         * Things that were calculated before a loop because they stay the same in it, see FunctionGenerator.repeated.
+         * The values are the variables that they depend on.
+         * @type {Map<string, Set<string>>}
+         */
+        this.repeated = new Map();
         /** @type {Set<number>} TARGET_X or TARGET_Y if a local variable has what the block for it reports */
         this.positions = new Set();
         /** This point is never reached. */
@@ -426,6 +473,7 @@ class VariableState {
         this.stale.delete(key);
         this.indexes.delete(key);
         this.numbers.delete(key);
+        for (const [input, variables] of this.repeated) if (variables.has(key)) this.repeated.delete(input);
         this.revision++;
     }
 
@@ -445,6 +493,7 @@ class VariableState {
         this.stale.clear();
         this.indexes.clear();
         this.numbers.clear();
+        this.repeated.clear();
         this.positions.clear();
         this.revision++;
     }
@@ -458,6 +507,7 @@ class VariableState {
         result.stale = new Set(this.stale);
         result.indexes = new Set(this.indexes);
         result.numbers = new Set(this.numbers);
+        result.repeated = new Map(this.repeated);
         result.positions = new Set(this.positions);
         result.isBusy = this.isBusy;
         result.unreachable = this.unreachable;
@@ -565,6 +615,10 @@ class FunctionGenerator {
          * @type {import('./encoder').Callable|null}
          */
         this.fallback = null;
+        /** @type {Map<string, any>} Variables that are guessed to contain whole numbers */
+        this.guessedVariables = new Map();
+        /** @type {number[]} */
+        this.guessedArguments = [];
         this.analysis = generator.analysis;
         this.script = script;
         const info = /** @type {import('./analysis').ScriptInfo} */ (generator.analysis.scripts.get(script));
@@ -612,6 +666,11 @@ class FunctionGenerator {
         this.positionLocals = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.numbers */
         this.numberLocals = new Map();
+        /**
+         * What VariableState.repeated can contain. The keys are from repeatKey().
+         * @type {Map<string, {local: number, input: IntermediateInput}>}
+         */
+        this.repeated = new Map();
         /** @type {number[]} Those that are not used anymore */
         this.freeIndexLocals = [];
         /**
@@ -641,7 +700,7 @@ class FunctionGenerator {
          * What is known about them
          * @type {Array<import('./facts').Fact|undefined>}
          */
-        this.argumentFacts = [];
+        this.argumentFacts = script.arguments.map(i => (generator.isNumericArgument(i) ? REAL_NUMBER : undefined));
         /**
          * See updateFactCache()
          * @type {any}
@@ -978,6 +1037,7 @@ class FunctionGenerator {
         state.isBusy = a.isBusy && b.isBusy;
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
         for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
+        for (const [key, uses] of a.repeated) if (b.repeated.has(key)) state.repeated.set(key, uses);
         for (const key of a.positions) if (b.positions.has(key)) state.positions.add(key);
         for (const key of a.valid) {
             if (!b.valid.has(key)) continue;
@@ -1148,7 +1208,8 @@ class FunctionGenerator {
             this.loadVariables([...state.valid].filter(key => this.canBeIdle || key.startsWith('list:'))),
             this.settle(from, state, 0, () => this.failGuess(place)),
             [...state.indexes].map(key => this.updateIndex(key)),
-            [...state.numbers].map(key => this.updateNumber(key))
+            [...state.numbers].map(key => this.updateNumber(key)),
+            this.calculateRepeated(state, state.repeated.keys())
         ];
     }
 
@@ -1654,6 +1715,156 @@ class FunctionGenerator {
         return [left, right, instruction];
     }
 
+    // --- Calculating things before a loop ---
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {string|null} The same for all inputs that do the same calculation with the same variables, arguments of the
+     *   current custom block, and constants. null if there is anything else in it.
+     */
+    repeatKey (input) {
+        const {opcode, inputs} = input;
+        switch (opcode) {
+        case InputOpcode.CONSTANT:
+            if (typeof inputs.value === 'object') return null;
+            return `${typeof inputs.value} ${Object.is(inputs.value, -0) ? '-0' : JSON.stringify(`${inputs.value}`)}`;
+        case InputOpcode.VAR_GET:
+            return variableKey(inputs.variable);
+        case InputOpcode.PROCEDURE_ARGUMENT:
+            return `${this.argumentPrefix}${inputs.index}`;
+        case InputOpcode.CAST_NUMBER:
+            return this.repeatKey(inputs.target);
+        }
+        if (!ARITHMETIC.has(opcode) && !COSTLY.has(opcode)) return null;
+        const parts = inputs.value ? [inputs.value] : [inputs.left, inputs.right];
+        const keys = [];
+        for (const part of parts) {
+            const key = this.repeatKey(part);
+            if (key === null) return null;
+            keys.push(key);
+        }
+        return `${opcode}(${keys.join(', ')})`;
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @returns {any} code that leaves the result if it was calculated before the current loop, otherwise null
+     */
+    repeatedInput (input) {
+        if (this.state.repeated.size === 0 || (!COSTLY.has(input.opcode) && !ARITHMETIC.has(input.opcode))) return null;
+        const key = this.repeatKey(input);
+        if (key === null || !this.state.repeated.has(key)) return null;
+        return op.get(/** @type {any} */ (this.repeated.get(key)).local);
+    }
+
+    /**
+     * Find calculations that each iteration of a loop would repeat with the same result.
+     * @param {any[]} nodes Everything that runs in the loop
+     * @param {Set<string>} inlined Custom blocks that are written into the loop
+     * @param {(key: string) => boolean} isConstant false for variables that could change
+     * @returns {string[]} Keys in this.repeated. Those that are parts of others come first.
+     */
+    findRepeated (nodes, inlined, isConstant) {
+        const found = new Map();
+        /** The arguments of these are different for each call. */
+        let isInlined = false;
+
+        /**
+         * @param {IntermediateInput} input
+         * @param {Set<string>} variables Those that it uses are added to this
+         * @returns {{isConstant: boolean, isCostly: boolean}}
+         */
+        const check = (input, variables) => {
+            const {opcode, inputs} = input;
+            if (opcode === InputOpcode.CONSTANT) return {isConstant: typeof inputs.value !== 'object', isCostly: false};
+            if (opcode === InputOpcode.PROCEDURE_ARGUMENT) return {isConstant: !isInlined, isCostly: false};
+            if (opcode === InputOpcode.VAR_GET) {
+                const key = variableKey(inputs.variable);
+                variables.add(key);
+                return {isConstant: isConstant(key), isCostly: false};
+            }
+            if (opcode === InputOpcode.CAST_NUMBER) return check(inputs.target, variables);
+            if (!ARITHMETIC.has(opcode) && !COSTLY.has(opcode)) {
+                visitParts(input);
+                return {isConstant: false, isCostly: false};
+            }
+            const parts = inputs.value ? [inputs.value] : [inputs.left, inputs.right];
+            const results = parts.map(part => {
+                const used = new Set();
+                return {part, used, ...check(part, used)};
+            });
+            if (results.every(i => i.isConstant)) {
+                for (const {used} of results) for (const key of used) variables.add(key);
+                return {
+                    isConstant: true,
+                    isCostly: results.some(i => i.isCostly) || (COSTLY.has(opcode) && !(
+                        // Browsers do that for divisions by constants.
+                        opcode === InputOpcode.OP_DIVIDE && isPowerOfTwo(inputs.right)
+                    ))
+                };
+            }
+            for (const {part, used, isConstant: canRepeat, isCostly} of results) if (canRepeat && isCostly) add(part, used);
+            return {isConstant: false, isCostly: false};
+        };
+        const add = (input, variables) => {
+            while (input.opcode === InputOpcode.CAST_NUMBER) input = input.inputs.target;
+            const key = /** @type {string} */ (this.repeatKey(input));
+            if (found.has(key) || this.state.repeated.has(key) || found.size >= MAX_CONSTANTS_PER_LOOP) return;
+            found.set(key, variables);
+            if (!this.repeated.has(key)) this.repeated.set(key, {local: this.func.local(F64), input});
+        };
+        const visitParts = node => {
+            const {inputs, opcode} = node;
+            if (opcode === StackOpcode.CONTROL_IF_ELSE) {
+                // The other parts might rarely run.
+                visit(inputs.condition);
+                return;
+            }
+            for (const name in inputs) visit(inputs[name]);
+            for (const name of ['arguments', 'inputs']) {
+                if (inputs[name] && typeof inputs[name] === 'object') {
+                    for (const part in inputs[name]) visit(inputs[name][part]);
+                }
+            }
+        };
+        const visit = node => {
+            if (node instanceof IntermediateStack) {
+                node.blocks.forEach(visitParts);
+            } else if (node instanceof IntermediateInput) {
+                const variables = new Set();
+                const {isConstant: canRepeat, isCostly} = check(node, variables);
+                if (canRepeat && isCostly) add(node, variables);
+            }
+        };
+        for (const node of nodes) {
+            if (node instanceof IntermediateStackBlock) visitParts(node);
+            else visit(node);
+        }
+        isInlined = true;
+        for (const variant of inlined) visit(this.generator.procedures[variant].stack);
+        for (const [key, variables] of found) this.state.repeated.set(key, variables);
+        return [...found.keys()];
+    }
+
+    /**
+     * @param {VariableState} state The current values of all variables in it are in local variables.
+     * @param {Iterable<string>} keys from this.repeated
+     * @returns {any} code
+     */
+    calculateRepeated (state, keys) {
+        const old = this.state;
+        this.state = state.clone();
+        this.state.repeated.clear();
+        const code = [];
+        for (const key of keys) {
+            const {local, input} = /** @type {any} */ (this.repeated.get(key));
+            code.push(this.number(input), op.set(local));
+            this.state.repeated.set(key, /** @type {any} */ (state.repeated.get(key)));
+        }
+        this.state = old;
+        return code;
+    }
+
     /**
      * @param {IntermediateInput} input
      * @returns {number} How many times calculating this has to check whether something is a number.
@@ -1683,7 +1894,9 @@ class FunctionGenerator {
             !this.generator.textUses.fractions.has(listUse(inputs.list.name))
         ) {
             const index = this.isolated(() => this.value(this.withoutIndexCast(inputs.index)));
-            return [this.list(inputs.list).pointer, index, value, op.call(this.generator.use('itemToNumber'))];
+            const isSpelled = this.generator.textUses.spelled.has(listUse(inputs.list.name));
+            const func = this.generator.use(isSpelled ? 'itemToNumber' : 'spelledItemToNumber');
+            return [this.list(inputs.list).pointer, index, value, op.call(func)];
         }
         return [value, op.call(this.generator.use('toNumber'))];
     }
@@ -1711,6 +1924,8 @@ class FunctionGenerator {
         /** Expensive parts of the calculation. Their results don't have to be calculated again unless they are NaN. */
         const expensive = new Map();
         const quick = node => {
+            const repeated = this.repeatedInput(node);
+            if (repeated) return repeated;
             if (ARITHMETIC.has(node.opcode)) {
                 const integer = this.integer(node, false);
                 if (integer) return once(node, [integer, op.f64converts]);
@@ -1729,6 +1944,10 @@ class FunctionGenerator {
                     if (target.opcode === InputOpcode.VAR_GET || target.opcode === InputOpcode.PROCEDURE_ARGUMENT) {
                         return this.value(target);
                     }
+                    // Doing everything twice for each of these would be slow.
+                    if (target.opcode === InputOpcode.LIST_GET && this.generator.hasTextItems(target.inputs.list)) {
+                        return once(node, this.number(node));
+                    }
                     return once(target, this.value(target));
                 }
             }
@@ -1742,6 +1961,8 @@ class FunctionGenerator {
             if (typeof known === 'number') {
                 return [op.get(known), op.get(known), op.f64eq, op.if(F64, op.get(known), combine(node, exact))];
             }
+            const repeated = this.repeatedInput(node);
+            if (repeated) return repeated;
             if (ARITHMETIC.has(node.opcode)) return combine(node, exact);
             if (node.opcode === InputOpcode.CAST_NUMBER) {
                 const {target} = node.inputs;
@@ -1888,6 +2109,8 @@ class FunctionGenerator {
     numberCode (input) {
         const {inputs} = input;
         const {generator} = this;
+        const repeated = this.repeatedInput(input);
+        if (repeated) return repeated;
         if (ARITHMETIC.has(input.opcode)) {
             const integer = this.integer(input, false);
             if (integer) return [integer, op.f64converts];
@@ -2754,11 +2977,10 @@ class FunctionGenerator {
             code = this.value(input);
         }
         const value = this.temporary(F64);
+        const func = canBeFraction ? (textUses.spelled.has(use) ? 'withoutText' : 'withoutSpelling') : 'withoutWholeText';
         return [
             code, op.tee(value), op.get(value), op.f64eq,
-            op.ifLikely(F64, op.get(value), [
-                op.get(value), op.call(this.generator.use(canBeFraction ? 'withoutText' : 'withoutWholeText'))
-            ])
+            op.ifLikely(F64, op.get(value), [op.get(value), op.call(this.generator.use(func))])
         ];
     }
 
@@ -3100,8 +3322,12 @@ class FunctionGenerator {
      * @returns {any} code that leaves f64 if isInput, otherwise nothing.
      */
     call (node, isInput) {
-        const {inputs} = node;
-        const procedure = this.generator.procedures[inputs.variant];
+        const procedure = this.generator.procedures[node.inputs.variant];
+        const isNumeric = procedure.arguments.map(i => this.generator.isNumericArgument(i));
+        const inputs = {
+            ...node.inputs,
+            arguments: node.inputs.arguments.map((input, i) => (isNumeric[i] ? input.toType(InputType.NUMBER) : input))
+        };
         /** @type {import('./facts').Fact[]} */
         const facts = inputs.arguments.some(i => this.hasEffects(i)) ?
             [] : inputs.arguments.map(i => this.factOf(i));
@@ -3119,14 +3345,20 @@ class FunctionGenerator {
                     input.opcode === InputOpcode.CONSTANT || input.opcode === InputOpcode.PROCEDURE_ARGUMENT
                 );
                 const integer = isDirect ? null : this.integer(input, false);
-                if (!integer) return isDirect ? this.value(input) : this.storedValue(input, argumentUse(procedure.arguments[i]));
+                if (!integer) {
+                    return isDirect || isNumeric[i] ?
+                        this.value(input) :
+                        this.storedValue(input, argumentUse(procedure.arguments[i]));
+                }
                 const local = this.temporary(I32);
                 integers[i] = local;
                 return [integer, op.tee(local), op.f64converts];
             });
         } else {
             all = this.operands(inputs.arguments.map(i => [i, 'v']))
-                .map((code, i) => this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code));
+                .map((code, i) => (
+                    isNumeric[i] ? code : this.storedValue(inputs.arguments[i], argumentUse(procedure.arguments[i]), code)
+                ));
         }
         if (procedure.stack === null) {
             // Still need to run the arguments
@@ -3137,7 +3369,7 @@ class FunctionGenerator {
         const count = procedure.arguments.length;
         /** @type {any[]} */
         let args = all.slice(0, count);
-        while (args.length < count) args.push(EMPTY);
+        while (args.length < count) args.push(isNumeric[args.length] ? op.f64(0) : EMPTY);
         for (const extra of all.slice(count)) args.push([extra, op.drop]);
 
         const pausesFirst = (
@@ -3689,8 +3921,24 @@ class FunctionGenerator {
         }
         }
 
+        if (blocks.monitors[block.opcode]) return this.showMonitor(block);
         if (blocks.stacked[block.opcode]) return this.jsStacked(block);
         throw new UnsupportedError(`block ${block.opcode}`);
+    }
+
+    /**
+     * Some projects show or hide the same variable thousands of times per frame. Only the first time does something.
+     * @param {any} block
+     */
+    showMonitor (block) {
+        const {variable, isVisible} = blocks.monitors[block.opcode];
+        const state = this.generator.store.monitorState(block.inputs[variable].id);
+        // Leaves the value that the state has if there is nothing to do
+        const wanted = [op.i32(0), op.i32load(L.MONITOR_VERSION), isVisible ? [op.i32(1), op.i32or] : []];
+        return [
+            op.i32(0), op.i32load(state), wanted, op.i32ne,
+            op.if(VOID, [this.jsStacked(block), op.i32(0), wanted, op.i32store(state)])
+        ];
     }
 
     /** @param {any} block */
@@ -3917,7 +4165,14 @@ class FunctionGenerator {
         ]));
         for (const key of next.indexes) if (!state.indexes.has(key)) code.push(this.updateIndex(key));
         for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
+        for (const [key, variables] of state.repeated) {
+            if ([...variables].every(i => next.valid.has(i) && !sets.has(i))) next.repeated.set(key, variables);
+        }
         this.state = next;
+        if (canKeep) {
+            const repeated = this.findRepeated(nodes, inlined, key => next.valid.has(key) && !sets.has(key));
+            code.push(this.calculateRepeated(next, repeated));
+        }
         return code;
     }
 
@@ -3953,8 +4208,12 @@ class FunctionGenerator {
         const {state} = this;
         const variables = [...next.valid].filter(key => !key.startsWith('list:'));
         const {facts, whole} = this.generator.loopAnalysis.guess(
-            nodes, inlined, variables, known, this.argumentFacts, key => this.generator.canBeNumber(uses.get(key))
+            nodes, inlined, variables, known, this.argumentFacts, key => this.generator.canBeNumber(uses.get(key)),
+            this.generator.store.getWrongGuesses(this.script)
         );
+        for (const [key, fact] of facts) {
+            if (isWhole(fact) && !isWhole(known.get(key) || ANYTHING)) this.guessedVariables.set(key, uses.get(key));
+        }
         next.facts = facts;
         for (const key of facts.keys()) {
             if (!whole.has(key) && !(state.whole.has(key) && !sets.has(key))) continue;
@@ -4093,6 +4352,7 @@ class FunctionGenerator {
 
         /** @type {any[]} Filled in when it is known */
         const placeCode = [];
+        const {repeated} = this.state;
         const prepare = this.enterLoop(nodes, placeCode);
         this.before.push(this.atom(prepare));
         const header = this.state.clone();
@@ -4133,6 +4393,7 @@ class FunctionGenerator {
                 ]),
                 [...header.indexes].filter(key => !last.indexes.has(key)).map(key => this.updateIndex(key)),
                 [...header.numbers].filter(key => !last.numbers.has(key)).map(key => this.updateNumber(key)),
+                this.calculateRepeated(header, [...header.repeated.keys()].filter(key => !last.repeated.has(key))),
                 this.pauseLoop(place, header, canBeStuck), op.br(label)
             ]));
         }
@@ -4158,6 +4419,7 @@ class FunctionGenerator {
         });
         if (exitState) {
             this.state = exitState;
+            for (const key of exitState.repeated.keys()) if (!repeated.has(key)) exitState.repeated.delete(key);
         } else {
             this.state = new VariableState();
             this.state.unreachable = true;
@@ -4279,7 +4541,10 @@ class FunctionGenerator {
         visit(script.procedureVariant);
         const failed = new Label();
         const done = new Label();
-        const checks = loopAnalysis.guessArguments(script, [...scripts, ...Object.values(procedures)], inlined).map(i => {
+        this.guessedArguments = loopAnalysis.guessArguments(
+            script, [...scripts, ...Object.values(procedures)], inlined, this.generator.store.getWrongGuesses(script)
+        );
+        const checks = this.guessedArguments.map(i => {
             const local = this.func.local(I32);
             this.argumentFacts[i] = COUNTER;
             this.argumentIntegers[i] = local;
