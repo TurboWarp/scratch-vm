@@ -94,6 +94,8 @@ const FUNCTIONS = new Map([
 const MAX_CONSTANTS_PER_LOOP = 24;
 /** How many blocks one of them can have */
 const MAX_REPEATED_SIZE = 150;
+/** How many blocks a loop can have to remember items of lists */
+const MAX_SHORT_LOOP = 120;
 
 const LOOPS = new Set([StackOpcode.CONTROL_REPEAT, StackOpcode.CONTROL_WHILE, StackOpcode.CONTROL_FOR]);
 
@@ -514,6 +516,17 @@ const factorlessKey = key => {
 };
 
 /**
+ * An item of a list whose index is a calculation with variables and arguments.
+ * @typedef Item
+ * @property {string} key
+ * @property {string} list Its key
+ * @property {Set<string>} variables Keys of the variables in the index
+ * @property {string} base Key of the index without a whole number that is added to it
+ * @property {number} offset That number
+ * @property {boolean} isNumber true if the index certainly is a number and not text like "last"
+ */
+
+/**
  * Which variables are in local variables at some point of a function.
  */
 class VariableState {
@@ -545,6 +558,11 @@ class VariableState {
          * @type {Map<string, Set<string>>}
          */
         this.repeated = new Map();
+        /**
+         * Items of lists that are still in a local variable, see FunctionGenerator.rememberItem().
+         * @type {Map<string, Item>}
+         */
+        this.items = new Map();
         /** @type {Set<string>} Variables and arguments with valid local variables for looking at their text */
         this.texts = new Set();
         /** @type {Set<number>} TARGET_X or TARGET_Y if a local variable has what the block for it reports */
@@ -566,8 +584,27 @@ class VariableState {
         for (const index of this.indexes) if (factorlessKey(index) === key) this.indexes.delete(index);
         this.numbers.delete(key);
         for (const [input, variables] of this.repeated) if (variables.has(key)) this.repeated.delete(input);
+        for (const [item, {list, variables}] of this.items) if (list === key || variables.has(key)) this.items.delete(item);
         this.texts.delete(key);
         this.revision++;
+    }
+
+    /**
+     * Items of a list changed.
+     * @param {string} list
+     * @param {Item|null} [changed] The only one that changed
+     */
+    forgetItems (list, changed = null) {
+        for (const [key, variables] of this.repeated) if (variables.has(list)) this.repeated.delete(key);
+        for (const [key, item] of this.items) {
+            if (item.list !== list && !item.variables.has(list)) continue;
+            // For example, items i and i + 1 are never the same.
+            if (
+                changed && changed.isNumber && item.isNumber && changed.base === item.base &&
+                changed.offset !== item.offset && !item.variables.has(list)
+            ) continue;
+            this.items.delete(key);
+        }
     }
 
     /**
@@ -587,6 +624,7 @@ class VariableState {
         this.indexes.clear();
         this.numbers.clear();
         this.repeated.clear();
+        this.items.clear();
         this.texts.clear();
         this.positions.clear();
         this.revision++;
@@ -602,6 +640,7 @@ class VariableState {
         result.indexes = new Set(this.indexes);
         result.numbers = new Set(this.numbers);
         result.repeated = new Map(this.repeated);
+        result.items = new Map(this.items);
         result.texts = new Set(this.texts);
         result.positions = new Set(this.positions);
         result.isBusy = this.isBusy;
@@ -639,6 +678,11 @@ const powerOfTwo = input => {
     const result = Math.log2(Cast.toNumber(input.inputs.value));
     return Number.isInteger(result) && result >= 1 && result <= 52 ? result : 0;
 };
+
+/** @param {IntermediateInput} input */
+const isNumberOfItem = ({opcode, inputs}) => (
+    opcode === InputOpcode.CAST_NUMBER && inputs.target.opcode === InputOpcode.LIST_GET
+);
 
 /** @param {IntermediateInput} input */
 const withoutNumberCast = input => (input.opcode === InputOpcode.CAST_NUMBER ? input.inputs.target : input);
@@ -716,8 +760,8 @@ const KEEPS_POSITION = new Set([
 
 const NO_FACTS = new Map();
 const NOTHING = new Set();
-const READ_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: false};
-const WRITE_ALL = {reads: NOTHING, writes: NOTHING, readsAll: true, writesAll: true};
+const READ_ALL = {reads: NOTHING, writes: NOTHING, changedLists: NOTHING, readsAll: true, writesAll: false};
+const WRITE_ALL = {reads: NOTHING, writes: NOTHING, changedLists: NOTHING, readsAll: true, writesAll: true};
 
 /** Turn a 64 bit float with a whole number into an integer. Adding this moves it to the lower half of the bits. */
 const TO_I32 = [op.f64((2 ** 52) + (2 ** 51)), op.f64add, op.i64reinterpret, op.i32wrap];
@@ -790,6 +834,13 @@ class FunctionGenerator {
          * @type {Map<string, {local: number, base: any, offset: number, length: number, whole: number}>}
          */
         this.variables = new Map();
+        /**
+         * true in loops with few blocks. In others there are so many values to remember that most of them would not be in
+         * registers, and loading an item again is as fast as that.
+         */
+        this.isShortLoop = false;
+        /** @type {Map<string, number>} Local variables for VariableState.items */
+        this.itemLocals = new Map();
         /** @type {Map<string, number>} Local variables for VariableState.indexes */
         this.indexLocals = new Map();
         /** The next item of a list that is read is stored somewhere else, see storedValue(). */
@@ -1139,7 +1190,7 @@ class FunctionGenerator {
 
     /**
      * Something is about to run that might use variables in memory.
-     * @param {{reads: Set<string>, writes: Set<string>, readsAll: boolean, writesAll: boolean}} effects
+     * @param {{reads: Set<string>, writes: Set<string>, changedLists: Set<string>, readsAll: boolean, writesAll: boolean}} effects
      * @returns {any} code
      */
     prepareFor (effects) {
@@ -1160,7 +1211,9 @@ class FunctionGenerator {
         const code = this.storeVariables(needed);
         for (const key of needed) state.dirty.delete(key);
         for (const key of effects.writes) state.forget(key);
+        for (const key of effects.changedLists) state.forgetItems(key);
         if (effects.readsAll) {
+            state.items.clear();
             // Reading .value of a list moves it to JavaScript
             for (const key of state.valid) if (key.startsWith('list:')) state.valid.delete(key);
         }
@@ -1181,6 +1234,7 @@ class FunctionGenerator {
         for (const key of a.indexes) if (b.indexes.has(key)) state.indexes.add(key);
         for (const key of a.numbers) if (b.numbers.has(key)) state.numbers.add(key);
         for (const [key, uses] of a.repeated) if (b.repeated.has(key)) state.repeated.set(key, uses);
+        for (const [key, item] of a.items) if (b.items.has(key)) state.items.set(key, item);
         for (const key of a.texts) if (b.texts.has(key)) state.texts.add(key);
         for (const key of a.positions) if (b.positions.has(key)) state.positions.add(key);
         for (const key of a.valid) {
@@ -1692,6 +1746,7 @@ class FunctionGenerator {
         const place = ++this.places;
         this.state.indexes.clear();
         this.state.numbers.clear();
+        this.state.items.clear();
         this.state.texts.clear();
         this.state.positions.clear();
         this.state.isBusy = false;
@@ -1965,8 +2020,12 @@ class FunctionGenerator {
             return variableKey(inputs.variable);
         case InputOpcode.PROCEDURE_ARGUMENT:
             return `${this.argumentPrefix}${inputs.index}`;
-        case InputOpcode.CAST_NUMBER:
-            return this.repeatKey(inputs.target);
+        case InputOpcode.CAST_NUMBER: {
+            if (inputs.target.opcode !== InputOpcode.LIST_GET) return this.repeatKey(inputs.target);
+            const {list, index} = inputs.target.inputs;
+            const key = this.isStableIndex(index) ? this.repeatKey(this.withoutIndexCast(index)) : null;
+            return key && `item ${listKey(list)} ${key}`;
+        }
         }
         if (!ARITHMETIC.has(opcode) && !COSTLY.has(opcode)) return null;
         const parts = inputs.value ? [inputs.value] : [inputs.left, inputs.right];
@@ -1980,11 +2039,22 @@ class FunctionGenerator {
     }
 
     /**
+     * @param {IntermediateInput} index
+     * @returns {boolean} false if this could be a random index, so that using it twice is something else than using it once
+     */
+    isStableIndex (index) {
+        if (index.opcode === InputOpcode.CONSTANT) return !/^(random|any)$/.test(`${index.inputs.value}`);
+        return !this.generator.textUses.hasRandom || this.isNumericIndex(index);
+    }
+
+    /**
      * @param {IntermediateInput} input
      * @returns {any} code that leaves the result if it was calculated before the current loop, otherwise null
      */
     repeatedInput (input) {
-        if (this.state.repeated.size === 0 || (!COSTLY.has(input.opcode) && !ARITHMETIC.has(input.opcode))) return null;
+        if (this.state.repeated.size === 0 || (
+            !COSTLY.has(input.opcode) && !ARITHMETIC.has(input.opcode) && !isNumberOfItem(input)
+        )) return null;
         const known = this.repeatKeys.get(input);
         const key = known && this.state.repeated.has(known) ? known : this.repeatKey(input);
         if (key === null || !this.state.repeated.has(key)) return null;
@@ -1995,7 +2065,7 @@ class FunctionGenerator {
      * Find calculations that each iteration of a loop would repeat with the same result.
      * @param {any[]} nodes Everything that runs in the loop
      * @param {Set<string>} inlined Custom blocks that are written into the loop
-     * @param {(key: string) => boolean} isConstant false for variables that could change
+     * @param {(key: string) => boolean} isConstant false for variables and lists that could change
      * @returns {string[]} Keys in this.repeated. Those that are parts of others come first.
      */
     findRepeated (nodes, inlined, isConstant) {
@@ -2026,6 +2096,19 @@ class FunctionGenerator {
                 const key = variableKey(inputs.variable);
                 if (isConstant(key)) return {input, variables: new Set([key]), isCostly: false, size: 1};
                 return known.get(key) || null;
+            }
+            if (isNumberOfItem(input)) {
+                const {list, index} = inputs.target.inputs;
+                const constant = check(this.withoutIndexCast(index));
+                if (constant === null || !this.isStableIndex(index)) return null;
+                const result = {variables: new Set([...constant.variables, listKey(list)]), isCostly: true, size: constant.size + 1};
+                if (!isConstant(listKey(list)) || result.size > MAX_REPEATED_SIZE) {
+                    add(this.withoutIndexCast(index), constant);
+                    return null;
+                }
+                if (constant.input === this.withoutIndexCast(index)) return {...result, input};
+                const target = new IntermediateInput(InputOpcode.LIST_GET, inputs.target.type, {list, index: constant.input});
+                return {...result, input: new IntermediateInput(opcode, input.type, {target})};
             }
             if (opcode === InputOpcode.CAST_NUMBER) {
                 const target = check(inputs.target);
@@ -2067,8 +2150,8 @@ class FunctionGenerator {
          */
         const add = (node, {input, variables, isCostly}) => {
             if (!isCostly) return;
-            while (input.opcode === InputOpcode.CAST_NUMBER) input = input.inputs.target;
-            while (node.opcode === InputOpcode.CAST_NUMBER) node = node.inputs.target;
+            while (input.opcode === InputOpcode.CAST_NUMBER && !isNumberOfItem(input)) input = input.inputs.target;
+            while (node.opcode === InputOpcode.CAST_NUMBER && !isNumberOfItem(node)) node = node.inputs.target;
             const key = /** @type {string} */ (this.repeatKey(input));
             if (!found.has(key) && !this.state.repeated.has(key)) {
                 if (found.size >= MAX_CONSTANTS_PER_LOOP) return;
@@ -2131,6 +2214,22 @@ class FunctionGenerator {
         for (const variant of inlined) visit(this.generator.procedures[variant].stack);
         for (const [key, variables] of found) this.state.repeated.set(key, variables);
         return [...found.keys()];
+    }
+
+    /**
+     * @param {any[]} nodes
+     * @returns {Set<string>|null} Keys of all lists whose items could change while these run, null if that isn't known
+     */
+    listsChangedBy (nodes) {
+        const result = new Set();
+        for (const node of nodes) {
+            const effects = this.analysis.effectsOf(node);
+            for (const info of [effects, ...[...effects.calls].map(i => this.analysis.procedure(i))]) {
+                if (info.readsAll || info.writesAll) return null;
+                for (const key of info.changedLists) result.add(key);
+            }
+        }
+        return result;
     }
 
     /**
@@ -3710,6 +3809,93 @@ class FunctionGenerator {
      * @returns {any} code that leaves the item
      */
     listGet (input, isNumber = false) {
+        const item = this.isShortLoop && this.analysis.isSharedItem(input) ? this.itemOf(input) : null;
+        if (!item) return this.loadItem(input, isNumber);
+        if (!this.changesItem) {
+            if (this.state.items.has(item.key)) return op.get(this.itemLocal(item.key));
+            if (isNumber && this.state.items.has(`0 ${item.key}`)) return op.get(this.itemLocal(`0 ${item.key}`));
+        }
+        const code = this.loadItem(input, isNumber);
+        const key = isNumber ? `0 ${item.key}` : item.key;
+        this.state.items.set(key, item);
+        return [code, op.tee(this.itemLocal(key))];
+    }
+
+    /**
+     * @param {string} key from VariableState.items
+     * @returns {number} Local variable
+     */
+    itemLocal (key) {
+        let local = this.itemLocals.get(key);
+        if (typeof local === 'undefined') {
+            local = this.func.local(F64);
+            this.itemLocals.set(key, local);
+        }
+        return local;
+    }
+
+    /**
+     * @param {any} node LIST_GET or LIST_REPLACE
+     * @returns {Item|null} null if there is something in its index that this doesn't know
+     */
+    itemOf (node) {
+        const {list} = node.inputs;
+        const index = this.withoutIndexCast(node.inputs.index);
+        const indexKey = this.repeatKey(index);
+        if (indexKey === null || !this.isStableIndex(node.inputs.index)) return null;
+        // As a number, "last" is 0.
+        const isCast = index.opcode === InputOpcode.CAST_NUMBER;
+        let base = index;
+        let offset = 0;
+        const isWhole = input => input.opcode === InputOpcode.CONSTANT && Number.isSafeInteger(+input.inputs.value);
+        for (;;) {
+            const {left, right} = base.inputs;
+            const isSubtraction = base.opcode === InputOpcode.OP_SUBTRACT;
+            if (!isSubtraction && base.opcode !== InputOpcode.OP_ADD) break;
+            if (isWhole(withoutNumberCast(right))) {
+                offset += (isSubtraction ? -1 : 1) * withoutNumberCast(right).inputs.value;
+                base = withoutNumberCast(left);
+            } else if (!isSubtraction && isWhole(withoutNumberCast(left))) {
+                offset += +withoutNumberCast(left).inputs.value;
+                base = withoutNumberCast(right);
+            } else {
+                break;
+            }
+        }
+        const isConstant = isWhole(base);
+        if (isConstant) offset += +base.inputs.value;
+        return {
+            key: `${listKey(list)} ${isCast ? 'number ' : ''}${indexKey}`,
+            list: listKey(list),
+            variables: new Set(this.analysis.effectsOf(index).uses.keys()),
+            base: isConstant ? '' : /** @type {string} */ (this.repeatKey(base)),
+            offset,
+            isNumber: isWhole(index) || this.isAlways(index, InputType.NUMBER)
+        };
+    }
+
+    /**
+     * An item is being replaced. Remember its new value if it could be used again.
+     * @param {any} node LIST_REPLACE
+     * @param {number} value Local variable
+     * @param {any} otherwise code that leaves the item if its index is not from 1 to the length of the list
+     * @returns {{replaced: any, notReplaced: any}} code for both cases
+     */
+    rememberItem (node, value, otherwise) {
+        const item = this.itemOf(node);
+        this.state.forgetItems(listKey(node.inputs.list), item);
+        if (!item || !this.isShortLoop || !this.analysis.isSharedItem(node)) return {replaced: [], notReplaced: []};
+        const local = this.itemLocal(item.key);
+        this.state.items.set(item.key, item);
+        return {replaced: [op.get(value), op.set(local)], notReplaced: [otherwise, op.set(local)]};
+    }
+
+    /**
+     * @param {IntermediateInput} input
+     * @param {boolean} isNumber See listGet()
+     * @returns {any} code that leaves the item
+     */
+    loadItem (input, isNumber) {
         const {inputs} = input;
         const missing = isNumber ? op.f64(0) : EMPTY;
         const slow = isNumber ? 'listGetOrZero' : 'listGet';
@@ -4129,6 +4315,10 @@ class FunctionGenerator {
                 return pair;
             });
             if (!KEEPS_POSITION.has(opcode)) this.state.positions.clear();
+            // Replacing an item does this itself.
+            if (opcode !== StackOpcode.LIST_REPLACE) {
+                for (const key of this.analysis.effectsOf(list[i]).changedLists) this.state.forgetItems(key);
+            }
             atoms.push(...before);
             if (code.length) atoms.push(this.atom(code));
             for (const [type, index] of this.temporaries) this.freeTemporaries[type].push(index);
@@ -4325,16 +4515,21 @@ class FunctionGenerator {
             const list = this.list(inputs.list);
             const at = this.temporary(I32);
             const item = this.temporary(F64);
+            const loadAgain = index => this.isolated(() => [
+                list.pointer, this.value(index), op.call(generator.use('listGet'))
+            ]);
             // Only call this after compiling the inputs, because they could contain something that changes the list.
             const access = (isInside = limit => [op.get(at), limit, op.i32ltu]) => {
                 const {data, length, prepare} = this.listLocals(inputs.list);
+                const {replaced, notReplaced} = this.rememberItem(block, item, EMPTY);
                 return [
                     prepare,
                     isInside(op.get(length)),
                     op.ifLikely(VOID, [
                         this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
-                        op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
-                    ])
+                        op.get(data), op.get(at), op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store(),
+                        replaced
+                    ], notReplaced.length ? notReplaced : null)
                 ];
             };
             if (inputs.index.opcode === InputOpcode.CONSTANT && this.hasNumericIndex(inputs.index)) {
@@ -4355,27 +4550,33 @@ class FunctionGenerator {
                 const value = this.storedValue(inputs.item, listUse(inputs.list.name));
                 const {data, length, prepare} = this.listLocals(inputs.list);
                 const wide = this.temporary(I64);
+                const {replaced, notReplaced} = this.rememberItem(block, item, loadAgain(indexInput));
                 return [
                     quick, op.set(wide), value, op.set(item), prepare,
                     op.get(wide), op.get(length), op.i64extendu, op.i64ltu,
                     op.ifLikely(VOID, [
                         this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
-                        op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store()
+                        op.get(data), op.get(wide), op.i32wrap, op.i32(3), op.i32shl, op.i32add, op.get(item), op.f64store(),
+                        replaced
                     ], this.isolated(() => [
-                        list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace'))
+                        list.pointer, this.value(indexInput), op.get(item), op.call(this.generator.use('listReplace')),
+                        notReplaced
                     ]))
                 ];
             }
             const [index, value] = this.operands([[this.withoutIndexCast(inputs.index), 'v'], [inputs.item, 'v']]);
             const local = this.temporary(F64);
+            const {replaced, notReplaced} = this.rememberItem(
+                block, item, [list.pointer, op.get(local), op.call(generator.use('listGet'))]
+            );
             return [
                 index, op.set(local), value, op.set(item),
                 this.listItem(
                     inputs.list, local, VOID, address => [
                         this.noteListItem(inputs.list, inputs.item, item), forgetSearches(list.base, list.offset),
-                        address, op.get(item), op.f64store()
+                        address, op.get(item), op.f64store(), replaced
                     ],
-                    [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace'))]
+                    [list.pointer, op.get(local), op.get(item), op.call(generator.use('listReplace')), notReplaced]
                 )
             ];
         }
@@ -4694,13 +4895,19 @@ class FunctionGenerator {
         ]));
         for (const key of next.indexes) if (!state.indexes.has(key)) code.push(this.updateIndex(key));
         for (const key of next.numbers) if (!state.numbers.has(key)) code.push(this.updateNumber(key));
+        this.isShortLoop = [...nodes, ...[...inlined].map(i => this.generator.procedures[i].stack)]
+            .reduce((size, node) => size + this.analysis.effectsOf(node).size, 0) <= MAX_SHORT_LOOP;
+        const changedLists = this.isShortLoop ? this.listsChangedBy(nodes) : null;
+        const isConstant = key => (
+            key.startsWith('list:') ? changedLists !== null && !changedLists.has(key) : next.valid.has(key) && !sets.has(key)
+        );
         for (const [key, variables] of state.repeated) {
-            if ([...variables].every(i => next.valid.has(i) && !sets.has(i))) next.repeated.set(key, variables);
+            if ([...variables].every(isConstant)) next.repeated.set(key, variables);
         }
         for (const key of next.texts) if (!state.texts.has(key)) code.push(this.updateText(key));
         this.state = next;
         if (canKeep) {
-            const repeated = this.findRepeated(nodes, inlined, key => next.valid.has(key) && !sets.has(key));
+            const repeated = this.findRepeated(nodes, inlined, isConstant);
             code.push(this.calculateRepeated(next, repeated));
         }
         return code;
@@ -4883,6 +5090,7 @@ class FunctionGenerator {
         /** @type {any[]} Filled in when it is known */
         const placeCode = [];
         const {repeated} = this.state;
+        const {isShortLoop} = this;
         const prepare = this.enterLoop(nodes, placeCode);
         this.before.push(this.atom(prepare));
         const header = this.state.clone();
@@ -4903,6 +5111,7 @@ class FunctionGenerator {
         this.loops.push(next);
         atoms.push(...this.stack(inputs.do, true));
         this.loops.pop();
+        this.isShortLoop = isShortLoop;
 
         const firstPlace = atoms.find(i => i.first !== -1);
         const place = ++this.places;

@@ -111,6 +111,8 @@ class Effects {
         this.sets = NOTHING;
         /** @type {Set<string>} Keys of lists that get another number of items */
         this.resizes = NOTHING;
+        /** @type {Set<string>} Keys of lists whose items change, including those */
+        this.changedLists = NOTHING;
         /** @type {Set<string>} Custom blocks that are called */
         this.calls = NOTHING;
         /** Might read any variable */
@@ -137,6 +139,7 @@ class Effects {
         }
         this.sets = union(this.sets, other.sets);
         this.resizes = union(this.resizes, other.resizes);
+        this.changedLists = union(this.changedLists, other.changedLists);
         this.calls = union(this.calls, other.calls);
         this.readsAll = this.readsAll || other.readsAll;
         this.writesAll = this.writesAll || other.writesAll;
@@ -166,6 +169,13 @@ class Effects {
     resize (key) {
         if (this.resizes === NOTHING) this.resizes = new Set();
         this.resizes.add(key);
+        this.changeItems(key);
+    }
+
+    /** @param {string} key */
+    changeItems (key) {
+        if (this.changedLists === NOTHING) this.changedLists = new Set();
+        this.changedLists.add(key);
     }
 
     /** @param {string} variant */
@@ -185,6 +195,7 @@ const NO_EFFECTS = new Effects();
  * @property {boolean} pauses
  * @property {Set<string>} reads
  * @property {Set<string>} writes
+ * @property {Set<string>} changedLists
  * @property {boolean} readsAll
  * @property {boolean} writesAll
  * @property {import('./encoder').Callable|null} func
@@ -210,6 +221,10 @@ class Analysis {
         /** Descriptions of angles whose sine is needed, and those whose cosine is needed */
         this.sines = new Set();
         this.cosines = new Set();
+        /** @type {Map<any, string>} Descriptions of the items that blocks read or replace */
+        this.items = new Map();
+        /** @type {Map<string, number>} How many blocks there are for each of these items */
+        this.itemCounts = new Map();
         /** Arguments of different custom blocks aren't the same. */
         this.currentScript = '';
         this.analyzeScripts([...scripts, ...Object.values(procedures)]);
@@ -283,12 +298,19 @@ class Analysis {
         }
         switch (opcode) {
         case InputOpcode.LIST_GET:
+            this.addItem(node);
+            result.use(listKey(inputs.list), {...inputs.list, isList: true});
+            break;
         case InputOpcode.LIST_LENGTH:
         case InputOpcode.LIST_INDEX_OF:
         case InputOpcode.LIST_CONTAINS:
         case InputOpcode.LIST_CONTENTS:
-        case StackOpcode.LIST_REPLACE:
             result.use(listKey(inputs.list), {...inputs.list, isList: true});
+            break;
+        case StackOpcode.LIST_REPLACE:
+            this.addItem(node);
+            result.use(listKey(inputs.list), {...inputs.list, isList: true});
+            result.changeItems(listKey(inputs.list));
             break;
         case StackOpcode.LIST_ADD:
         case StackOpcode.LIST_INSERT:
@@ -371,6 +393,23 @@ class Analysis {
         return angle;
     }
 
+    /** @param {any} node LIST_GET or LIST_REPLACE */
+    addItem (node) {
+        const {list, index} = node.inputs;
+        const item = `${this.currentScript} ${listKey(list)} ${describe(index)}`;
+        this.items.set(node, item);
+        this.itemCounts.set(item, (this.itemCounts.get(item) || 0) + 1);
+    }
+
+    /**
+     * @param {any} node LIST_GET or LIST_REPLACE
+     * @returns {boolean} true if other blocks of the script probably use the same item
+     */
+    isSharedItem (node) {
+        const item = this.items.get(node);
+        return typeof item === 'string' && /** @type {number} */ (this.itemCounts.get(item)) > 1;
+    }
+
     /** @param {any[]} scripts */
     analyzeScripts (scripts) {
         const variants = new Map(Object.entries(this.procedures).map(([variant, script]) => [script, variant]));
@@ -385,6 +424,7 @@ class Analysis {
                 pauses,
                 reads: new Set(effects.uses.keys()),
                 writes: new Set([...effects.sets, ...effects.resizes]),
+                changedLists: new Set(effects.changedLists),
                 readsAll: effects.readsAll,
                 writesAll: effects.writesAll,
                 func: null
@@ -413,6 +453,7 @@ class Analysis {
                     }
                     merge(info.reads, other.reads);
                     merge(info.writes, other.writes);
+                    merge(info.changedLists, other.changedLists);
                 }
             }
         }

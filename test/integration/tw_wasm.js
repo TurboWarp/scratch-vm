@@ -1207,3 +1207,85 @@ for (const miscLimits of [false, true]) {
         assert(js.length > 50);
     });
 }
+
+for (const start of [2, '2', 1.5, 0, 'last', '', 7, -1, true]) {
+    const add = (left, right) => binary('operator_add', left, right);
+    const item = index => block('data_itemoflist', {INDEX: index}, {LIST: 'list'});
+    const replace = (index, value) => block('data_replaceitemoflist', {INDEX: index, ITEM: value}, {LIST: 'list'});
+    const note = value => addToList('log', value);
+    const i = () => variable('i');
+    same(`items that are used many times: ${JSON.stringify(start)}`, [{
+        variables: {i: start, n: 0}, lists: {log: [], list: [1, '2.0', 'x', 4, '', 6]}
+    }, {
+        scripts: [
+            define('change items', [], [replace(2, add(item(2), 1)), changeVariable('n', 1)], {warp: true}),
+            define('change %s', ['p'], [
+                note(item(argument('p'))), replace(argument('p'), 'p'), note(item(argument('p'))), note(item(i()))
+            ], {warp: true}),
+            define('all', [], [block('control_repeat', {TIMES: 3, SUBSTACK: [
+                note(add(item(i()), item(add(i(), 1)))),
+                note(item(i())),
+                // The other item is the same one if the variable is "last" and the list has one item.
+                replace(add(i(), 1), 10), note(item(i())), note(add(item(i()), 1)), note(item(add(i(), 1))),
+                replace(i(), 'text'), note(item(i())), note(add(item(i()), 1)), note(item(add(i(), 1))),
+                replace(i(), add(item(i()), 5)), note(item(i())), note(item(1)), replace(1, 3), note(item(1)), note(item(i())),
+                call('change items'), note(item(2)), note(item(i())),
+                call('change %s', i()), call('change %s', 2), note(item(2)),
+                block('control_if', {
+                    CONDITION: block('operator_and', {OPERAND1: isBelow(item(i()), 5), OPERAND2: isBelow(item(3), 5)}),
+                    SUBSTACK: [note(item(3)), replace(3, 'three')]
+                }),
+                note(item(3)),
+                block('data_insertatlist', {INDEX: i(), ITEM: 'new'}, {LIST: 'list'}), note(item(i())), note(item(3)),
+                block('data_deleteoflist', {INDEX: 1}, {LIST: 'list'}), note(item(i())), note(item(3)), note(item(6)),
+                block('data_addtolist', {ITEM: 'end'}, {LIST: 'list'}), note(item(6)), note(item(i())),
+                block('control_repeat', {TIMES: 2, SUBSTACK: [
+                    note(item(i())), replace(i(), add(item(i()), 1)), changeVariable('i', 1), note(item(i()))
+                ]}),
+                note(item(i())), changeVariable('i', -2), note(item(i())),
+                block('control_if', {CONDITION: isBelow(1, variable('n')), SUBSTACK: [
+                    block('data_deletealloflist', {}, {LIST: 'list'}), note(item(i())),
+                    block('data_addtolist', {ITEM: 1}, {LIST: 'list'}), setVariable('i', 'last'), note(item(i())), replace(1, 2)
+                ]}),
+                note(item(i()))
+            ]})], {warp: true}),
+            [flag(), call('all')]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['variable n'], 3);
+    });
+}
+
+for (const [a, b] of [[2, 3], ['last', '2'], [9, 'x'], [1.5, '']]) {
+    const add = (left, right) => binary('operator_add', left, right);
+    const item = (index, list = 'list') => block('data_itemoflist', {INDEX: index}, {LIST: list});
+    const note = value => addToList('log', value);
+    same(`items that stay the same in a loop: ${JSON.stringify([a, b])}`, [{
+        variables: {a, b, i: 0}, lists: {log: [], list: [1, '2.0', 'x', 4], other: [3, 1, 2]}
+    }, {
+        scripts: [
+            define('change', [], [
+                block('data_replaceitemoflist', {INDEX: 1, ITEM: add(item(1, 'other'), 1)}, {LIST: 'other'})
+            ], {warp: true}),
+            define('all %s', ['p'], [
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    note(add(item(variable('a')), item(2))),
+                    note(add(item(item(variable('b'), 'other')), item(argument('p')))),
+                    changeVariable('i', add(item(variable('a')), item(add(variable('b'), 1)))),
+                    note(variable('i'))
+                ]}),
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    note(add(item(1, 'other'), 1)), note(add(item(item(1, 'other')), 1)), call('change'),
+                    note(add(item(1, 'other'), 1)), note(add(item(1), 1))
+                ]}),
+                block('control_repeat', {TIMES: 3, SUBSTACK: [
+                    note(add(item(1), 1)), note(add(item(4), 1)),
+                    block('data_deleteoflist', {INDEX: 1}, {LIST: 'list'}), note(add(item(1), 1))
+                ]})
+            ], {warp: true}),
+            [flag(), call('all %s', 4)]
+        ]
+    }], state => {
+        assert.strictEqual(state.targets[0]['list list'].length, 1);
+    });
+}
