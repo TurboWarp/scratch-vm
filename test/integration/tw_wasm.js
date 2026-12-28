@@ -593,3 +593,32 @@ test('waiting for scripts that restart each other', async () => {
     });
     assert.strictEqual(difference, null);
 });
+
+// "continue" in JavaScript used to run the extension's block again instead of the loop that it is in. Found by a fuzzer.
+for (const [name, options] of [['', {}], [' with warp timer', {warpTimer: true}]]) {
+    same(`a promise at the end of a branch of an extension block at the end of a loop${name}`, [{
+        variables: {i: 0, j: 0},
+        lists: {log: []}
+    }, {
+        scripts: [[
+            flag(),
+            block('control_repeat', {TIMES: 5, SUBSTACK: [
+                changeVariable('i', 1),
+                block('test_ifBlock', {A: 'true', SUBSTACK: [
+                    addToList('log', variable('i')),
+                    block('test_promiseCommand', {FRAMES: 1})
+                ]})
+            ]}),
+            block('control_repeat', {TIMES: 2, SUBSTACK: [
+                changeVariable('j', 1),
+                block('test_repeatBlock', {N: 2, SUBSTACK: [
+                    addToList('log', variable('j')),
+                    block('test_promiseCommand', {FRAMES: 1})
+                ]})
+            ]}),
+            addToList('log', 'end')
+        ]]
+    }], state => {
+        assert.deepStrictEqual(state.targets[0]['list log'], [1, 2, 3, 4, 5, 1, 1, 2, 2, 'end']);
+    }, options);
+}
