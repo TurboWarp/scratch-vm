@@ -176,3 +176,27 @@ test('costumes are drawn in advance until the project starts', async () => {
         runtime.dispose();
     }
 });
+
+test('browsers without requestIdleCallback', async t => {
+    delete globalThis.requestIdleCallback;
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const {compiled} = await load(PROJECT);
+    t.mock.timers.tick(100);
+    assert.deepStrictEqual(compiled(), []);
+
+    globalThis.requestAnimationFrame = () => {};
+    t.after(() => {
+        delete globalThis.requestAnimationFrame;
+    });
+    const {vm, compiled: compiledLater} = await load(PROJECT);
+    // It doesn't disturb projects that are already running.
+    vm.runtime.threads.push({});
+    t.mock.timers.tick(5000);
+    assert.deepStrictEqual(compiledLater(), []);
+    vm.runtime.threads.length = 0;
+    for (let i = 0; i < 10; i++) t.mock.timers.tick(1000);
+    assert.deepStrictEqual(compiledLater().sort(), ['event_whenflagclicked', 'event_whenkeypressed']);
+    vm.runtime.idleCompiler.start();
+    vm.runtime.idleCompiler.stop();
+    assert.strictEqual(vm.runtime.idleCompiler.request, null);
+});

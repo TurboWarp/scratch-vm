@@ -599,4 +599,9 @@ const execute = function (sequencer, thread) {
     }
 };
 
+/** Allow the last thread and its target to be garbage collected. */
+execute.forgetThread = () => {
+    blockUtility.thread = null;
+};
+
 module.exports = execute;

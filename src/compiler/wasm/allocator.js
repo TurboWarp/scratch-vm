@@ -190,7 +190,10 @@ class Allocator {
             const trimmed = this.takeFreeRegion(size, alignment);
             if (trimmed !== -1) return trimmed;
             start = Math.ceil(this.top / alignment) * alignment;
-            if (!this.reserve(start + size)) throw new RangeError('wasm: out of memory');
+            if (!this.reserve(start + size)) {
+                this.store.isFull = true;
+                throw new RangeError('wasm: out of memory');
+            }
         }
         const oldTop = this.top;
         this.top = start + size;

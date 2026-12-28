@@ -33,12 +33,18 @@ const NOT_DONE = Object.freeze({done: false, value: undefined});
 
 /**
  * @param {any} runtime
- * @returns {Store}
+ * @returns {Store|null} null if this project is too large
  */
 const getStore = runtime => {
     if (!runtime.wasmStore) {
-        runtime.wasmStore = new Store(runtime);
-        runtime.wasmStore.scheduler = new Scheduler(runtime.wasmStore);
+        const store = new Store(runtime);
+        if (!store.hasSpaceFor(runtime.targets)) {
+            runtime.needsMoreThanWasm = true;
+            return null;
+        }
+        store.scheduler = new Scheduler(store);
+        // Not earlier, because the runtime would use it even if something went wrong.
+        runtime.wasmStore = store;
     }
     return runtime.wasmStore;
 };
@@ -49,12 +55,15 @@ const isSupported = () => {
     if (supported === null) {
         supported = false;
         try {
-            // Uses memory.copy, i32.trunc_sat_f64_s, and i64
-            supported = WebAssembly.validate(new Uint8Array([
+            // Uses memory.copy, i32.trunc_sat_f64_s, and i64. WebAssembly.validate() would not notice if the page's
+            // Content-Security-Policy doesn't allow WebAssembly.
+            const module = new WebAssembly.Module(new Uint8Array([
                 0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 5, 3, 1, 0, 1, 10, 26, 1, 24, 0,
                 65, 0, 65, 0, 65, 0, 252, 10, 0, 0,
                 68, 0, 0, 0, 0, 0, 0, 0, 0, 252, 2, 26, 11
             ]));
+            // The JavaScript around it is generated too, and a page can allow only WebAssembly.
+            supported = module instanceof WebAssembly.Module && new Function('return true')();
         } catch (e) {
             // ignore
         }
@@ -881,6 +890,10 @@ const compileToWasm = (thread, ir) => {
         supported = false;
         return null;
     }
+    if (store === null) {
+        log.info('wasm: compiling to JavaScript instead because the lists are too large');
+        return null;
+    }
     const generator = new WasmGenerator(store, target, [ir.entry], ir.procedures);
     let bytes;
     try {
@@ -911,6 +924,7 @@ const compileToWasm = (thread, ir) => {
     // Fallbacks call other functions
     imports.functions = instance.exports;
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));
+    generator.forgetCode();
     return new WasmScript(
         store,
         /** @type {any} */ (instance.exports[info.func.name]),
