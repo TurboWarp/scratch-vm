@@ -1383,7 +1383,7 @@ const functions = {
             const length = f.local(I32);
             const chars = f.local(I32);
             const i = f.local(I32);
-            const isASCII = f.local(I32);
+            const isSimple = f.local(I32);
             const item = f.local(F64);
             const entry = f.local(I32);
             const itemChars = f.local(I32);
@@ -1394,12 +1394,13 @@ const functions = {
             ];
             return [
                 stringEntry(lowWord(op.get(2))), op.i32load(L.STRING_LENGTH), op.set(length),
-                // The text of something else in lower case only is ASCII if it has the same length.
+                // If nothing in this text can have upper case except for ASCII letters, text that is equal has the same length
+                // and the same last character.
                 lowWord(op.get(2)), op.call(m.use('chars')), op.set(chars),
-                op.i32(1), op.set(isASCII),
+                op.i32(1), op.set(isSimple),
                 whileLoop(
-                    [op.get(i), op.get(length), op.i32ltu, op.get(isASCII), op.i32and],
-                    op.get(chars), op.i32load16u(), op.tee(last), op.i32(128), op.i32ltu, op.set(isASCII),
+                    [op.get(i), op.get(length), op.i32ltu, op.get(isSimple), op.i32and],
+                    op.get(chars), op.i32load16u(), op.tee(last), op.call(m.use('canHaveCase')), op.i32eqz, op.set(isSimple),
                     increase(chars, 2), increase(i, 1)
                 ),
                 whileLoop(
@@ -1408,7 +1409,7 @@ const functions = {
                     op.if(VOID, [
                         op.get(item), op.i64reinterpret, op.get(2), op.i64reinterpret, op.i64eq,
                         op.if(VOID, [op.get(0), op.return]),
-                        highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isASCII), op.i32and,
+                        highWord(op.get(item)), op.i32(L.TAG_STRING), op.i32eq, op.get(isSimple), op.i32and,
                         op.if(VOID, [
                             stringEntry(lowWord(op.get(item))), op.tee(entry), op.i32load(L.STRING_LENGTH),
                             op.get(length), op.i32eq,
