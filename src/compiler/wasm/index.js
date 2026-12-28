@@ -924,6 +924,7 @@ const compileToWasm = (thread, ir) => {
     // Fallbacks call other functions
     imports.functions = instance.exports;
     const info = /** @type {any} */ (generator.analysis.scripts.get(ir.entry));
+    generator.forgetCode();
     return new WasmScript(
         store,
         /** @type {any} */ (instance.exports[info.func.name]),
